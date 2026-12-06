@@ -217,9 +217,10 @@ public class ImagePreloadTests
         var run = App.Run(new LoadingModel(null), terminal, Theme.Dark, targetFps: 30);
 
         await terminal.WaitForFrames(1);
-        int baseline = terminal.FramesFlushed;
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.L, 'l'));
-        await terminal.WaitForFrames(baseline + 2); // the upload's flush, then the frame
+        // Wait for the placement itself, not for two more flushes: any other flush in
+        // between, such as a frame of the previous model, ended the wait before it.
+        await terminal.WaitForWrite(w => w.Contains("\x1b_Ga=p,")).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
         await run;
 

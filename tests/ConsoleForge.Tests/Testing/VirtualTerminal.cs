@@ -27,6 +27,7 @@ public sealed class VirtualTerminal : ITerminal
     // a test that is slow when it passes and flaky when the machine is busy.
     private readonly object _frameGate = new();
     private readonly List<(int Threshold, TaskCompletionSource Signal)> _frameWaiters = [];
+    private readonly List<(Func<string, bool> Match, TaskCompletionSource Signal)> _writeWaiters = [];
     private int _framesFlushed;
 
     /// <summary>
@@ -60,8 +61,20 @@ public sealed class VirtualTerminal : ITerminal
     public void Write(string ansiText)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _writeHistory.Add(ansiText);
+        List<TaskCompletionSource>? ready = null;
+        lock (_frameGate)
+        {
+            _writeHistory.Add(ansiText);
+            for (var i = _writeWaiters.Count - 1; i >= 0; i--)
+            {
+                if (!_writeWaiters[i].Match(ansiText)) continue;
+                (ready ??= []).Add(_writeWaiters[i].Signal);
+                _writeWaiters.RemoveAt(i);
+            }
+        }
         ApplyAnsiToScreen(ansiText);
+        if (ready is not null)
+            foreach (var signal in ready) signal.TrySetResult();
     }
 
     /// <summary>Clears the screen buffer, filling every cell with a space character.</summary>
@@ -258,6 +271,24 @@ public sealed class VirtualTerminal : ITerminal
             // waiter resuming inline there would run test code inside the loop.
             var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _frameWaiters.Add((count, signal));
+            return signal.Task;
+        }
+    }
+
+    /// <summary>
+    /// A task completing once a write matching <paramref name="match"/> has arrived, already
+    /// complete if one has. Wait on this rather than <see cref="WaitForFrames"/> when the
+    /// test is about a particular write: a flush count also counts frames that are not it.
+    /// </summary>
+    public Task WaitForWrite(Func<string, bool> match)
+    {
+        lock (_frameGate)
+        {
+            if (_writeHistory.Any(match)) return Task.CompletedTask;
+
+            // As in WaitForFrames: complete off the render path.
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _writeWaiters.Add((match, signal));
             return signal.Task;
         }
     }
