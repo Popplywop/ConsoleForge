@@ -660,8 +660,9 @@ record GalleryModel(
                 $"Input 1 length: {Input1.Value.Length}   Input 2 length: {Input2.Value.Length}",
                 style: Secondary);
 
+            // Scrollable: every row here is fixed, 13 in all, so a shorter window threw.
             return new BorderBox("TextInput",
-                body: new Container(Axis.Vertical, [
+                body: new Container(Axis.Vertical, scrollable: true, children: [
                     new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [heading]),
                 new Container(Axis.Vertical, height: SizeConstraint.Fixed(3), children: [desc]),
                 new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [label1]),
@@ -701,18 +702,16 @@ record GalleryModel(
                 .Cast<IWidget>()
                 .ToArray();
 
+            // Four rows of four, sharing the width: eight fixed 16-column cells needed a
+            // terminal 152 columns wide and threw a layout error in anything narrower.
             var palette = Section("ANSI 16 colors (foreground)",
-                new Container(Axis.Vertical,
-                    children: [
+                new Container(Axis.Vertical, scrollable: true,
+                    children: [.. colorSwatches.Chunk(4).Select(row =>
                         new Container(Axis.Horizontal, height: SizeConstraint.Fixed(1),
-                        children: [.. colorSwatches[..8].Select(w =>
-                            new Container(Axis.Vertical, width: SizeConstraint.Fixed(16), children: [w])
-                        ).Cast<IWidget>()]),
-                    new Container(Axis.Horizontal, height: SizeConstraint.Fixed(1),
-                        children: [.. colorSwatches[8..].Select(w =>
-                            new Container(Axis.Vertical, width: SizeConstraint.Fixed(16), children: [w])
-                        ).Cast<IWidget>()]),
-                    ]));
+                            children: [.. row.Select(w =>
+                                new Container(Axis.Vertical, width: SizeConstraint.Flex(1), children: [w])
+                            ).Cast<IWidget>()])
+                    ).Cast<IWidget>()]));
 
             var gradientChars = Enumerable.Range(0, 40).Select(i =>
             {
@@ -992,9 +991,9 @@ record GalleryModel(
                 $"Enabled: {string.Join(", ", CheckboxLabels.Where((_, i) => CheckboxPage.ActualStates[i]).DefaultIfEmpty("none"))}",
                 style: T.Warning());
             var grouped = Section("Feature flags",
-                new Container(Axis.Vertical, [.. checkboxWidgets]));
+                new Container(Axis.Vertical, scrollable: true, children: [.. checkboxWidgets]));
             var staticDemo = Section("Static display (no focus)",
-                new Container(Axis.Vertical, [
+                new Container(Axis.Vertical, scrollable: true, children: [
                     new Container(Axis.Vertical, height: SizeConstraint.Fixed(1),
                     children: [new Checkbox("Read-only checked",   isChecked: true)]),
                 new Container(Axis.Vertical, height: SizeConstraint.Fixed(1),
@@ -1180,7 +1179,8 @@ record GalleryModel(
                 new TextBlock("  " + label,
                     style: Secondary)
             ]),
-            new Container(Axis.Vertical, children: [body]),
+            // Scrollable so a short window clips the section instead of throwing.
+            new Container(Axis.Vertical, scrollable: true, children: [body]),
             new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [
                 new TextBlock("") // blank spacer
             ]),
