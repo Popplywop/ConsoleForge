@@ -28,6 +28,7 @@ DOCS = [
     "index.md",
     "docs/introduction.md",
     "docs/getting-started.md",
+    "docs/keyboard.md",
     "src/ConsoleForge.SourceGen/README.md",
 ]
 
