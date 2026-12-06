@@ -103,8 +103,10 @@ public sealed class RenderContext : IRenderContext
     // TextInput, ProgressBar, etc.) never call Register so they pay nothing.
     private CacheEntry[]? _curEntries;
     private int           _curWidgetCount;
-    private PendingRender[] _pending = new PendingRender[8];
-    private int             _pendingCount;
+    // Lazy like _curEntries: only a cache miss pushes here, so a context that renders
+    // nothing but leaves never allocates it.
+    private PendingRender[]? _pending;
+    private int              _pendingCount;
 
     /// <inheritdoc/>
     public Region         Region       { get; private set; }
@@ -435,14 +437,17 @@ public sealed class RenderContext : IRenderContext
         // Find the miss that opened this render. Normally it is on top; a render that
         // missed without registering (a custom container) is discarded on the way down.
         int seqStart = -1, rawStart = 0;
-        for (int i = _pendingCount - 1; i >= 0; i--)
+        if (_pending is not null)
         {
-            if (!ReferenceEquals(_pending[i].Widget, widget)) continue;
-            seqStart = _pending[i].SeqStart;
-            rawStart = _pending[i].RawStart;
-            _pending[i] = default;
-            _pendingCount = i;
-            break;
+            for (int i = _pendingCount - 1; i >= 0; i--)
+            {
+                if (!ReferenceEquals(_pending[i].Widget, widget)) continue;
+                seqStart = _pending[i].SeqStart;
+                rawStart = _pending[i].RawStart;
+                _pending[i] = default;
+                _pendingCount = i;
+                break;
+            }
         }
 
         int seqEnd = _seq;
@@ -518,6 +523,7 @@ public sealed class RenderContext : IRenderContext
         }
 
         // Miss: the caller renders the widget now. Note where that render begins.
+        _pending ??= new PendingRender[8];
         if (_pendingCount == _pending.Length)
             Array.Resize(ref _pending, _pending.Length * 2);
         _pending[_pendingCount++] = new PendingRender
