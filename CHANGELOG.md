@@ -9,6 +9,10 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.5.0]
+
+Two breaking changes; see [Upgrading to 0.5](docs/upgrading-to-0.5.md) for what to change.
+
 ### Added
 
 - `Cmd.Preload(IRawEscapePayload)` — transmit a payload to the terminal when its bytes
