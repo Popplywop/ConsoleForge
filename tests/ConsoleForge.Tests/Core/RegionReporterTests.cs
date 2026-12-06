@@ -109,12 +109,21 @@ public class RegionReporterTests
         for (int i = 0; i < 100; i++) reporter.Report(root, layout, post);   // warm up
         Assert.Equal(40, posted);                                           // first frame only
 
-        const int frames = 1000;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < frames; i++) reporter.Report(root, layout, post);
-        double perFrame = (GC.GetAllocatedBytesForCurrentThread() - before) / (double)frames;
+        // Best of a few windows. A steady-state allocation is at least one 24-byte object per
+        // frame, 24 KB a window, and fails every window; a one-off on this thread during a
+        // busy full-suite run (the runtime still warming up) spoils only the window it lands
+        // in. Against a single window that one-off failed this test about once in a hundred
+        // runs, though Report itself allocated nothing.
+        const int frames = 1000, windows = 3;
+        double perFrame = double.MaxValue;
+        for (int w = 0; w < windows && perFrame >= 1; w++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < frames; i++) reporter.Report(root, layout, post);
+            perFrame = Math.Min(perFrame, (GC.GetAllocatedBytesForCurrentThread() - before) / (double)frames);
+        }
 
-        Assert.True(perFrame < 1, $"{perFrame:F1} bytes per unchanged frame");
+        Assert.True(perFrame < 1, $"{perFrame:F1} bytes per unchanged frame, best of {windows} windows");
         Assert.Equal(40, posted);
     }
 
@@ -153,7 +162,7 @@ public class RegionReporterTests
         var run = App.Run(new ListModel(new ListState(50), viewport), terminal, Theme.Dark);
 
         // 12 rows minus the 3-row header — derived from layout, not hard-coded.
-        Assert.Equal(9, await viewport.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(9, await viewport.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
         await run;
