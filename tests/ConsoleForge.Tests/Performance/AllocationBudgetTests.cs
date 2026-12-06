@@ -101,6 +101,47 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void SteadyStateFrame_OfNonAsciiText_StaysWithinBudget()
+    {
+        // Each non-ASCII cell went through Style.Render: a rune string and a styled
+        // concatenation per cell, per frame, where an ASCII cell hit the per-char cache,
+        // and wrapping allocated a string per rune. ~62 KB a frame on this tree before,
+        // ~14 KB after: BMP glyphs now share the per-char cache.
+        var root = new Container(Axis.Vertical, [.. Enumerable.Range(0, 20)
+            .Select(i => (IWidget)new TextBlock($"項目 {i:D2} — café ▀▀▀"))]);
+        var ctx  = Primed(root);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            root.Render(ctx);
+            ctx.ToAnsiFrame();
+        });
+
+        AssertUnder(20_000, perFrame, "20 non-ASCII TextBlocks, nothing changed");
+    }
+
+    [Fact]
+    public void NewContext_RenderingOnlyALeaf_AllocatesNoWidgetCacheBookkeeping()
+    {
+        // A leaf never consults the widget cache, so a context that renders only leaves
+        // must not pay for the cache's bookkeeping. ViewDescriptor builds a context every
+        // frame. The pending-render stack was allocated eagerly, 152 B per context that
+        // nothing read: 520 B here before, 368 B after.
+        var leaf   = new TextBlock("x");
+        var layout = LayoutEngine.Resolve(leaf, 1, 1);
+        var region = new Region(0, 0, 1, 1);
+
+        long perContext = AllocatedPerCall(() =>
+        {
+            var ctx = new RenderContext(region, Theme.Dark, ColorProfile.TrueColor, layout);
+            leaf.Render(ctx);
+        });
+
+        AssertUnder(400, perContext, "new context + one leaf render");
+    }
+
+    [Fact]
     public void Layout_OfAutoChildren_DoesNotAllocatePerMeasure()
     {
         // Resolving a layout allocates its Dictionary; the measure pass on top of it must
