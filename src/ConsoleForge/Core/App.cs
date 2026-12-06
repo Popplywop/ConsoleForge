@@ -134,16 +134,12 @@ public sealed class App
             // Init model
             var initCmd = model.Init();
             DispatchCmd(initCmd);
-            _currentModel = model;
+            Volatile.Write(ref _currentModel, model);
             ReconcileSubscriptions(model);
 
             // FPS render timer
             var frameMs = Math.Max(1, 1000 / Math.Clamp(targetFps, 1, 60));
-            using var timer = new Timer(_ =>
-            {
-                var m = _currentModel;
-                if (m is not null) RenderFrame(m);
-            }, null, 0, frameMs);
+            using var timer = new Timer(_ => RenderFrame(), null, 0, frameMs);
 
             // Event loop.
             //
@@ -208,7 +204,7 @@ public sealed class App
                     }
 
                     if (!DrawPendingResize(currentModel))
-                        DrawPendingFrame(currentModel, frameMs);
+                        DrawPendingFrame(frameMs);
                     continue;
                 quit:
                     break;
@@ -260,7 +256,7 @@ public sealed class App
         }
     }
 
-    private void RenderFrame(IModel model)
+    private void RenderFrame()
     {
         if (_terminal is null || _quitting) return;
 
@@ -268,10 +264,23 @@ public sealed class App
         {
             if (_terminal is null || _quitting) return;
 
+            // Read the model under the lock, not before waiting for it. The FPS timer used
+            // to capture it first: by the time it held the lock a newer model could be
+            // published and marked dirty, and drawing the old one cleared that flag, so the
+            // new model got no frame until some later message — an image preloaded in
+            // between stayed unplaced.
+            var model = Volatile.Read(ref _currentModel);
+            if (model is null) return;
+
             if (_renderer.RenderIfDirty(model, _terminal.Width, _terminal.Height, _theme, ColorProfile, _terminal))
             {
                 _lastFrameTimestamp = Stopwatch.GetTimestamp();
                 ReportRegions();
+
+                // The narrow form of the same race: a model published between the read
+                // above and the dirty check gave its flag to this frame. Set it again.
+                if (!ReferenceEquals(model, Volatile.Read(ref _currentModel)))
+                    _renderer.MarkDirty();
             }
         }
     }
@@ -285,14 +294,14 @@ public sealed class App
     /// dirty and the FPS timer picks it up, capping output at the target rate while
     /// keeping latency below one frame interval.
     /// </summary>
-    private void DrawPendingFrame(IModel model, int frameMs)
+    private void DrawPendingFrame(int frameMs)
     {
         if (_terminal is null || _quitting) return;
 
         var elapsedMs = (Stopwatch.GetTimestamp() - _lastFrameTimestamp) * 1000.0 / Stopwatch.Frequency;
         if (elapsedMs < frameMs) return;
 
-        RenderFrame(model);
+        RenderFrame();
     }
 
     private void ProcessMsg(IMsg msg, ref IModel model)
@@ -313,7 +322,7 @@ public sealed class App
         var prevModel = model;
         var (newModel, cmd) = model.Update(msg);
         model = newModel;
-        _currentModel = newModel;
+        Volatile.Write(ref _currentModel, newModel);
         DispatchCmd(cmd);
         ReconcileSubscriptions(newModel);
 
