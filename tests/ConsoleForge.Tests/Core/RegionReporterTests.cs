@@ -153,7 +153,7 @@ public class RegionReporterTests
         var run = App.Run(new ListModel(new ListState(50), viewport), terminal, Theme.Dark);
 
         // 12 rows minus the 3-row header — derived from layout, not hard-coded.
-        Assert.Equal(9, await viewport.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(9, await viewport.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
         await run;

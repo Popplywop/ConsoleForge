@@ -156,13 +156,13 @@ public class SubCompositionTests
         await terminal.WaitForFrames(1);
 
         // Running: what the child's subscription produces reaches the root's Update.
-        await feed.Writer.WriteAsync(new TickMsg(7));
-        Assert.Equal(new TickMsg(7), await sawTick.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        await feed.Writer.WriteAsync(new TickMsg(7), TestContext.Current.CancellationToken);
+        Assert.Equal(new TickMsg(7), await sawTick.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         // Remove the child from the model: its subscription is cancelled with it.
         Assert.False(cancelled.Task.IsCompleted);
-        await feed.Writer.WriteAsync(new CloseChildMsg());            // routed through the sub
-        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await feed.Writer.WriteAsync(new CloseChildMsg(), TestContext.Current.CancellationToken);            // routed through the sub
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
         await run;
