@@ -134,16 +134,12 @@ public sealed class App
             // Init model
             var initCmd = model.Init();
             DispatchCmd(initCmd);
-            _currentModel = model;
+            Volatile.Write(ref _currentModel, model);
             ReconcileSubscriptions(model);
 
             // FPS render timer
             var frameMs = Math.Max(1, 1000 / Math.Clamp(targetFps, 1, 60));
-            using var timer = new Timer(_ =>
-            {
-                var m = _currentModel;
-                if (m is not null) RenderFrame(m);
-            }, null, 0, frameMs);
+            using var timer = new Timer(_ => RenderFrame(), null, 0, frameMs);
 
             // Event loop.
             //
@@ -173,6 +169,10 @@ public sealed class App
                     {
                         if (msg is QuitMsg) goto quit;
 
+                        // A run of resizes is drawn once, at its end — but before anything
+                        // else, so every other message still sees the resize it followed.
+                        if (msg is not WindowResizeMsg) DrawPendingResize(currentModel);
+
                         if (!TryHandleLoopMsg(msg))
                         {
                             var inner = msg switch
@@ -191,6 +191,7 @@ public sealed class App
                                 foreach (var m in inner)
                                 {
                                     if (m is QuitMsg) goto quit;
+                                    if (m is not WindowResizeMsg) DrawPendingResize(currentModel);
                                     if (TryHandleLoopMsg(m)) continue;
                                     ProcessMsg(m, ref currentModel);
                                 }
@@ -202,7 +203,8 @@ public sealed class App
                         if (!_channel.Reader.TryRead(out msg!)) break;
                     }
 
-                    DrawPendingFrame(currentModel, frameMs);
+                    if (!DrawPendingResize(currentModel))
+                        DrawPendingFrame(frameMs);
                     continue;
                 quit:
                     break;
@@ -254,7 +256,7 @@ public sealed class App
         }
     }
 
-    private void RenderFrame(IModel model)
+    private void RenderFrame()
     {
         if (_terminal is null || _quitting) return;
 
@@ -262,10 +264,23 @@ public sealed class App
         {
             if (_terminal is null || _quitting) return;
 
+            // Read the model under the lock, not before waiting for it. The FPS timer used
+            // to capture it first: by the time it held the lock a newer model could be
+            // published and marked dirty, and drawing the old one cleared that flag, so the
+            // new model got no frame until some later message — an image preloaded in
+            // between stayed unplaced.
+            var model = Volatile.Read(ref _currentModel);
+            if (model is null) return;
+
             if (_renderer.RenderIfDirty(model, _terminal.Width, _terminal.Height, _theme, ColorProfile, _terminal))
             {
                 _lastFrameTimestamp = Stopwatch.GetTimestamp();
                 ReportRegions();
+
+                // The narrow form of the same race: a model published between the read
+                // above and the dirty check gave its flag to this frame. Set it again.
+                if (!ReferenceEquals(model, Volatile.Read(ref _currentModel)))
+                    _renderer.MarkDirty();
             }
         }
     }
@@ -279,14 +294,14 @@ public sealed class App
     /// dirty and the FPS timer picks it up, capping output at the target rate while
     /// keeping latency below one frame interval.
     /// </summary>
-    private void DrawPendingFrame(IModel model, int frameMs)
+    private void DrawPendingFrame(int frameMs)
     {
         if (_terminal is null || _quitting) return;
 
         var elapsedMs = (Stopwatch.GetTimestamp() - _lastFrameTimestamp) * 1000.0 / Stopwatch.Frequency;
         if (elapsedMs < frameMs) return;
 
-        RenderFrame(model);
+        RenderFrame();
     }
 
     private void ProcessMsg(IMsg msg, ref IModel model)
@@ -307,7 +322,7 @@ public sealed class App
         var prevModel = model;
         var (newModel, cmd) = model.Update(msg);
         model = newModel;
-        _currentModel = newModel;
+        Volatile.Write(ref _currentModel, newModel);
         DispatchCmd(cmd);
         ReconcileSubscriptions(newModel);
 
@@ -318,21 +333,41 @@ public sealed class App
         if (!ReferenceEquals(newModel, prevModel) || msg is RedrawMsg)
             _renderer.MarkDirty();
 
-        // Force immediate re-render on resize; invalidate prev buffer to force full redraw
-        if (msg is WindowResizeMsg && _terminal is not null)
+        // A resize needs a full redraw, drawn once the run of resizes it belongs to ends —
+        // at the next other message, or when the queue is drained. Not here: dragging a
+        // window edge delivers a resize per step (two, in fact: the terminal raises both
+        // its Resized event and a ResizeInputEvent), and drawing each in full, before the
+        // next one already queued makes it obsolete, redrew the screen once per event.
+        if (msg is WindowResizeMsg)
+            _resizePending = true;
+    }
+
+    private bool _resizePending;
+
+    /// <summary>
+    /// The full redraw a resize needs, once for however many resizes arrived in a row.
+    /// Returns false when there was none to do.
+    /// </summary>
+    private bool DrawPendingResize(IModel model)
+    {
+        if (!_resizePending) return false;
+        _resizePending = false;
+        if (_terminal is null) return true;
+
+        lock (_renderLock)
         {
-            lock (_renderLock)
+            // Invalidate the previous buffer: the terminal reflowed or cleared what it held.
+            _renderer.Invalidate();
+            if (!_quitting && _terminal is not null)
             {
-                _renderer.Invalidate();
-                if (!_quitting && _terminal is not null)
-                {
-                    var root = model.View();
-                    _renderer.Render(root, _terminal.Width, _terminal.Height, _theme, ColorProfile);
-                    _renderer.Flush(_terminal);
-                    ReportRegions();
-                }
+                var root = model.View();
+                _renderer.Render(root, _terminal.Width, _terminal.Height, _theme, ColorProfile);
+                _renderer.Flush(_terminal);
+                _lastFrameTimestamp = Stopwatch.GetTimestamp();
+                ReportRegions();
             }
         }
+        return true;
     }
 
     // Touched only under the render lock, right after a frame.
