@@ -112,6 +112,10 @@ Two breaking changes; see [Upgrading to 0.5](docs/upgrading-to-0.5.md) for what 
 
 ### Fixed
 
+- A `Modal` with a body threw `ArgumentException` when laid out in a region under two
+  cells wide or tall — a narrow or short window, or a small pane — because the dialog's
+  2x2 minimum for its border was passed to `Math.Clamp` as a minimum above the maximum.
+  The dialog now shrinks with the region.
 - A lone Escape waited only microseconds (20 spin-waits) for the rest of a sequence, so
   under SSH or tmux a key such as ↑ that arrived in two reads was delivered as Escape, `[`,
   `A`. Escape now waits 50 ms, and a sequence already three characters long waits up to

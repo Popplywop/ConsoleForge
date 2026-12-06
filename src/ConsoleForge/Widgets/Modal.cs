@@ -141,8 +141,10 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
     /// <summary>The centered dialog box, border included, inside <paramref name="outer"/>.</summary>
     private Region DialogRegion(Region outer)
     {
-        var dw = Math.Clamp(DialogWidth,  2, outer.Width);
-        var dh = Math.Clamp(DialogHeight, 2, outer.Height);
+        // At least 2x2 for the border, but never more than the region: Math.Clamp throws when
+        // its minimum exceeds its maximum, which a region under 2 cells would make it.
+        var dw = Math.Clamp(DialogWidth,  Math.Min(2, outer.Width),  outer.Width);
+        var dh = Math.Clamp(DialogHeight, Math.Min(2, outer.Height), outer.Height);
         return new Region(outer.Col + (outer.Width - dw) / 2, outer.Row + (outer.Height - dh) / 2, dw, dh);
     }
 

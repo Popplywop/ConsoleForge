@@ -98,6 +98,22 @@ public class ModalTests
         Assert.Null(ex);
     }
 
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(1, 10)]
+    [InlineData(10, 0)]
+    [InlineData(10, 1)]
+    [InlineData(1, 1)]
+    [InlineData(3, 3)]
+    public void Layout_RegionSmallerThanADialogBox_DoesNotThrow(int width, int height)
+    {
+        // The dialog is clamped to at least 2x2 for its border, which Math.Clamp rejected
+        // as a minimum above the maximum when the region was narrower or shorter than that.
+        var modal = new Modal("X", body: new TextBlock("body"));
+        var ex = Record.Exception(() => LayoutEngine.Resolve(modal, width, height));
+        Assert.Null(ex);
+    }
+
     // ── ZStack integration ────────────────────────────────────────────────────
 
     [Fact]
