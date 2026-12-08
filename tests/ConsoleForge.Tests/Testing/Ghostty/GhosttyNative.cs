@@ -22,6 +22,7 @@ internal enum GhosttyTerminalOption
 {
     Userdata = 1,
     WritePty = 2,
+    KittyImageStorageLimit = 16,
     ModeDefault = 34,
 }
 

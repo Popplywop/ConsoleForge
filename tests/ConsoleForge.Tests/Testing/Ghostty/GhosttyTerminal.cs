@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Text;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using ConsoleForge.Core;
@@ -22,10 +23,13 @@ namespace ConsoleForge.Testing.Ghostty;
 /// screen already shows it.
 /// </para>
 /// <para>
-/// Replies the terminal sends back (cursor reports, Kitty graphics acknowledgements) are
-/// queued, not fed to input yet: <see cref="TakeReplies"/> returns them. Keys from
-/// <see cref="EnqueueKey"/> are injected as events, as <see cref="VirtualTerminal"/> does,
-/// rather than encoded through the input pipe.
+/// Replies the terminal sends back (cursor reports, device attributes, Kitty graphics
+/// acknowledgements) are queued, not fed to input: <see cref="TakeReplies"/> returns them,
+/// and <see cref="DeliverReplies"/> hands them to the input pipe when a test wants the
+/// application to read them, or <see cref="AutoDeliverReplies"/> does so after every write,
+/// as a real terminal answers. Keys from <see cref="EnqueueKey"/> are injected as events,
+/// as <see cref="VirtualTerminal"/> does; <see cref="SendInput"/> and <see cref="PressKey"/>
+/// instead write bytes to the input pipe, which the real <c>InputDecoder</c> decodes.
 /// </para>
 /// </remarks>
 public sealed class GhosttyTerminal : ITerminal
@@ -52,8 +56,12 @@ public sealed class GhosttyTerminal : ITerminal
     /// libghostty-vt's own default is off, which measures each codepoint on its own: an
     /// emoji with VS16 stays one column, a ZWJ sequence takes two per emoji.
     /// </param>
+    /// <param name="kittyKeyboard">
+    /// <see cref="AnsiTerminal.KittyKeyboard"/>: whether raw mode asks for the Kitty
+    /// keyboard protocol, which changes what ghostty's key encoder sends.
+    /// </param>
     /// <exception cref="InvalidOperationException">libghostty-vt cannot be loaded.</exception>
-    public GhosttyTerminal(int width = 80, int height = 24, bool graphemeClustering = false)
+    public GhosttyTerminal(int width = 80, int height = 24, bool graphemeClustering = false, bool kittyKeyboard = true)
     {
         _size = new Size(width, height);
         _screen = new GhosttyScreen(width, height);
@@ -61,10 +69,13 @@ public sealed class GhosttyTerminal : ITerminal
         _inputReader = new AnonymousPipeClientStream(PipeDirection.In, _inputWriter.ClientSafePipeHandle);
         _terminal = new AnsiTerminal(new AnsiTerminalOptions
         {
-            Output = new ScreenStream(_screen),
+            Output = new ScreenStream(_screen, AfterWrite),
             Input = _inputReader,
             GetSize = () => _size,
-        });
+        })
+        {
+            KittyKeyboard = kittyKeyboard,
+        };
         _input = _terminal.Input.Merge(_injected);
     }
 
@@ -203,8 +214,72 @@ public sealed class GhosttyTerminal : ITerminal
         }
     }
 
-    /// <summary>Bytes the terminal has written back since the last call, for phase-3 input tests.</summary>
+    /// <summary>The production terminal every call is forwarded to, for APIs that take one.</summary>
+    internal AnsiTerminal Inner => _terminal;
+
+    /// <summary>Bytes the terminal has written back since the last call.</summary>
     public byte[] TakeReplies() => _screen.TakeReplies();
+
+    /// <summary>
+    /// Writes the terminal's replies into the input pipe after every write to it, as a real
+    /// terminal answers a query: what a probe needs, since it reads the answer inside the
+    /// call that wrote the question. Off by default, because nothing may be reading the
+    /// pipe, and a write to a full pipe would block.
+    /// </summary>
+    public bool AutoDeliverReplies { get; set; }
+
+    /// <summary>
+    /// Writes the terminal's queued replies into the input pipe, where the
+    /// <see cref="AnsiTerminal"/> reads them as it would a real terminal's. Explicit, so a
+    /// test decides when the application sees them.
+    /// </summary>
+    /// <returns>The reply text delivered, for assertions.</returns>
+    public string DeliverReplies()
+    {
+        var replies = _screen.TakeReplies();
+        SendInput(replies);
+        return Encoding.UTF8.GetString(replies);
+    }
+
+    /// <summary>Writes <paramref name="text"/> as UTF-8 to the input pipe, as typed keys.</summary>
+    public void SendInput(string text) => SendInput(Encoding.UTF8.GetBytes(text));
+
+    /// <summary>
+    /// Sends the bytes ghostty's key encoder produces for <paramref name="key"/> under the
+    /// modes currently set, which is what a user pressing it in Ghostty would send.
+    /// </summary>
+    /// <returns>The bytes sent, for failure messages.</returns>
+    internal byte[] PressKey(GhosttyKey key, GhosttyMods mods = GhosttyMods.None, string? text = null, char unshifted = '\0')
+    {
+        var bytes = _screen.EncodeKey(key, mods, text, unshifted);
+        SendInput(bytes);
+        return bytes;
+    }
+
+    /// <summary>Sends the bytes ghostty's mouse encoder produces for an event at a cell.</summary>
+    /// <returns>The bytes sent; empty when the modes set report nothing.</returns>
+    internal byte[] SendMouse(
+        GhosttyMouseAction action, GhosttyMouseButton? button, int column, int row,
+        GhosttyMods mods = GhosttyMods.None, bool anyButtonPressed = false)
+    {
+        var bytes = _screen.EncodeMouse(action, button, column, row, mods, anyButtonPressed);
+        SendInput(bytes);
+        return bytes;
+    }
+
+    private void SendInput(byte[] bytes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (bytes.Length == 0) return;
+        _inputWriter.Write(bytes);
+        _inputWriter.Flush();
+    }
+
+    // Outside ghostty's write callback, which must not block or re-enter the terminal.
+    private void AfterWrite()
+    {
+        if (AutoDeliverReplies && !_disposed) SendInput(_screen.TakeReplies());
+    }
 
     // ── Test injection surface ────────────────────────────────────────
 
@@ -228,7 +303,7 @@ public sealed class GhosttyTerminal : ITerminal
     }
 
     /// <summary>Write-only stream handing every byte straight to the ghostty screen.</summary>
-    private sealed class ScreenStream(GhosttyScreen screen) : Stream
+    private sealed class ScreenStream(GhosttyScreen screen, Action afterWrite) : Stream
     {
         public override bool CanRead => false;
         public override bool CanSeek => false;
@@ -236,8 +311,14 @@ public sealed class GhosttyTerminal : ITerminal
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
 
-        public override void Write(byte[] buffer, int offset, int count) => screen.Write(buffer.AsSpan(offset, count));
-        public override void Write(ReadOnlySpan<byte> buffer) => screen.Write(buffer);
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            screen.Write(buffer);
+            afterWrite();
+        }
+
         public override void Flush() { }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();

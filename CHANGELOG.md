@@ -31,7 +31,9 @@ marked **Breaking**.
   `tools/ghostty/fetch.sh` builds the library; see AGENTS.md "Build & test".
   Differential tests compare every Gallery page, a width corpus and terminal lifecycle
   calls cell by cell between ghostty and `VirtualTerminal`, which now models widths
-  (from `TextUtils`), styles, both screens, the title and modes.
+  (from `TextUtils`), styles, both screens, the title and modes. Input tests send the
+  bytes ghostty's own key and mouse encoders produce, under the modes ConsoleForge set,
+  through `InputDecoder`, and `Detect(AnsiTerminal)` is checked against ghostty's answers.
 
 ### Fixed
 

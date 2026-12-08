@@ -374,6 +374,129 @@ internal sealed unsafe class GhosttyScreen : IDisposable
         }
     }
 
+    /// <summary>
+    /// The bytes this terminal sends for a key, given the modes the application has set on
+    /// it (cursor-key mode, the Kitty keyboard flags it pushed, and so on).
+    /// </summary>
+    /// <param name="key">The physical key.</param>
+    /// <param name="mods">Modifiers held.</param>
+    /// <param name="text">The text the key produces under the layout, if any: "a", "A", "é".</param>
+    /// <param name="unshifted">The key's character without modifiers, for the Kitty protocol; 0 if none.</param>
+    public byte[] EncodeKey(GhosttyKey key, GhosttyMods mods = GhosttyMods.None, string? text = null, char unshifted = '\0')
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            GhosttyNative.Check(GhosttyNative.ghostty_key_event_new(0, out var ev), "ghostty_key_event_new");
+            GhosttyNative.Check(GhosttyNative.ghostty_key_encoder_new(0, out var encoder), "ghostty_key_encoder_new");
+            using (ev)
+            using (encoder)
+            {
+                GhosttyNative.Check(GhosttyNative.ghostty_key_event_set_action(ev, GhosttyKeyAction.Press), "ghostty_key_event_set_action");
+                GhosttyNative.Check(GhosttyNative.ghostty_key_event_set_key(ev, key), "ghostty_key_event_set_key");
+                GhosttyNative.Check(GhosttyNative.ghostty_key_event_set_mods(ev, mods), "ghostty_key_event_set_mods");
+                if (unshifted != '\0')
+                    GhosttyNative.Check(GhosttyNative.ghostty_key_event_set_unshifted_codepoint(ev, unshifted), "ghostty_key_event_set_unshifted_codepoint");
+
+                // The event borrows the text, so it stays pinned until the encode is done.
+                var utf8 = text is null ? [] : Encoding.UTF8.GetBytes(text);
+                fixed (byte* p = utf8)
+                {
+                    if (text is not null)
+                        GhosttyNative.Check(
+                            GhosttyNative.ghostty_key_event_set_utf8(ev, new GhosttyString { Ptr = p, Len = (nuint)utf8.Length }),
+                            "ghostty_key_event_set_utf8");
+                    GhosttyNative.Check(GhosttyNative.ghostty_key_encoder_set_from_terminal(encoder, _terminal), "ghostty_key_encoder_set_from_terminal");
+
+                    Span<byte> buffer = stackalloc byte[128];
+                    fixed (byte* b = buffer)
+                    {
+                        GhosttyNative.Check(
+                            GhosttyNative.ghostty_key_encoder_encode(encoder, ev, b, (nuint)buffer.Length, out var written),
+                            "ghostty_key_encoder_encode");
+                        return buffer[..(int)written].ToArray();
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The bytes this terminal sends for a mouse event at a cell, given the tracking mode
+    /// and format the application has set on it. Empty when its modes report nothing.
+    /// </summary>
+    /// <param name="action">Press, release or motion.</param>
+    /// <param name="button">The button, or null for motion with none held.</param>
+    /// <param name="column">Zero-based cell column.</param>
+    /// <param name="row">Zero-based cell row.</param>
+    /// <param name="mods">Modifiers held.</param>
+    /// <param name="anyButtonPressed">Whether a button is held, which decides button-motion reporting.</param>
+    public byte[] EncodeMouse(
+        GhosttyMouseAction action, GhosttyMouseButton? button, int column, int row,
+        GhosttyMods mods = GhosttyMods.None, bool anyButtonPressed = false)
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            GhosttyNative.Check(GhosttyNative.ghostty_mouse_event_new(0, out var ev), "ghostty_mouse_event_new");
+            GhosttyNative.Check(GhosttyNative.ghostty_mouse_encoder_new(0, out var encoder), "ghostty_mouse_encoder_new");
+            using (ev)
+            using (encoder)
+            {
+                GhosttyNative.Check(GhosttyNative.ghostty_mouse_event_set_action(ev, action), "ghostty_mouse_event_set_action");
+                GhosttyNative.Check(
+                    button is { } b ? GhosttyNative.ghostty_mouse_event_set_button(ev, b) : GhosttyNative.ghostty_mouse_event_clear_button(ev),
+                    "ghostty_mouse_event_set_button");
+                GhosttyNative.Check(GhosttyNative.ghostty_mouse_event_set_mods(ev, mods), "ghostty_mouse_event_set_mods");
+                // The middle of the cell, so no rounding puts it in a neighbour.
+                GhosttyNative.Check(
+                    GhosttyNative.ghostty_mouse_event_set_position(ev, new GhosttyMousePosition
+                    {
+                        X = column * CellWidthPx + CellWidthPx / 2f,
+                        Y = row * CellHeightPx + CellHeightPx / 2f,
+                    }),
+                    "ghostty_mouse_event_set_position");
+
+                GhosttyNative.Check(GhosttyNative.ghostty_mouse_encoder_set_from_terminal(encoder, _terminal), "ghostty_mouse_encoder_set_from_terminal");
+                var size = new GhosttyMouseEncoderSize
+                {
+                    Size = (nuint)sizeof(GhosttyMouseEncoderSize),
+                    ScreenWidth = (uint)(Get<ushort>(GhosttyTerminalData.Cols) * CellWidthPx),
+                    ScreenHeight = (uint)(Get<ushort>(GhosttyTerminalData.Rows) * CellHeightPx),
+                    CellWidth = CellWidthPx,
+                    CellHeight = CellHeightPx,
+                };
+                GhosttyNative.Check(GhosttyNative.ghostty_mouse_encoder_set(encoder, GhosttyMouseEncoderOption.Size, &size), "ghostty_mouse_encoder_set(SIZE)");
+                byte pressed = anyButtonPressed ? (byte)1 : (byte)0;
+                GhosttyNative.Check(GhosttyNative.ghostty_mouse_encoder_set(encoder, GhosttyMouseEncoderOption.AnyButtonPressed, &pressed), "ghostty_mouse_encoder_set(ANY_BUTTON_PRESSED)");
+
+                Span<byte> buffer = stackalloc byte[128];
+                fixed (byte* p = buffer)
+                {
+                    GhosttyNative.Check(
+                        GhosttyNative.ghostty_mouse_encoder_encode(encoder, ev, p, (nuint)buffer.Length, out var written),
+                        "ghostty_mouse_encoder_encode");
+                    return buffer[..(int)written].ToArray();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sets the Kitty image storage quota in bytes (default 10 MB). Past it ghostty evicts
+    /// images, those without placements first; zero turns the graphics protocol off.
+    /// </summary>
+    public void SetKittyStorageLimit(ulong bytes)
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            GhosttyNative.Check(
+                GhosttyNative.ghostty_terminal_set(_terminal, GhosttyTerminalOption.KittyImageStorageLimit, &bytes),
+                "ghostty_terminal_set(KITTY_IMAGE_STORAGE_LIMIT)");
+        }
+    }
+
     /// <summary>Returns and clears the bytes the terminal has written back since the last call.</summary>
     public byte[] TakeReplies()
     {
