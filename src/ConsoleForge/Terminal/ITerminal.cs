@@ -80,6 +80,23 @@ public interface ITerminal : IDisposable
     /// <summary>Disable bracketed paste. The default does nothing.</summary>
     void DisableBracketedPaste() { }
 
+    // ── Synchronized output ─────────────────────────────────────────
+    /// <summary>
+    /// Mark the start of a frame: the terminal holds what follows off the screen until
+    /// <see cref="EndSynchronizedUpdate"/>, so a frame that reaches it in several writes
+    /// (over SSH, under tmux) is never shown half drawn. Called by the renderer before the
+    /// first write of every frame, always paired with <see cref="EndSynchronizedUpdate"/>.
+    /// The default does nothing, for terminals that cannot hold output.
+    /// </summary>
+    void BeginSynchronizedUpdate() { }
+
+    /// <summary>
+    /// Mark the end of a frame begun with <see cref="BeginSynchronizedUpdate"/>, before
+    /// <see cref="Flush"/>; the terminal then shows the whole frame at once. The renderer
+    /// calls it even when writing the frame throws. The default does nothing.
+    /// </summary>
+    void EndSynchronizedUpdate() { }
+
     // ── Input stream ─────────────────────────────────────────────────
     /// <summary>
     /// Observable stream of input events (keypresses, resize events).

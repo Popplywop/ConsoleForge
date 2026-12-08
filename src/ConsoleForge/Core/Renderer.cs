@@ -189,21 +189,35 @@ internal sealed class Renderer
 
     /// <summary>
     /// Flush the last rendered frame to <paramref name="terminal"/>.
-    /// Updates title if set in the descriptor.
+    /// Updates title if set in the descriptor. The frame is wrapped in
+    /// <see cref="ITerminal.BeginSynchronizedUpdate"/> and
+    /// <see cref="ITerminal.EndSynchronizedUpdate"/>, End always called before
+    /// <see cref="ITerminal.Flush"/> and even when a write throws.
     /// </summary>
     public void Flush(ITerminal terminal)
     {
         var view = _lastView;
 
-        if (!string.IsNullOrEmpty(view.Title))
-            terminal.SetTitle(view.Title);
+        // The terminal holds the frame until End, so it never shows half of one. End is in
+        // a finally: a write that throws must not leave the terminal holding every frame
+        // after it.
+        terminal.BeginSynchronizedUpdate();
+        try
+        {
+            if (!string.IsNullOrEmpty(view.Title))
+                terminal.SetTitle(view.Title);
 
-        terminal.SetCursorVisible(false);
-        terminal.Write(view.Content);
+            terminal.SetCursorVisible(false);
+            terminal.Write(view.Content);
 
-        if (view.Cursor.Visible)
-            terminal.SetCursorPosition(view.Cursor.Col, view.Cursor.Row);
-        terminal.SetCursorVisible(view.Cursor.Visible);
+            if (view.Cursor.Visible)
+                terminal.SetCursorPosition(view.Cursor.Col, view.Cursor.Row);
+            terminal.SetCursorVisible(view.Cursor.Visible);
+        }
+        finally
+        {
+            terminal.EndSynchronizedUpdate();
+        }
 
         terminal.Flush();
     }

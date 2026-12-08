@@ -447,4 +447,42 @@ public class InputDecoderTests
         Assert.IsType<DeviceAttributesEvent>(events[1]);
         Assert.Equal(2, events.Count);
     }
+
+    // ── DECRPM (mode report) ─────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("\x1b[?2026;1$y", 2026, 1)] // set
+    [InlineData("\x1b[?2026;2$y", 2026, 2)] // reset
+    [InlineData("\x1b[?2026;3$y", 2026, 3)] // permanently set
+    [InlineData("\x1b[?2026;4$y", 2026, 4)] // permanently reset
+    [InlineData("\x1b[?2026;0$y", 2026, 0)] // not recognised
+    [InlineData("\x1b[?2004;1$y", 2004, 1)] // another mode
+    public void ModeReport(string input, int mode, int value)
+    {
+        Assert.Equal(new ModeReportEvent(mode, value), Assert.Single(Decode(input)));
+    }
+
+    [Fact]
+    public void ModeReport_SplitAcrossReads()
+    {
+        var decoder = new InputDecoder();
+        var events = new List<InputEvent>();
+
+        decoder.Feed("\x1b[?2026;", events);
+        Assert.Empty(events);
+        decoder.Feed("2$yq", events);
+
+        Assert.Equal(new ModeReportEvent(2026, 2), events[0]);
+        Assert.Equal(ConsoleKey.Q, Assert.IsType<KeyInputEvent>(events[1]).Key.Key);
+        Assert.Equal(2, events.Count);
+    }
+
+    [Theory]
+    [InlineData("\x1b[4;1$y")]          // an ANSI mode: never asked for
+    [InlineData("\x1b[?2026$y")]        // no value
+    [InlineData("\x1b[?2026;1;5$y")]    // a field too many
+    public void MalformedOrUnaskedModeReport_DecodesToNothing(string input)
+    {
+        Assert.Empty(Decode(input));
+    }
 }

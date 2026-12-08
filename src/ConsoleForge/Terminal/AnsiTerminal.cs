@@ -28,6 +28,13 @@ public sealed class AnsiTerminal : ITerminal
     private const string KittyKeyboardPush = "\x1b[>5u";
     private const string KittyKeyboardPop  = "\x1b[<u";
 
+    // Synchronized output (mode 2026): DECRQM asks whether the terminal knows the mode,
+    // and frames are wrapped in set/reset only once it has said yes.
+    private const int SynchronizedOutputMode = 2026;
+    internal const string SynchronizedOutputQuery = "\x1b[?2026$p";
+    private const string SynchronizedUpdateBegin = "\x1b[?2026h";
+    private const string SynchronizedUpdateEnd   = "\x1b[?2026l";
+
     // How often an idle input loop wakes to notice Dispose.
     private const int IdlePollMs = 100;
 
@@ -56,6 +63,12 @@ public sealed class AnsiTerminal : ITerminal
     private int _inputGeneration;
 
     private volatile bool _disposed;
+
+    // Set by the input thread when the DECRPM reply says mode 2026 can be set and reset;
+    // read by whichever thread draws. Frames drawn before the reply go out unwrapped.
+    private volatile bool _synchronizedOutput;
+    private bool _synchronizedOutputQueried;
+    private bool _inSynchronizedUpdate;
 
     private bool _mouseEnabled;
     private bool _pasteEnabled;
@@ -179,15 +192,49 @@ public sealed class AnsiTerminal : ITerminal
         _outputBuffer.Clear();
     }
 
+    /// <summary>Whether the terminal has said it supports synchronized output, for tests.</summary>
+    internal bool SynchronizedOutputSupported => _synchronizedOutput;
+
+    /// <summary>
+    /// Starts a frame the terminal holds until <see cref="EndSynchronizedUpdate"/>, by
+    /// buffering <c>CSI ? 2026 h</c> ahead of it — once the terminal has answered, after
+    /// <see cref="EnterRawMode"/>, that it supports synchronized output. Until then, and on
+    /// terminals that do not, it does nothing and frames go out as before.
+    /// </summary>
+    public void BeginSynchronizedUpdate()
+    {
+        if (!_synchronizedOutput || _inSynchronizedUpdate) return;
+        _outputBuffer.Append(SynchronizedUpdateBegin);
+        _inSynchronizedUpdate = true;
+    }
+
+    /// <summary>
+    /// Ends a frame begun with <see cref="BeginSynchronizedUpdate"/> by buffering
+    /// <c>CSI ? 2026 l</c>, so the frame and its end reach the terminal in the same flush.
+    /// Does nothing when no update was begun.
+    /// </summary>
+    public void EndSynchronizedUpdate()
+    {
+        if (!_inSynchronizedUpdate) return;
+        _outputBuffer.Append(SynchronizedUpdateEnd);
+        _inSynchronizedUpdate = false;
+    }
+
     // ── Cursor ───────────────────────────────────────────────────────
 
-    /// <summary>Shows or hides the hardware cursor by writing directly to the terminal (bypasses the render buffer).</summary>
+    /// <summary>
+    /// Shows or hides the hardware cursor. The sequence goes into the output buffer behind
+    /// whatever is already there, and the buffer is flushed at once.
+    /// </summary>
     public void SetCursorVisible(bool visible)
     {
-        // Direct write: the quit path calls this after the render loop has
-        // stopped, so anything left in _outputBuffer would never be flushed.
-        _out.Write(visible ? "\x1b[?25h" : "\x1b[?25l");
-        _out.Flush();
+        // Buffered, so it reaches the terminal in order with the frame around it — inside a
+        // synchronized update, not ahead of it at the cursor's old place, as a direct write
+        // did. Flushed here because the quit path calls this after the render loop has
+        // stopped, and nothing else would flush the buffer. An early flush inside a
+        // synchronized update is harmless: the terminal holds everything until its end.
+        _outputBuffer.Append(visible ? "\x1b[?25h" : "\x1b[?25l");
+        Flush();
     }
 
     /// <summary>Appends an ANSI cursor-position escape sequence (converts 0-based col/row to 1-based ANSI).</summary>
@@ -292,6 +339,15 @@ public sealed class AnsiTerminal : ITerminal
         StartInputThread();
         // Host streams have no window to watch: their host calls NotifyResize.
         if (_streamInput is null) RegisterSigwinch();
+
+        // Ask once the input loop is reading, so the answer is taken in like any reply.
+        // Nothing waits for it: frames drawn before it arrives are simply not wrapped.
+        if (!_synchronizedOutputQueried)
+        {
+            _synchronizedOutputQueried = true;
+            _out.Write(SynchronizedOutputQuery);
+            _out.Flush();
+        }
     }
 
     /// <inheritdoc/>
@@ -430,8 +486,18 @@ public sealed class AnsiTerminal : ITerminal
             {
                 // Replies to terminal queries are the framework's business; a model must
                 // never see one as keys. Graphics errors go on to App, which acts on an
-                // evicted image (ENOENT); OK replies and device attributes go nowhere.
+                // evicted image (ENOENT); OK replies, device attributes and mode reports
+                // go nowhere.
                 if (ev is DeviceAttributesEvent) continue;
+                if (ev is ModeReportEvent report)
+                {
+                    // 1 set or 2 reset: the terminal can hold frames. 0 unknown and 4
+                    // permanently reset cannot; 3 permanently set already holds every
+                    // frame, so wrapping would change nothing.
+                    if (report.Mode == SynchronizedOutputMode)
+                        _synchronizedOutput = report.Value is 1 or 2;
+                    continue;
+                }
                 if (ev is KittyGraphicsReplyEvent { Message: "OK" }) continue;
                 if (_disposed) break;
                 _inputSubject.OnNext(ev);
@@ -527,6 +593,12 @@ public sealed class AnsiTerminal : ITerminal
 
         _stopResizePolling = true;
 
+        // Never leave the terminal holding frames: a render that died between Begin and End
+        // may already have sent the set. Written directly; the buffer may never be flushed.
+        if (_synchronizedOutput)
+        {
+            try { _out.Write(SynchronizedUpdateEnd); _out.Flush(); } catch { /* ensure cleanup */ }
+        }
         try { DisableMouse(); } catch { /* ensure cleanup */ }
         try { DisableBracketedPaste(); } catch { /* ensure cleanup */ }
         try { ExitRawMode(); } catch { /* ensure cleanup */ }

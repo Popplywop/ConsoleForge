@@ -148,7 +148,8 @@ public class TerminalCapabilitiesTests
         peer.Terminal.EnterRawMode();
 
         Assert.Throws<InvalidOperationException>(() => TerminalCapabilities.Detect(peer.Terminal));
-        Assert.Equal("", peer.Written.Replace("\x1b[>5u", "")); // only raw mode's own keyboard push
+        // Only raw mode's own keyboard push and synchronized-output query.
+        Assert.Equal("", peer.Written.Replace("\x1b[>5u", "").Replace(AnsiTerminal.SynchronizedOutputQuery, ""));
     }
 
     [Fact]

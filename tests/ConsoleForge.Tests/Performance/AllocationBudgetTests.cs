@@ -140,6 +140,47 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void SynchronizedFlush_AllocatesNoMoreThanAnUnsynchronizedOne()
+    {
+        // Wrapping a frame appends two constant sequences to the output buffer; it must not
+        // cost a frame anything beyond their bytes.
+        using var plain = new ConsoleForge.Terminal.AnsiTerminal(new ConsoleForge.Terminal.AnsiTerminalOptions
+        {
+            Output = Stream.Null, Input = Stream.Null, GetSize = () => new Size(80, 24),
+        });
+        using var synced = new ConsoleForge.Terminal.AnsiTerminal(new ConsoleForge.Terminal.AnsiTerminalOptions
+        {
+            Output = Stream.Null,
+            Input = new MemoryStream("\x1b[?2026;2$y"u8.ToArray()),
+            GetSize = () => new Size(80, 24),
+        }) { KittyKeyboard = false };
+        synced.EnterRawMode();
+        synced.InputThread?.Join(TimeSpan.FromSeconds(10)); // reads the reply, then the stream ends
+        Assert.True(synced.SynchronizedOutputSupported);
+
+        var root = TwentyTextBlocks();
+        var plainRenderer  = new Renderer();
+        var syncedRenderer = new Renderer();
+        long Frame(Renderer renderer, ConsoleForge.Terminal.AnsiTerminal terminal) => AllocatedPerCall(() =>
+        {
+            renderer.Render(root, 80, 24, Theme.Dark, ColorProfile.TrueColor);
+            renderer.Flush(terminal);
+        });
+
+        // Interleaved rounds, keeping each side's least: JIT tiering finishing during one
+        // side's measurement once made it look heavier than the other (1 run in 20).
+        long unsynchronized = long.MaxValue, synchronized = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            unsynchronized = Math.Min(unsynchronized, Frame(plainRenderer, plain));
+            synchronized   = Math.Min(synchronized, Frame(syncedRenderer, synced));
+        }
+
+        Assert.True(synchronized <= unsynchronized,
+            $"a synchronized frame allocated {synchronized} bytes, an unsynchronized one {unsynchronized}");
+    }
+
+    [Fact]
     public void NewContext_RenderingOnlyALeaf_AllocatesNoWidgetCacheBookkeeping()
     {
         // A leaf never consults the widget cache, so a context that renders only leaves

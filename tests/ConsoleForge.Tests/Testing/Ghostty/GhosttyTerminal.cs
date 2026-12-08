@@ -147,6 +147,12 @@ public sealed class GhosttyTerminal : ITerminal
     /// <inheritdoc/>
     public void DisableBracketedPaste() => _terminal.DisableBracketedPaste();
 
+    /// <inheritdoc/>
+    public void BeginSynchronizedUpdate() => _terminal.BeginSynchronizedUpdate();
+
+    /// <inheritdoc/>
+    public void EndSynchronizedUpdate() => _terminal.EndSynchronizedUpdate();
+
     /// <summary>Events decoded from the input pipe, merged with those injected by the test.</summary>
     public IObservable<InputEvent> Input => _input;
 

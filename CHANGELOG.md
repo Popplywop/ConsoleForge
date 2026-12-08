@@ -9,6 +9,17 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- Synchronized output (mode 2026): on terminals that support it, each frame is held off
+  the screen until it is complete, so a frame reaching the terminal in several writes —
+  over SSH, under tmux — never shows half drawn. `AnsiTerminal` asks the terminal with
+  `DECRQM` on entering raw mode and wraps frames only once it answers that the mode can be
+  set; until then, and on terminals that cannot, output is byte-for-byte as before.
+  `ITerminal.BeginSynchronizedUpdate` and `EndSynchronizedUpdate` are new default no-op
+  members, so other implementations are unaffected; `Renderer.Flush` calls them around
+  every frame, ending the update even when a write throws.
+
 ### Changed
 
 - **Breaking:** ConsoleForge targets `net10.0` instead of `net8.0`, whose support ended in

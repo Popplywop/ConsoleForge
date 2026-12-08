@@ -2,6 +2,7 @@ using BenchmarkDotNet.Attributes;
 using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
+using ConsoleForge.Terminal;
 using ConsoleForge.Widgets;
 
 /// <summary>
@@ -31,6 +32,14 @@ public class FramePathBenchmarks
     private RenderContext _ctx = null!;
     private Renderer _renderer = null!;
 
+    // Renderer.Flush into a real AnsiTerminal discarding its bytes: once with a terminal
+    // that never answered the synchronized-output query, once with one that said it
+    // supports mode 2026, so every frame is wrapped.
+    private Renderer _flushRenderer = null!;
+    private Renderer _syncRenderer = null!;
+    private AnsiTerminal _plainTerminal = null!;
+    private AnsiTerminal _syncTerminal = null!;
+
     [GlobalSetup]
     public void Setup()
     {
@@ -47,6 +56,34 @@ public class FramePathBenchmarks
 
         _renderer = new Renderer();
         _renderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor);
+
+        _flushRenderer = new Renderer();
+        _flushRenderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor);
+        _syncRenderer = new Renderer();
+        _syncRenderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor);
+
+        _plainTerminal = new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output = Stream.Null, Input = Stream.Null, GetSize = () => new Size(W, H),
+        });
+        // The input stream holds a DECRPM saying 2026 is supported (reset); entering raw
+        // mode starts the reader that takes it in, and the stream then ends.
+        _syncTerminal = new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output = Stream.Null,
+            Input = new MemoryStream("\x1b[?2026;2$y"u8.ToArray()),
+            GetSize = () => new Size(W, H),
+            OwnsRawMode = false,
+        }) { KittyKeyboard = false };
+        _syncTerminal.EnterRawMode();
+        _syncTerminal.InputThread?.Join();
+    }
+
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        _plainTerminal.Dispose();
+        _syncTerminal.Dispose();
     }
 
     /// <summary>What the benchmark suite has been measuring: a fresh layout every frame.</summary>
@@ -58,4 +95,20 @@ public class FramePathBenchmarks
     [Benchmark]
     public string Frame_ViaRenderer()
         => _renderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor).Content;
+
+    /// <summary>A steady frame rendered and flushed to a terminal without mode 2026.</summary>
+    [Benchmark]
+    public void FrameAndFlush_Unsynchronized()
+    {
+        _flushRenderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor);
+        _flushRenderer.Flush(_plainTerminal);
+    }
+
+    /// <summary>The same, to a terminal that supports mode 2026: every frame is wrapped.</summary>
+    [Benchmark]
+    public void FrameAndFlush_Synchronized()
+    {
+        _syncRenderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor);
+        _syncRenderer.Flush(_syncTerminal);
+    }
 }
