@@ -10,7 +10,29 @@
 
     <!-- A warning here fails the build: tests are where warnings were left to pile up. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- Testing/Ghostty binds libghostty-vt with LibraryImport, pointers and function pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <!--
+    libghostty-vt is a test-only native library that tools/ghostty/fetch.sh builds into
+    artifacts/native/<rid>/. Copied to the output when present; when absent, ghostty tests
+    skip (or fail under CONSOLEFORGE_REQUIRE_GHOSTTY=1).
+  -->
+  <PropertyGroup>
+    <GhosttyOs Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</GhosttyOs>
+    <GhosttyOs Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx</GhosttyOs>
+    <GhosttyOs Condition="$([MSBuild]::IsOSPlatform('Windows'))">win</GhosttyOs>
+    <GhosttyArch>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</GhosttyArch>
+    <GhosttyNativeDir>$(MSBuildThisFileDirectory)..\..\artifacts\native\$(GhosttyOs)-$(GhosttyArch)\</GhosttyNativeDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(GhosttyNativeDir)lib\libghostty-vt.so.1" Condition="Exists('$(GhosttyNativeDir)lib\libghostty-vt.so.1')" Link="libghostty-vt.so.1" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(GhosttyNativeDir)lib\libghostty-vt.1.dylib" Condition="Exists('$(GhosttyNativeDir)lib\libghostty-vt.1.dylib')" Link="libghostty-vt.1.dylib" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(GhosttyNativeDir)bin\ghostty-vt.dll" Condition="Exists('$(GhosttyNativeDir)bin\ghostty-vt.dll')" Link="ghostty-vt.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.0" />
