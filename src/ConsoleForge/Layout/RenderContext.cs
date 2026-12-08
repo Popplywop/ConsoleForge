@@ -709,13 +709,21 @@ public sealed class RenderContext : IRenderContext
         //      screen — but it must not re-upload.
         //    - Present, same region      → Refresh(), which is optional and usually null;
         //      a payload that stayed put generally needs nothing at all.
+        //    - Encoded by an earlier copy this frame → Place(). Uploading again under the
+        //      same id would replace the image and delete the placement just made, and
+        //      the upload also deleted any older placement, so a copy that did not move
+        //      needs placing too.
         if (_rawRegions is not null)
         {
-            foreach (var entry in _rawRegions)
+            for (int i = 0; i < _rawRegions.Count; i++)
             {
+                var entry = _rawRegions[i];
                 bool alreadyUploaded = (WasRawPayloadPresentLastFrame(entry)
                                         || _held?.Contains(entry.Hash) == true)
                                     && _forgotten?.Contains(entry.Hash) != true;
+                // Same hash, same alreadyUploaded verdict: an earlier copy that was not
+                // uploaded either means this one was encoded by that earlier copy's Encode.
+                bool uploadedThisFrame = !alreadyUploaded && IsRawPayloadEarlierInFrame(i);
 
                 // Cursor-move to region top-left (used by both paths below).
                 // For DCS-passthrough payloads (Kitty/tmux) the payload
@@ -730,13 +738,13 @@ public sealed class RenderContext : IRenderContext
                     sb.Append('H');
                 }
 
-                if (!alreadyUploaded)
+                if (!alreadyUploaded && !uploadedThisFrame)
                 {
                     EmitCursorMove();
                     foreach (var seq in entry.Payload.Encode(entry.Region, ColorProfile))
                         sb.Append(seq);
                 }
-                else if (!WasRawPayloadAtSameRegionLastFrame(entry))
+                else if (uploadedThisFrame || !WasRawPayloadAtSameRegionLastFrame(entry))
                 {
                     EmitCursorMove();
                     foreach (var seq in entry.Payload.Place(entry.Region, ColorProfile))
@@ -898,6 +906,20 @@ public sealed class RenderContext : IRenderContext
         if (_rawRegions is null) return false;
         foreach (var cur in _rawRegions)
             if (cur.Hash == prev.Hash && cur.Region == prev.Region) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// True when a copy of the payload at <paramref name="index"/> comes earlier in this
+    /// frame's raw regions — the one that does any uploading for both.
+    /// </summary>
+    private bool IsRawPayloadEarlierInFrame(int index)
+    {
+        // Linear: a frame holds a handful of raw regions, and this runs only for payloads
+        // being uploaded, so it costs nothing in the steady state.
+        int hash = _rawRegions![index].Hash; // only called while iterating _rawRegions
+        for (int j = 0; j < index; j++)
+            if (_rawRegions[j].Hash == hash) return true;
         return false;
     }
 
