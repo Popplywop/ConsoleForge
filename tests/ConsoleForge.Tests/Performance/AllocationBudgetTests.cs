@@ -159,18 +159,22 @@ public class AllocationBudgetTests
         Assert.True(synced.SynchronizedOutputSupported);
 
         var root = TwentyTextBlocks();
-        long Frame(ConsoleForge.Terminal.AnsiTerminal terminal)
+        var plainRenderer  = new Renderer();
+        var syncedRenderer = new Renderer();
+        long Frame(Renderer renderer, ConsoleForge.Terminal.AnsiTerminal terminal) => AllocatedPerCall(() =>
         {
-            var renderer = new Renderer();
-            return AllocatedPerCall(() =>
-            {
-                renderer.Render(root, 80, 24, Theme.Dark, ColorProfile.TrueColor);
-                renderer.Flush(terminal);
-            });
-        }
+            renderer.Render(root, 80, 24, Theme.Dark, ColorProfile.TrueColor);
+            renderer.Flush(terminal);
+        });
 
-        long unsynchronized = Frame(plain);
-        long synchronized   = Frame(synced);
+        // Interleaved rounds, keeping each side's least: JIT tiering finishing during one
+        // side's measurement once made it look heavier than the other (1 run in 20).
+        long unsynchronized = long.MaxValue, synchronized = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            unsynchronized = Math.Min(unsynchronized, Frame(plainRenderer, plain));
+            synchronized   = Math.Min(synchronized, Frame(syncedRenderer, synced));
+        }
 
         Assert.True(synchronized <= unsynchronized,
             $"a synchronized frame allocated {synchronized} bytes, an unsynchronized one {unsynchronized}");
