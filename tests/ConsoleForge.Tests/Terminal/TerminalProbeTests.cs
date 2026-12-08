@@ -67,4 +67,37 @@ public class TerminalProbeTests
     {
         Assert.Equal(KittyProbeResult.Unknown, Probe());
     }
+
+    [Fact]
+    public void AnswerWaitingWhenTheTimeIsUp_StillCounts()
+    {
+        // The clock has run out before the first read; the answer is already there.
+        var timeout = TimeSpan.FromSeconds(1);
+        var result = TerminalProbe.AwaitKittyReply(
+            new ScriptedReader("\x1b_Gi=31;OK\x1b\\\x1b[?62c"), timeout, elapsed: () => timeout);
+
+        Assert.Equal(KittyProbeResult.Supported, result);
+    }
+
+    [Fact]
+    public void TimeUp_StopsAfterOneRead()
+    {
+        // A reader that never closes and never answers: the probe must give up, not spin.
+        var reads = 0;
+        var timeout = TimeSpan.FromSeconds(1);
+        var result = TerminalProbe.AwaitKittyReply(new SilentReader(() => reads++), timeout, elapsed: () => timeout);
+
+        Assert.Equal(KittyProbeResult.Unknown, result);
+        Assert.Equal(1, reads);
+    }
+
+    private sealed class SilentReader(Action onRead) : StdinReader
+    {
+        internal override int Read(char[] buffer, int timeoutMs)
+        {
+            Assert.Equal(0, timeoutMs);
+            onRead();
+            return 0;
+        }
+    }
 }

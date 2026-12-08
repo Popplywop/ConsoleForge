@@ -264,6 +264,22 @@ using (terminal) await App.Run(model, terminal);
 read is blocked; it disposes neither stream. Color support is still detected from this
 process's environment (`COLORTERM`, `TERM`), not asked of the remote terminal.
 
+To find out whether the remote terminal draws Kitty graphics, ask it, after creating the
+terminal and before `App.Run`:
+
+```csharp
+// What the host knows and the terminal won't say: tmux, for instance.
+// remoteTerm: the TERM value from the pty request.
+var fallback = new TerminalCapabilities { InsideTmux = remoteTerm.StartsWith("tmux") };
+var caps = TerminalCapabilities.Detect(terminal, fallback);
+```
+
+The query goes out on `Output` and the answer comes back on `Input`; this process's
+environment is never read. A peer that does not answer within
+`TerminalCapabilities.DefaultProbeTimeout` leaves `fallback` standing, and an answer that
+arrives later is dropped as a reply, not read as keys. Calling it once raw mode is on
+throws, since the input loop owns `Input` by then.
+
 ## KeyMap — Declarative Keybindings
 
 Replace switch statements with composable, context-aware binding maps:

@@ -21,7 +21,7 @@ internal static class TerminalProbe
 {
     // Primary device attributes. Every VT-compatible terminal answers it, and answers in
     // order, so it marks the point by which any reply to the queries before it has arrived.
-    private const string DeviceAttributesQuery = "\x1b[c";
+    internal const string DeviceAttributesQuery = "\x1b[c";
 
     /// <summary>Ask whether the terminal implements the Kitty graphics protocol.</summary>
     internal static KittyProbeResult QueryKittyGraphics(TimeSpan timeout)
@@ -61,20 +61,33 @@ internal static class TerminalProbe
     /// <paramref name="timeout"/>, and report whether a graphics reply came first.
     /// Anything else that arrives meanwhile — keys typed during startup — is discarded.
     /// </summary>
-    internal static KittyProbeResult AwaitKittyReply(StdinReader reader, TimeSpan timeout)
+    /// <param name="reader">Where the replies arrive.</param>
+    /// <param name="timeout">Longest wait for the device attributes reply.</param>
+    /// <param name="elapsed">
+    /// Time since the probe was sent. Null uses a stopwatch; tests pass a clock that has
+    /// already run out, to take the timeout path without waiting.
+    /// </param>
+    internal static KittyProbeResult AwaitKittyReply(StdinReader reader, TimeSpan timeout, Func<TimeSpan>? elapsed = null)
     {
         var decoder = new InputDecoder();
         var events  = new List<InputEvent>();
         var chars   = new char[StdinReader.MinBufferSize];
-        var clock   = Stopwatch.StartNew();
+        if (elapsed is null)
+        {
+            var clock = Stopwatch.StartNew();
+            elapsed = () => clock.Elapsed;
+        }
         bool graphics = false;
 
         while (true)
         {
-            int remaining = (int)Math.Ceiling((timeout - clock.Elapsed).TotalMilliseconds);
-            if (remaining <= 0) break;
+            int remaining = (int)Math.Ceiling((timeout - elapsed()).TotalMilliseconds);
 
-            int n = reader.Read(chars, remaining);
+            // Read once more when the time is up: an answer already waiting is still an
+            // answer, and a read that finds nothing returns at once. On a host stream the
+            // read stays pending in the terminal's reader, so a late answer reaches the
+            // input loop as a reply instead of being lost or read as keys.
+            int n = reader.Read(chars, Math.Max(0, remaining));
             if (n == StdinReader.Closed) break;
             if (n > 0) decoder.Feed(chars.AsSpan(0, n), events);
 
@@ -86,6 +99,8 @@ internal static class TerminalProbe
                     return graphics ? KittyProbeResult.Supported : KittyProbeResult.Unsupported;
             }
             events.Clear();
+
+            if (remaining <= 0) break;
         }
 
         return graphics ? KittyProbeResult.Supported : KittyProbeResult.Unknown;

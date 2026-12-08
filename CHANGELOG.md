@@ -19,6 +19,24 @@ marked **Breaking**.
   `NotifyResize(width, height)` reports a resize the way SIGWINCH does on the console.
   `Dispose` ends the input thread even while `Input` is blocked in a read, and disposes
   neither stream. `new AnsiTerminal()` behaves as before.
+- `TerminalCapabilities.Detect(AnsiTerminal, TerminalCapabilities? fallback)` (and an
+  overload taking the probe timeout) asks the terminal behind an `AnsiTerminal` for Kitty
+  graphics support. On host streams the query goes out on `Output` and the answer is read
+  on `Input` through the terminal's own reader, so an answer arriving after the timeout
+  reaches the input loop as a reply instead of being read as keys; tmux and anything the
+  terminal does not answer come from `fallback`, never from this process's environment.
+  On the console it is `Detect()`. It throws once the terminal is in raw mode.
+- Tests can run ConsoleForge's real output through libghostty-vt 1.0.2, the terminal
+  engine inside Ghostty, via the `GhosttyTerminal` test host (test-only; nothing ships).
+  `tools/ghostty/fetch.sh` builds the library; see AGENTS.md "Build & test".
+  Differential tests compare every Gallery page, a width corpus and terminal lifecycle
+  calls cell by cell between ghostty and `VirtualTerminal`, which now models widths
+  (from `TextUtils`), styles, both screens, the title and modes. Input tests send the
+  bytes ghostty's own key and mouse encoders produce, under the modes ConsoleForge set,
+  through `InputDecoder`, and `Detect(AnsiTerminal)` is checked against ghostty's answers.
+  Kitty graphics tests read ghostty's image storage: one placement per image across
+  frames, none left behind when an image moves or leaves, and an image ghostty evicted is
+  uploaded again.
 
 ### Fixed
 
