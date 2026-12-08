@@ -34,6 +34,9 @@ marked **Breaking**.
   (from `TextUtils`), styles, both screens, the title and modes. Input tests send the
   bytes ghostty's own key and mouse encoders produce, under the modes ConsoleForge set,
   through `InputDecoder`, and `Detect(AnsiTerminal)` is checked against ghostty's answers.
+  Kitty graphics tests read ghostty's image storage: one placement per image across
+  frames, none left behind when an image moves or leaves, and an image ghostty evicted is
+  uploaded again.
 
 ### Fixed
 

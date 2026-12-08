@@ -37,7 +37,30 @@ internal enum GhosttyTerminalData
     ActiveScreen = 6,
     CursorVisible = 7,
     Title = 12,
+    KittyGraphics = 30,
     Mode = 37,
+}
+
+/// <summary><c>GhosttyKittyGraphicsData</c> keys for <c>ghostty_kitty_graphics_get</c>.</summary>
+internal enum GhosttyKittyGraphicsData
+{
+    PlacementIterator = 1,
+}
+
+/// <summary><c>GhosttyKittyGraphicsPlacementData</c> keys (only those bound here).</summary>
+internal enum GhosttyKittyPlacementData
+{
+    ImageId = 1,
+    PlacementId = 2,
+    IsVirtual = 3,
+}
+
+/// <summary><c>GhosttyKittyGraphicsImageData</c> keys (only those bound here).</summary>
+internal enum GhosttyKittyImageData
+{
+    Id = 1,
+    Width = 3,
+    Height = 4,
 }
 
 /// <summary><c>GhosttyTerminalScreen</c>.</summary>
@@ -260,6 +283,20 @@ internal sealed class GhosttyRowIteratorHandle : SafeHandle
     }
 }
 
+/// <summary>Owns a <c>GhosttyKittyGraphicsPlacementIterator</c>.</summary>
+internal sealed class GhosttyKittyPlacementIteratorHandle : SafeHandle
+{
+    public GhosttyKittyPlacementIteratorHandle() : base(IntPtr.Zero, ownsHandle: true) { }
+
+    public override bool IsInvalid => handle == IntPtr.Zero;
+
+    protected override bool ReleaseHandle()
+    {
+        GhosttyNative.ghostty_kitty_graphics_placement_iterator_free(handle);
+        return true;
+    }
+}
+
 /// <summary>Owns a <c>GhosttyRenderStateRowCells</c>.</summary>
 internal sealed class GhosttyRowCellsHandle : SafeHandle
 {
@@ -447,6 +484,38 @@ internal static unsafe partial class GhosttyNative
 
     [LibraryImport(Lib)]
     internal static partial GhosttyResult ghostty_cell_get(ulong cell, GhosttyCellData data, void* @out);
+
+    // ── Kitty graphics ────────────────────────────────────────────────
+    // The storage handle (GhosttyKittyGraphics) and image handles are borrowed pointers,
+    // valid until the next vt_write, so they stay raw nints read under the screen's lock.
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_kitty_graphics_get(nint graphics, GhosttyKittyGraphicsData data, void* @out);
+
+    [LibraryImport(Lib)]
+    internal static partial nint ghostty_kitty_graphics_image(nint graphics, uint imageId);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_kitty_graphics_image_get(nint image, GhosttyKittyImageData data, void* @out);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_kitty_graphics_placement_iterator_new(nint allocator, out GhosttyKittyPlacementIteratorHandle iterator);
+
+    [LibraryImport(Lib)]
+    internal static partial void ghostty_kitty_graphics_placement_iterator_free(nint iterator);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool ghostty_kitty_graphics_placement_next(GhosttyKittyPlacementIteratorHandle iterator);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_kitty_graphics_placement_get(GhosttyKittyPlacementIteratorHandle iterator, GhosttyKittyPlacementData data, void* @out);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_kitty_graphics_placement_viewport_pos(GhosttyKittyPlacementIteratorHandle iterator, nint image, GhosttyTerminalHandle terminal, int* col, int* row);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_kitty_graphics_placement_grid_size(GhosttyKittyPlacementIteratorHandle iterator, nint image, GhosttyTerminalHandle terminal, uint* cols, uint* rows);
 
     // ── Memory ────────────────────────────────────────────────────────
 

@@ -483,6 +483,66 @@ internal sealed unsafe class GhosttyScreen : IDisposable
     }
 
     /// <summary>
+    /// Every Kitty graphics placement in the active screen's image storage, visible or not,
+    /// in storage order. Read from the storage rather than the render state on purpose: a
+    /// placement stacked exactly under another draws nothing new, but it is still a
+    /// placement the terminal composites, so it has to be counted.
+    /// </summary>
+    public IReadOnlyList<KittyPlacement> KittyPlacements()
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            var graphics = KittyGraphics();
+            GhosttyNative.Check(
+                GhosttyNative.ghostty_kitty_graphics_placement_iterator_new(0, out var iterator),
+                "ghostty_kitty_graphics_placement_iterator_new");
+            using (iterator)
+            {
+                var handle = iterator.DangerousGetHandle();
+                GhosttyNative.Check(
+                    GhosttyNative.ghostty_kitty_graphics_get(graphics, GhosttyKittyGraphicsData.PlacementIterator, &handle),
+                    "ghostty_kitty_graphics_get(PLACEMENT_ITERATOR)");
+
+                var placements = new List<KittyPlacement>();
+                while (GhosttyNative.ghostty_kitty_graphics_placement_next(iterator))
+                {
+                    uint imageId = 0, placementId = 0, cols = 0, rows = 0;
+                    byte isVirtual = 0;
+                    GhosttyNative.Check(GhosttyNative.ghostty_kitty_graphics_placement_get(iterator, GhosttyKittyPlacementData.ImageId, &imageId), "placement_get(IMAGE_ID)");
+                    GhosttyNative.Check(GhosttyNative.ghostty_kitty_graphics_placement_get(iterator, GhosttyKittyPlacementData.PlacementId, &placementId), "placement_get(PLACEMENT_ID)");
+                    GhosttyNative.Check(GhosttyNative.ghostty_kitty_graphics_placement_get(iterator, GhosttyKittyPlacementData.IsVirtual, &isVirtual), "placement_get(IS_VIRTUAL)");
+
+                    var image = GhosttyNative.ghostty_kitty_graphics_image(graphics, imageId);
+                    int col = 0, row = 0;
+                    bool onScreen = image != 0
+                        && GhosttyNative.ghostty_kitty_graphics_placement_viewport_pos(iterator, image, _terminal, &col, &row) == GhosttyResult.Success;
+                    if (image != 0)
+                        GhosttyNative.Check(
+                            GhosttyNative.ghostty_kitty_graphics_placement_grid_size(iterator, image, _terminal, &cols, &rows),
+                            "ghostty_kitty_graphics_placement_grid_size");
+
+                    placements.Add(new KittyPlacement(
+                        imageId, placementId, isVirtual != 0,
+                        onScreen ? (Row: row, Column: col) : null,
+                        (int)cols, (int)rows));
+                }
+                return placements;
+            }
+        }
+    }
+
+    /// <summary>Whether the active screen's Kitty image storage holds <paramref name="imageId"/>, placed or not.</summary>
+    public bool HasKittyImage(uint imageId)
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            return GhosttyNative.ghostty_kitty_graphics_image(KittyGraphics(), imageId) != 0;
+        }
+    }
+
+    /// <summary>
     /// Sets the Kitty image storage quota in bytes (default 10 MB). Past it ghostty evicts
     /// images, those without placements first; zero turns the graphics protocol off.
     /// </summary>
@@ -495,6 +555,16 @@ internal sealed unsafe class GhosttyScreen : IDisposable
                 GhosttyNative.ghostty_terminal_set(_terminal, GhosttyTerminalOption.KittyImageStorageLimit, &bytes),
                 "ghostty_terminal_set(KITTY_IMAGE_STORAGE_LIMIT)");
         }
+    }
+
+    // Caller holds _gate. Borrowed: valid until the next vt_write.
+    private nint KittyGraphics()
+    {
+        nint graphics = 0;
+        GhosttyNative.Check(
+            GhosttyNative.ghostty_terminal_get(_terminal, GhosttyTerminalData.KittyGraphics, &graphics),
+            "ghostty_terminal_get(KITTY_GRAPHICS)");
+        return graphics;
     }
 
     /// <summary>Returns and clears the bytes the terminal has written back since the last call.</summary>
@@ -555,3 +625,11 @@ internal sealed unsafe class GhosttyScreen : IDisposable
             screen._replies.AddRange(new ReadOnlySpan<byte>(data, checked((int)len)));
     }
 }
+
+/// <summary>
+/// One Kitty graphics placement in ghostty's image storage. <see cref="Position"/> is the
+/// top-left cell relative to the viewport, null when no part of it is on screen or it is
+/// virtual; <see cref="Columns"/> × <see cref="Rows"/> is the grid area it covers.
+/// </summary>
+internal sealed record KittyPlacement(
+    uint ImageId, uint PlacementId, bool IsVirtual, (int Row, int Column)? Position, int Columns, int Rows);
