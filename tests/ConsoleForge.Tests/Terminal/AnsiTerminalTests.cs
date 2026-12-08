@@ -1,4 +1,5 @@
 using System.Text;
+using ConsoleForge.Layout;
 using ConsoleForge.Terminal;
 
 // note: not ConsoleForge.Tests.Terminal — that would shadow the
@@ -19,7 +20,7 @@ public class AnsiTerminalTests
         // or Windows code page a wide glyph became '?', one column where the frame diff
         // assumed two, and the rest of the row drifted.
         var output = new MemoryStream();
-        using var terminal = new AnsiTerminal(output);
+        using var terminal = Over(output);
 
         terminal.Write(text);
         terminal.Flush();
@@ -31,11 +32,18 @@ public class AnsiTerminalTests
     // and writes bytes, so Console.SetOut no longer sees it.
     private static string Text(MemoryStream output) => Encoding.UTF8.GetString(output.ToArray());
 
+    private static AnsiTerminal Over(Stream output, Stream? input = null) => new(new AnsiTerminalOptions
+    {
+        Output  = output,
+        Input   = input ?? Stream.Null,
+        GetSize = () => new Size(80, 24),
+    });
+
     [Fact]
     public void SetCursorVisible_WritesImmediately_NotBuffered()
     {
         var output = new MemoryStream();
-        using var terminal = new AnsiTerminal(output);
+        using var terminal = Over(output);
 
         terminal.SetCursorVisible(true);
 
@@ -48,7 +56,7 @@ public class AnsiTerminalTests
     public void Dispose_ShowsCursor_AfterLeavingAlternateScreen()
     {
         var output = new MemoryStream();
-        var terminal = new AnsiTerminal(output);
+        var terminal = Over(output);
 
         terminal.Dispose();
 
@@ -66,7 +74,7 @@ public class AnsiTerminalTests
     public void Dispose_IsIdempotent()
     {
         var output = new MemoryStream();
-        var terminal = new AnsiTerminal(output);
+        var terminal = Over(output);
 
         terminal.Dispose();
         long lengthAfterFirst = output.Length;

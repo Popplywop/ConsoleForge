@@ -2,14 +2,17 @@ using System.Reactive.Subjects;
 using System.Runtime.InteropServices;
 using System.Text;
 using ConsoleForge.Core;
+using ConsoleForge.Layout;
 
 namespace ConsoleForge.Terminal;
 
 /// <summary>
-/// Production <see cref="ITerminal"/> backed by <see cref="Console"/>.
-/// Handles ANSI output, raw mode (Unix/Windows), alternate screen, and resize events.
-/// On Unix: raw mode via termios, resize via SIGWINCH.
-/// On Windows: raw mode via kernel32 console mode, resize via background polling thread.
+/// Production <see cref="ITerminal"/>: ANSI output, raw mode, alternate screen, input and
+/// resize events. Created with <see cref="AnsiTerminal()"/> it drives the process console —
+/// on Unix raw mode via termios and resize via SIGWINCH, on Windows raw mode via the
+/// kernel32 console modes and resize via a polling thread. Created with
+/// <see cref="AnsiTerminal(AnsiTerminalOptions)"/> it drives whatever streams the host
+/// supplies, such as an SSH channel or a pseudo-terminal, over the same byte path.
 /// <para>
 /// Input is read as raw characters from stdin and decoded by the framework, not by
 /// <c>Console.ReadKey</c>, on both platforms. That is what lets it understand modified
@@ -31,7 +34,15 @@ public sealed class AnsiTerminal : ITerminal
     private readonly Subject<InputEvent> _inputSubject = new();
     private readonly StringBuilder _outputBuffer = new();
     private readonly TextWriter _out;
+    private readonly Func<Size> _getSize;
+    private readonly bool _ownsRawMode;
+
+    // Null on the console, where each raw-mode session opens the platform's stdin reader.
+    private readonly StreamInputReader? _streamInput;
     private Thread? _inputThread;
+
+    /// <summary>The current input thread, for tests that check it ends.</summary>
+    internal Thread? InputThread => _inputThread;
     private PosixSignalRegistration? _sigwinchRegistration;
 
     // Windows resize polling
@@ -55,18 +66,48 @@ public sealed class AnsiTerminal : ITerminal
     private bool _keyboardPushedMain;
     private bool _keyboardPushedAlternate;
 
-    /// <summary>Create a terminal on the process console (stdin, stdout and its window size).</summary>
-    public AnsiTerminal() : this(Console.OpenStandardOutput()) { }
-
-    internal AnsiTerminal(Stream output)
+    /// <summary>
+    /// Create a terminal on the process console: stdout, stdin and the console window's
+    /// size. Raw mode is set on the console and restored on exit, and resizes are picked
+    /// up by the terminal itself (SIGWINCH on Unix, polling on Windows).
+    /// </summary>
+    public AnsiTerminal()
     {
+        _out = CreateWriter(Console.OpenStandardOutput());
+        _getSize = static () => new Size(Console.WindowWidth, Console.WindowHeight);
+        _ownsRawMode = true;
+    }
+
+    /// <summary>
+    /// Create a terminal on host-supplied streams — an SSH channel, a pseudo-terminal, a
+    /// test harness — instead of the process console. Output and input go through the same
+    /// UTF-8 encoding and input decoding as on the console. The terminal neither watches
+    /// for resizes nor touches the process console unless
+    /// <see cref="AnsiTerminalOptions.OwnsRawMode"/> is set: report size changes with
+    /// <see cref="NotifyResize"/>.
+    /// </summary>
+    /// <param name="options">The streams and size source to use.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> or one of its members is null.</exception>
+    public AnsiTerminal(AnsiTerminalOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Output);
+        ArgumentNullException.ThrowIfNull(options.Input);
+        ArgumentNullException.ThrowIfNull(options.GetSize);
+
+        _out = CreateWriter(options.Output);
+        _getSize = options.GetSize;
+        _ownsRawMode = options.OwnsRawMode;
+        _streamInput = new StreamInputReader(options.Input);
+    }
+
+    private static TextWriter CreateWriter(Stream output) =>
         // UTF-8 always, never Console.OutputEncoding: under a non-UTF-8 locale or a Windows
         // code page a wide glyph became '?', one column where the frame diff counted two.
         // No BOM: it would reach the terminal as a stray character. Synchronized, as
         // Console.Out was, since the quit path and the render loop can both write.
-        _out = TextWriter.Synchronized(
+        TextWriter.Synchronized(
             new StreamWriter(output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), 4096, leaveOpen: true));
-    }
 
     /// <summary>
     /// Ask the terminal for the Kitty keyboard protocol while in raw mode. On by default.
@@ -83,14 +124,37 @@ public sealed class AnsiTerminal : ITerminal
     public bool KittyKeyboard { get; init; } = true;
 
     /// <inheritdoc/>
-    public int Width => Console.WindowWidth;
+    public int Width => _getSize().Width;
     /// <inheritdoc/>
-    public int Height => Console.WindowHeight;
+    public int Height => _getSize().Height;
 
     /// <inheritdoc/>
     public IObservable<InputEvent> Input => _inputSubject;
-    /// <summary>Raised when the terminal window is resized (SIGWINCH on Unix).</summary>
+    /// <summary>
+    /// Raised when the terminal is resized: on the console, on SIGWINCH (Unix) or when
+    /// polling sees the window change (Windows); on host streams, by
+    /// <see cref="NotifyResize"/>.
+    /// </summary>
     public event EventHandler<TerminalResizedEventArgs>? Resized;
+
+    /// <summary>
+    /// Report that the terminal is now <paramref name="width"/> × <paramref name="height"/>
+    /// cells: raises <see cref="Resized"/> and posts a <see cref="ResizeInputEvent"/> on
+    /// <see cref="Input"/>, exactly as a resize of the console does, so the app redraws at
+    /// the new size. Call it after <see cref="AnsiTerminalOptions.GetSize"/> starts
+    /// returning the new size — an SSH window-change request or a pty resize is the usual
+    /// trigger. Ignored after <see cref="Dispose"/>.
+    /// </summary>
+    /// <param name="width">New width in columns.</param>
+    /// <param name="height">New height in rows.</param>
+    public void NotifyResize(int width, int height) => RaiseResize(width, height);
+
+    private void RaiseResize(int width, int height)
+    {
+        if (_disposed) return;
+        _inputSubject.OnNext(new ResizeInputEvent(width, height));
+        Resized?.Invoke(this, new TerminalResizedEventArgs(width, height));
+    }
 
     // ── Output ───────────────────────────────────────────────────────
 
@@ -171,7 +235,11 @@ public sealed class AnsiTerminal : ITerminal
     {
         if (_rawMode) return;
 
-        if (OperatingSystem.IsWindows())
+        if (!_ownsRawMode)
+        {
+            // The host set raw mode on its side; the process console is not this terminal.
+        }
+        else if (OperatingSystem.IsWindows())
         {
             WindowsConsole.TryEnableRawMode();
         }
@@ -187,7 +255,8 @@ public sealed class AnsiTerminal : ITerminal
         _out.Flush();
 
         StartInputThread();
-        RegisterSigwinch();
+        // Host streams have no window to watch: their host calls NotifyResize.
+        if (_streamInput is null) RegisterSigwinch();
     }
 
     /// <inheritdoc/>
@@ -199,7 +268,11 @@ public sealed class AnsiTerminal : ITerminal
         _out.Flush();
         Interlocked.Increment(ref _inputGeneration); // retire the reader
 
-        if (OperatingSystem.IsWindows())
+        if (!_ownsRawMode)
+        {
+            // Nothing was changed on the process console.
+        }
+        else if (OperatingSystem.IsWindows())
         {
             WindowsConsole.TryRestoreMode();
         }
@@ -242,7 +315,7 @@ public sealed class AnsiTerminal : ITerminal
         var seq = mode == MouseMode.AllMotion
             ? "\x1b[?1003h\x1b[?1006h"   // all-motion + SGR
             : "\x1b[?1000h\x1b[?1006h";  // button-events + SGR
-        if (OperatingSystem.IsWindows()) WindowsConsole.SetMouseCapture(true);
+        if (_ownsRawMode && OperatingSystem.IsWindows()) WindowsConsole.SetMouseCapture(true);
         _out.Write(seq);
         _out.Flush();
     }
@@ -254,7 +327,7 @@ public sealed class AnsiTerminal : ITerminal
         _mouseEnabled = false;
         _out.Write("\x1b[?1003l\x1b[?1000l\x1b[?1006l");
         _out.Flush();
-        if (OperatingSystem.IsWindows()) WindowsConsole.SetMouseCapture(false);
+        if (_ownsRawMode && OperatingSystem.IsWindows()) WindowsConsole.SetMouseCapture(false);
     }
 
     // ── Paste ─────────────────────────────────────────────────────
@@ -295,7 +368,7 @@ public sealed class AnsiTerminal : ITerminal
 
     private void ReadInputLoop(int generation)
     {
-        var reader = StdinReader.Open();
+        var reader = _streamInput ?? StdinReader.Open();
         if (reader is null) return; // stdin redirected or not a console: no keyboard
 
         var decoder = new InputDecoder();
@@ -350,10 +423,8 @@ public sealed class AnsiTerminal : ITerminal
                 PosixSignal.SIGWINCH,
                 _ =>
                 {
-                    var w = Console.WindowWidth;
-                    var h = Console.WindowHeight;
-                    _inputSubject.OnNext(new ResizeInputEvent(w, h));
-                    Resized?.Invoke(this, new TerminalResizedEventArgs(w, h));
+                    var size = _getSize();
+                    RaiseResize(size.Width, size.Height);
                 });
         }
         catch
@@ -363,13 +434,12 @@ public sealed class AnsiTerminal : ITerminal
     }
 
     /// <summary>
-    /// Windows fallback: polls <see cref="Console.WindowWidth"/> /
-    /// <see cref="Console.WindowHeight"/> every 100 ms and fires resize events on change.
+    /// Windows fallback: polls the console window size every 100 ms and fires resize
+    /// events on change.
     /// </summary>
     private void StartResizePolling()
     {
-        var lastW = Console.WindowWidth;
-        var lastH = Console.WindowHeight;
+        var (lastW, lastH) = _getSize();
 
         _resizePollingThread = new Thread(() =>
         {
@@ -378,14 +448,12 @@ public sealed class AnsiTerminal : ITerminal
                 Thread.Sleep(100);
                 try
                 {
-                    var w = Console.WindowWidth;
-                    var h = Console.WindowHeight;
+                    var (w, h) = _getSize();
                     if (w != lastW || h != lastH)
                     {
                         lastW = w;
                         lastH = h;
-                        _inputSubject.OnNext(new ResizeInputEvent(w, h));
-                        Resized?.Invoke(this, new TerminalResizedEventArgs(w, h));
+                        RaiseResize(w, h);
                     }
                 }
                 catch
@@ -407,6 +475,15 @@ public sealed class AnsiTerminal : ITerminal
     /// <summary>
     /// Restores raw mode and alternate screen, completes the input observable, and
     /// disposes the SIGWINCH registration. Safe to call multiple times.
+    /// <para>
+    /// On host streams (<see cref="AnsiTerminal(AnsiTerminalOptions)"/>) the input thread
+    /// has ended by the time this returns, even if <see cref="AnsiTerminalOptions.Input"/>
+    /// is blocked waiting for data: the read is cancelled, and the thread stops waiting for
+    /// it. A stream that ignores cancellation keeps that one read pending inside the stream
+    /// until data arrives, the stream ends, or the host closes it; whatever it then
+    /// returns is discarded. Neither stream is disposed — the host owns both, and closing
+    /// <see cref="AnsiTerminalOptions.Input"/> after this is what releases such a read.
+    /// </para>
     /// </summary>
     public void Dispose()
     {
@@ -425,6 +502,19 @@ public sealed class AnsiTerminal : ITerminal
         try { SetCursorVisible(true); } catch { /* ensure cleanup */ }
 
         _sigwinchRegistration?.Dispose();
+
+        if (_streamInput is not null)
+        {
+            _streamInput.Stop();
+            // The reader returns at once once stopped; the bound only guards against a
+            // subscriber blocking the input thread inside OnNext. Joining means no event is
+            // published after Dispose returns, and a test host can rely on the thread being
+            // gone. Not from the input thread itself: a subscriber may dispose on a key.
+            var thread = _inputThread;
+            if (thread is not null && thread != Thread.CurrentThread)
+                thread.Join(TimeSpan.FromSeconds(1));
+        }
+
         _inputSubject.OnCompleted();
         _inputSubject.Dispose();
     }

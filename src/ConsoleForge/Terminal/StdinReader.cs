@@ -103,3 +103,57 @@ internal sealed class UnixStdinReader : StdinReader
     }
 }
 #endif
+
+/// <summary>
+/// Reads a host-supplied <see cref="Stream"/>, decoded as UTF-8, for an
+/// <see cref="AnsiTerminal"/> created with <see cref="AnsiTerminalOptions"/>.
+/// </summary>
+/// <remarks>
+/// A stream offers no wait-with-timeout, and the input loop needs one (to tell a lone
+/// Escape from the start of a sequence, and to notice it has been retired), so a read is
+/// started asynchronously and waited on for the timeout. A read that times out stays
+/// pending and is picked up by the next call, so no byte is lost. One reader serves every
+/// raw-mode session of its terminal for the same reason, and the lock keeps a retiring
+/// loop and its successor from both waiting on that read.
+/// </remarks>
+internal sealed class StreamInputReader(Stream stream) : StdinReader
+{
+    private readonly byte[] _bytes = new byte[4096];
+    private readonly Decoder _utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetDecoder();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly object _gate = new();
+    private Task<int>? _pending;
+
+    internal override int Read(char[] buffer, int timeoutMs)
+    {
+        lock (_gate)
+        {
+            if (_stop.IsCancellationRequested) return Closed;
+            try
+            {
+                _pending ??= stream.ReadAsync(_bytes, 0, _bytes.Length, _stop.Token);
+                if (!_pending.Wait(Math.Max(0, timeoutMs), _stop.Token)) return 0;
+                int n = _pending.Result;
+                _pending = null;
+                if (n <= 0) return Closed; // end of stream
+
+                int chars = _utf8.GetChars(_bytes, 0, n, buffer, 0, flush: false);
+                return chars == 0 ? Nothing : chars;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or AggregateException
+                                           or IOException or ObjectDisposedException or NotSupportedException)
+            {
+                // Stopped, or the stream failed or was closed by its owner: input is over.
+                return Closed;
+            }
+        }
+    }
+
+    /// <summary>
+    /// End reading: a <see cref="Read"/> waiting now returns <see cref="StdinReader.Closed"/> at once,
+    /// and so does every later one. A read the stream ignores cancellation for stays
+    /// blocked inside the stream until data, end of stream, or the owner closes it; its
+    /// bytes are discarded.
+    /// </summary>
+    internal void Stop() => _stop.Cancel();
+}
