@@ -118,6 +118,16 @@ second update path.
 console. Serving a TUI over SSH or a socket — what Charm's Wish does for Bubble Tea —
 needs a terminal built from a `Stream` pair plus a size that the transport reports.
 
+**Partly landed (Unreleased):** `AnsiTerminal(AnsiTerminalOptions)` takes the output and
+input streams and a `GetSize` from the host, runs them through the same UTF-8 encoding
+and input decoding as the console, and touches the process console's raw mode only when
+`OwnsRawMode` says so. The host reports a resize with `NotifyResize`, which posts the
+same resize the console does. Every `Console` call in `AnsiTerminal` went through the
+seam; no separate stream-backed `ITerminal` was needed. **Still open:** capabilities
+supplied by the host rather than probed or read from this process's environment
+(`TerminalCapabilities.Detect()` and the colour profile still look at the local console),
+and an SSH sample that serves an app over a real channel.
+
 **Proposal:** a stream-backed `ITerminal` with capabilities and size supplied by the
 host instead of probed, and resize delivered by the host as `WindowResizeMsg`. Check
 first how much of `AnsiTerminal` assumes `Console`.

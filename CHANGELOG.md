@@ -9,6 +9,17 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `AnsiTerminal(AnsiTerminalOptions)` — run on host-supplied streams instead of the
+  process console: an SSH channel, a pseudo-terminal, a test harness. `Output`, `Input`
+  and `GetSize` replace stdout, stdin and the console window size, through the same
+  UTF-8 encoding and input decoding the console uses. `OwnsRawMode` (default false)
+  says whether to set raw mode on the process console; the host normally has already.
+  `NotifyResize(width, height)` reports a resize the way SIGWINCH does on the console.
+  `Dispose` ends the input thread even while `Input` is blocked in a read, and disposes
+  neither stream. `new AnsiTerminal()` behaves as before.
+
 ### Fixed
 
 - Output is always written as UTF-8. It used to follow `Console.OutputEncoding`, which
