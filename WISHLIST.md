@@ -118,7 +118,7 @@ second update path.
 console. Serving a TUI over SSH or a socket — what Charm's Wish does for Bubble Tea —
 needs a terminal built from a `Stream` pair plus a size that the transport reports.
 
-**Partly landed (Unreleased):** `AnsiTerminal(AnsiTerminalOptions)` takes the output and
+**Partly landed (0.5.1):** `AnsiTerminal(AnsiTerminalOptions)` takes the output and
 input streams and a `GetSize` from the host, runs them through the same UTF-8 encoding
 and input decoding as the console, and touches the process console's raw mode only when
 `OwnsRawMode` says so. The host reports a resize with `NotifyResize`, which posts the
@@ -278,7 +278,7 @@ cluster, and agree with ghostty. `width/zwj`, `width/skin-tone` and `width/flag`
 `tests/ConsoleForge.Tests/Testing/Ghostty/DifferentialExpectations.cs` are allowlisted
 against this item, and each fails once it agrees, so a fix has to remove its entry.
 
-**Fixed (Unreleased):** not by teaching `WidthWalker` the three joins, as proposed, but by
+**Fixed in 0.5.1:** not by teaching `WidthWalker` the three joins, as proposed, but by
 replacing it. Text is now measured a .NET extended grapheme cluster at a time
 (`StringInfo.GetNextTextElementLength` on a span, allocation-free), and each cluster is
 one cell by ghostty's own rule (`graphemeWidthEffect`): the first code point's width, made
@@ -343,3 +343,4 @@ What each gap turned out to be, and what shipped.
 | 0.5.0 | `KeyMap` carried no help text, so applications kept a second hand-synced list for their help bar (item 2). `KeyBinding` (patterns + `HelpKey` + `HelpDescription` + `Enabled`) is now in `ConsoleForge.Core`, `KeyMap.On(KeyBinding, …)` registers it and lists it in `KeyMap.Bindings`, and `HelpBar` renders that list. Taken from `bubbles`' `key.WithHelp` + `help.Model` as the goal, not the mechanism: bubbles toggles a binding with `SetEnabled` on a pointer, here `Enabled` is an immutable property the model derives per state with `with`, and a map is built per state. Short help only; a multi-column full help can follow if wanted. |
 | 0.5.0 | Components could not declare subscriptions (item 1): only the root's `IHasSubscriptions` was consulted, so pages fell back to self-re-arming `Cmd.Tick` chains that died when a modal swallowed a tick. The proposal's explicit-composition variant landed, shaped on Elm's `Sub.batch`/`Sub.map` and Elmish's `Sub.map "prefix"`: `Component.Subscriptions(prefix, child, map?)`, `Sub.Batch`, `Sub.Map`. The framework still asks only the root — it does not walk the model looking for components — so what runs stays the parent's decision and visible in one method. |
 | 0.5.0 | A widget's viewport height never reached the model (item 9), so PlexTui hard-coded `ViewportRows = 20`, and the Gallery `viewportHeight: 12`. `RegionChangedMsg(FocusKey, Region)` landed as proposed: after each frame, a `RegionReporter` compares every keyed focusable's region with the last one reported and posts only what appeared, moved or resized — the push model of the web's `ResizeObserver`, keyed the way `FocusRequestedMsg` already is; Elm itself would pull with a `Browser.Dom.getElement` task, which suits a DOM the runtime does not own. Converges: an unchanged layout reports nothing, so a model that stores the height and re-renders gets no second message. |
+| 0.5.1 | Text was measured a code point at a time where a terminal with grapheme clustering (mode 2027, Ghostty's default) draws a cluster as one cell (item 32), so a ZWJ sequence, skin-toned emoji, keycap or Hangul jamo run measured wider or narrower than drawn, the rest of its row sat where the frame diff did not think it was, and its last cells went unstyled. `TextUtils.NextCluster` segments with .NET and sizes each cluster by ghostty's rule, for measuring, wrapping and `RenderContext.Write` alike. Found by the differential tests against libghostty-vt 1.0.2, which also found the UTF-8 output and duplicate Kitty upload fixes that ship with it. Two .NET 8 segmentation gaps stay open under item 32. |

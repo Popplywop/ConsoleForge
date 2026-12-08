@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.5.1]
+
 ### Added
 
 - `AnsiTerminal(AnsiTerminalOptions)` — run on host-supplied streams instead of the
