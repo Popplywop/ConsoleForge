@@ -1,6 +1,6 @@
 # ConsoleForge
 
-An Elm-architecture TUI framework for .NET 8. Immutable model → pure update → declarative view.
+An Elm-architecture TUI framework for .NET 10. Immutable model → pure update → declarative view.
 
 **Docs:** [popplywop.github.io/ConsoleForge](https://popplywop.github.io/ConsoleForge) &nbsp;|
 **NuGet:** [ConsoleForge](https://www.nuget.org/packages/ConsoleForge) &nbsp;|
@@ -570,7 +570,7 @@ dotnet test  ConsoleForge.slnx
 dotnet run --project samples/ConsoleForge.Gallery
 ```
 
-Requires **.NET 8 SDK**. Single dependency: `System.Reactive`.
+Requires **.NET 10 SDK**. Single dependency: `System.Reactive`.
 
 ## Performance
 

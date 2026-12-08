@@ -294,8 +294,9 @@ VS16 handling. Proposed joins covered three cases; segmentation also fixed keyca
 and spacing-mark scripts' cell structure (Thai, Tamil, Devanagari `कि`). The width
 corpus in `DifferentialCases` grew to cover each; the three allowlist entries are gone.
 Selectors now follow ghostty too: `⌚︎` is 1 (was 2), `a️`/`é️` 1 (`é️` was 2), and a
-selector after a selector is ignored. **Still open**, both segmentation differences from
-.NET 8, which follows Unicode 15.0: it lacks the Indic conjunct rule (GB9c), so `क्षि` is
+selector after a selector is ignored. **Still open**, both segmentation differences in
+.NET's `StringInfo`, present in .NET 8 (Unicode 15.0) and still in .NET 10 (checked on
+10.0.15): it lacks the Indic conjunct rule (GB9c), so `क्षि` is
 two cells to ConsoleForge and one to ghostty — allowlisted as `width/devanagari-conjunct`;
 and it joins an emoji modifier to any base, where ghostty joins it only to an emoji
 (`a🏽` measures 2, draws 3; `🇯🏽` 2 against 4) — not in the corpus. A terminal without clustering draws these clusters wider
@@ -322,6 +323,24 @@ split width expectations by target, which is worth it only for consumers held on
   `StringInfo`; if .NET 10 follows Unicode 15.1 or later, it has the Indic conjunct rule
   (GB9c) and `width/devanagari-conjunct` starts failing, which means delete it. Verify
   the runtime's Unicode version first rather than assume it.
+
+**Fixed (Unreleased):** everything but `ConsoleForge.SourceGen` targets `net10.0`; CI,
+the publish and docs workflows set up `10.x`, and `AGENTS.md` says net10.0. Two findings:
+
+- .NET 10.0.15's `StringInfo` segments as .NET 8's did: `क्षि` is still two clusters and
+  an emoji modifier still joins any base, so both gaps under item 32 stay open and
+  `width/devanagari-conjunct` stays allowlisted. The all-BMP fast-path test passes
+  unchanged on .NET 10.
+- .NET 10 audits transitive packages by default and flagged `Microsoft.Build.Tasks.Git`
+  8.0.0 (GHSA-23fw-v26w-5fgq) under `Microsoft.SourceLink.GitHub` 8.0.0. The reference is
+  removed: the SDK builds Source Link in, and the package still carries the repository
+  commit and the PDB's GitHub source map.
+
+Tier 3, full job, run back to back with nothing else running (Render, TextWidth,
+FramePath, CmdDispatch; 23 benchmarks): allocations byte-identical on every one. Times
+mostly drop — `Frame_ViaRenderer` 17.5 → 15.7 µs, `RenderTwentyNonAsciiWidgets_WarmSteady`
+47.3 → 39.9 µs, `VisualWidth_Ascii` 42.2 → 28.9 ns. `RenderBorderBox` read +13% warm and
++23% cold, but a second back-to-back pair gave 25.5 → 25.4 µs and 37.3 → 39.1 µs: noise.
 
 ## Fixed (for the record)
 

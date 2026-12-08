@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- .NET 8 SDK or later
+- .NET 10 SDK or later
 - A terminal that supports ANSI escape sequences (Windows Terminal, iTerm2, Kitty, Alacritty, GNOME Terminal, …)
 
 ## Install

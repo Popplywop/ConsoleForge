@@ -95,7 +95,7 @@ sealed partial record FilePicker(string? Result = null) : IComponent<string>
 ## Requirements
 
 - **ConsoleForge** ≥ 0.2.0 (provides the trigger attributes)
-- **.NET SDK** ≥ 8.0
+- **.NET SDK** ≥ 10.0
 - No runtime dependency — the generator runs at compile time only
 
 ## License

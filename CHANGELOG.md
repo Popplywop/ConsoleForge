@@ -9,6 +9,17 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** ConsoleForge targets `net10.0` instead of `net8.0`, whose support ended in
+  November 2026; an application using it needs .NET 10 (LTS, supported to November 2028).
+  `ConsoleForge.SourceGen` stays `netstandard2.0`. The `Microsoft.SourceLink.GitHub`
+  package reference is gone: the SDK has built Source Link in since .NET 8, and the
+  package's `Microsoft.Build.Tasks.Git` 8.0.0 carries a moderate advisory
+  (GHSA-23fw-v26w-5fgq) that .NET 10's transitive audit reports. Grapheme segmentation is
+  unchanged: .NET 10 still lacks the Indic conjunct rule, so the gaps listed under 0.5.1
+  stand.
+
 ## [0.5.1]
 
 ### Added

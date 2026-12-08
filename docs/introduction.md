@@ -1,6 +1,6 @@
 # Introduction
 
-ConsoleForge is a terminal UI framework for .NET 8 built on the
+ConsoleForge is a terminal UI framework for .NET 10 built on the
 [Elm architecture](https://guide.elm-lang.org/architecture/). Your application is an
 immutable record; a pure function turns messages into the next record; a second pure function turns that
 record into a widget tree. The framework owns everything else.

@@ -84,8 +84,9 @@ public static class TextUtils
     }
 
     /// <summary>
-    /// Grapheme_Cluster_Break=Prepend in the BMP, Unicode 15.0 (what .NET 8 segments
-    /// by): these join whatever follows (GB9b). The rest are astral, so surrogates.
+    /// Grapheme_Cluster_Break=Prepend in the BMP, as the runtime's segmentation has it
+    /// (the same on .NET 8 and 10; the all-BMP test against <c>StringInfo</c> pins it):
+    /// these join whatever follows (GB9b). The rest are astral, so surrogates.
     /// </summary>
     private static bool IsPrepend(char c) =>
         c is (>= '\u0600' and <= '\u0605') or '\u06DD' or '\u070F'
