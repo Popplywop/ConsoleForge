@@ -30,16 +30,55 @@ jobs:
         with:
           dotnet-version: '8.x'
 
+      # libghostty-vt takes about five minutes to build from source, so the built library
+      # is cached. The key carries everything that changes the binary: the hashes cover the
+      # pinned libghostty/Zig versions and build flags inside the scripts, and the literal
+      # versions make the key readable in the cache list.
+      - name: Restore libghostty-vt
+        id: ghostty-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: artifacts/native/linux-x64
+          key: libghostty-vt-1.0.2-zig-0.17.0-ReleaseFast-baseline-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ghostty/fetch.sh', 'tools/ghostty/install-zig.sh') }}
+
+      - name: Install Zig
+        if: steps.ghostty-cache.outputs.cache-hit != 'true'
+        run: |
+          tools/ghostty/install-zig.sh "$RUNNER_TEMP/zig"
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+
+      # Runs on a cache hit too: fetch.sh checks the restored .stamp and exits without
+      # needing Zig, so a cache that somehow holds a different build fails loudly here
+      # instead of testing against the wrong library.
+      - name: Build libghostty-vt
+        run: tools/ghostty/fetch.sh
+
+      # Saved straight after the build rather than in actions/cache's post step, which only
+      # runs when the whole job succeeds: a red test run would otherwise throw away five
+      # minutes of build and pay them again on the next push.
+      - name: Save libghostty-vt
+        if: steps.ghostty-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: artifacts/native/linux-x64
+          key: ${{ steps.ghostty-cache.outputs.cache-primary-key }}
+
       - name: Restore
         run: dotnet restore ConsoleForge.slnx
 
       # Release, matching the release job: the benchmarks are meaningless in Debug and
-      # a Release-only compile error should not wait for a tag to surface.
+      # a Release-only compile error should not wait for a tag to surface. Runs after the
+      # libghostty-vt step because the test project copies the library to its output at
+      # build time, and only when the file already exists.
       - name: Build (Release)
         run: dotnet build ConsoleForge.slnx -c Release --no-restore
 
+      # Locally a missing libghostty-vt skips the ghostty tests; here it must fail them, or
+      # a broken cache or build would quietly turn the real-terminal checks off.
       - name: Test
         run: dotnet test ConsoleForge.slnx -c Release --no-build
+        env:
+          CONSOLEFORGE_REQUIRE_GHOSTTY: '1'
 
       # docs.yml only runs on main, which is too late: a broken quickstart should
       # fail the PR that introduces it, not the deploy after it merges.
