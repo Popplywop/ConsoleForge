@@ -9,6 +9,14 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Output is always written as UTF-8. It used to follow `Console.OutputEncoding`, which
+  nothing set: under a non-UTF-8 locale or a Windows code page (437, 1252) a wide glyph
+  became `?`, one column where the frame diff counted two, and the rest of the row
+  drifted. On Windows the console's output code page is switched to UTF-8 (65001) while
+  in raw mode and restored on exit, alongside the console modes.
+
 ## [0.5.0]
 
 Two breaking changes; see [Upgrading to 0.5](docs/upgrading-to-0.5.md) for what to change.

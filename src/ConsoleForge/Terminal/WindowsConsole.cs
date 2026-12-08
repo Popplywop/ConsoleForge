@@ -48,10 +48,19 @@ internal static class WindowsConsole
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
 
+    [DllImport("kernel32.dll")]
+    private static extern uint GetConsoleOutputCP();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetConsoleOutputCP(uint wCodePageID);
+
+    private const uint CP_UTF8 = 65001;
+
     // ── Saved state ───────────────────────────────────────────────────
 
     private static uint _savedInputMode;
     private static uint _savedOutputMode;
+    private static uint _savedOutputCodePage;
     private static bool _rawModeActive;
 
     /// <summary>True while raw mode is active with ENABLE_VIRTUAL_TERMINAL_INPUT accepted.</summary>
@@ -77,7 +86,8 @@ internal static class WindowsConsole
     /// <summary>
     /// Saves current console modes and enables raw input mode (disables echo,
     /// line buffering, and processed input) on stdin.
-    /// Also enables VTP on stdout as a side-effect.
+    /// Also enables VTP on stdout and switches the output code page to UTF-8 as
+    /// side-effects; <see cref="TryRestoreMode"/> undoes both.
     /// Returns false if unable to retrieve or set modes.
     /// </summary>
     internal static bool TryEnableRawMode()
@@ -117,6 +127,13 @@ internal static class WindowsConsole
 
         if (!SetConsoleMode(hOut, rawOutput)) return false;
 
+        // AnsiTerminal writes UTF-8 bytes; the console decodes them with its output code
+        // page, which defaults to the OEM one (437, 1252, ...) and turns every non-ASCII
+        // glyph into the wrong character. 0 means the call failed: nothing to restore.
+        _savedOutputCodePage = GetConsoleOutputCP();
+        if (_savedOutputCodePage != 0 && _savedOutputCodePage != CP_UTF8)
+            SetConsoleOutputCP(CP_UTF8);
+
         _rawModeActive = true;
         return true;
     }
@@ -155,7 +172,8 @@ internal static class WindowsConsole
     }
 
     /// <summary>
-    /// Restores previously saved console modes for both stdin and stdout.
+    /// Restores previously saved console modes for both stdin and stdout, and the
+    /// output code page.
     /// No-op if <see cref="TryEnableRawMode"/> was never called successfully.
     /// </summary>
     internal static void TryRestoreMode()
@@ -170,6 +188,10 @@ internal static class WindowsConsole
 
         if (hOut != INVALID_HANDLE_VALUE && hOut != IntPtr.Zero)
             SetConsoleMode(hOut, _savedOutputMode);
+
+        if (_savedOutputCodePage != 0 && _savedOutputCodePage != CP_UTF8)
+            SetConsoleOutputCP(_savedOutputCodePage);
+        _savedOutputCodePage = 0;
 
         _rawModeActive = false;
         VtInputActive  = false;
