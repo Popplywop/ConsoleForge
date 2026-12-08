@@ -52,6 +52,7 @@ public class AnsiTerminalTests
 
         // Regression: this used to land in the render buffer, which the
         // quit path never flushes — the cursor stayed hidden after exit.
+        // It is buffered again now, but flushed on the spot.
         Assert.Contains("\x1b[?25h", Text(output));
     }
 
@@ -333,6 +334,51 @@ public class AnsiTerminalTests
         host.Dispose();
 
         Assert.DoesNotContain("2026", Encoding.UTF8.GetString(host.Output.ToArray()));
+    }
+
+    /// <summary>A frame with a visible cursor, rendered and flushed as the app does.</summary>
+    private static string FrameWithCursor(PipeHost host)
+    {
+        var renderer = new Renderer();
+        renderer.Render(new ConsoleForge.Widgets.TextInput { Value = "typed", HasFocus = true },
+            20, 1, ConsoleForge.Styling.Theme.Dark, ConsoleForge.Styling.ColorProfile.TrueColor);
+        host.Output.SetLength(0);
+        renderer.Flush(host.Terminal);
+        return Encoding.UTF8.GetString(host.Output.ToArray());
+    }
+
+    [Fact]
+    public void SynchronizedFrame_HoldsTheCursorWritesToo()
+    {
+        // The cursor used to be hidden and shown straight onto the stream while the frame
+        // waited in the buffer, so both reached the terminal before ?2026h: the cursor
+        // showed at its old place ahead of the frame, outside the held region.
+        using var host = new PipeHost();
+        Answer(host, 2);
+
+        string sent = FrameWithCursor(host);
+
+        Assert.StartsWith(SyncBegin, sent);
+        Assert.EndsWith(SyncEnd, sent);
+        int content = sent.IndexOf("md\x1b[0m", StringComparison.Ordinal); // the last styled glyph of "typed"
+        int position = sent.LastIndexOf("\x1b[1;1H", StringComparison.Ordinal); // the cursor, after the frame's own 1;1H
+        int show = sent.LastIndexOf("\x1b[?25h", StringComparison.Ordinal);
+        Assert.True(content > 0 && position > content && show > position,
+            $"expected content, then cursor position, then ?25h: {sent[^60..].Replace("\x1b", "ESC")}");
+    }
+
+    [Fact]
+    public void UnsynchronizedFrame_ShowsTheCursorAfterTheContent()
+    {
+        using var host = new PipeHost();
+
+        string sent = FrameWithCursor(host);
+
+        Assert.DoesNotContain("2026", sent);
+        int content = sent.IndexOf("md\x1b[0m", StringComparison.Ordinal); // the last styled glyph of "typed"
+        int show = sent.LastIndexOf("\x1b[?25h", StringComparison.Ordinal);
+        Assert.True(content >= 0 && show > content,
+            $"expected ?25h after the content: {sent.Replace("\x1b", "ESC")}");
     }
 
     /// <summary>

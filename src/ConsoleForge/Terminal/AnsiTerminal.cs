@@ -222,13 +222,19 @@ public sealed class AnsiTerminal : ITerminal
 
     // ── Cursor ───────────────────────────────────────────────────────
 
-    /// <summary>Shows or hides the hardware cursor by writing directly to the terminal (bypasses the render buffer).</summary>
+    /// <summary>
+    /// Shows or hides the hardware cursor. The sequence goes into the output buffer behind
+    /// whatever is already there, and the buffer is flushed at once.
+    /// </summary>
     public void SetCursorVisible(bool visible)
     {
-        // Direct write: the quit path calls this after the render loop has
-        // stopped, so anything left in _outputBuffer would never be flushed.
-        _out.Write(visible ? "\x1b[?25h" : "\x1b[?25l");
-        _out.Flush();
+        // Buffered, so it reaches the terminal in order with the frame around it — inside a
+        // synchronized update, not ahead of it at the cursor's old place, as a direct write
+        // did. Flushed here because the quit path calls this after the render loop has
+        // stopped, and nothing else would flush the buffer. An early flush inside a
+        // synchronized update is harmless: the terminal holds everything until its end.
+        _outputBuffer.Append(visible ? "\x1b[?25h" : "\x1b[?25l");
+        Flush();
     }
 
     /// <summary>Appends an ANSI cursor-position escape sequence (converts 0-based col/row to 1-based ANSI).</summary>
