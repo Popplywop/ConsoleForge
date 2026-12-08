@@ -16,6 +16,12 @@ marked **Breaking**.
   became `?`, one column where the frame diff counted two, and the rest of the row
   drifted. On Windows the console's output code page is switched to UTF-8 (65001) while
   in raw mode and restored on exit, alongside the console modes.
+- An image shown more than once in the same frame is uploaded once, and every copy is
+  placed. Each copy of an image the terminal did not yet hold used to be uploaded in full
+  under the same Kitty image id, and Kitty treats a second upload under an id as a
+  replacement that deletes the image's placements, so only the last copy showed and the
+  bytes were sent once per copy. The same applied to an evicted image re-uploaded after
+  `ENOENT`.
 
 ## [0.5.0]
 
