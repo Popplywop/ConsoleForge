@@ -302,6 +302,27 @@ and it joins an emoji modifier to any base, where ghostty joins it only to an em
 than measured; that is the trade mode 2027 makes, and the only mode ConsoleForge's model
 targets.
 
+### Platform
+
+### 33. Target .NET 10
+
+The library, tests, benchmarks and Gallery target `net8.0`, whose support ended in
+November 2026. .NET 10 is the current LTS (supported to November 2028).
+
+**Proposal:** retarget to `net10.0` alone, as 0.6.0 marked **Breaking**. Multi-targeting
+`net8.0;net10.0` doubles the test matrix, ghostty differential runs included, and can
+split width expectations by target, which is worth it only for consumers held on .NET 8.
+`ConsoleForge.SourceGen` stays `netstandard2.0`, as Roslyn requires.
+
+- CI `setup-dotnet` to `10.x`; the devbox needs the 10.0 runtime (it has the 11 SDK and
+  the 8.0 runtime), and its Dockerfile should carry it.
+- `AGENTS.md` says "Target net8.0"; update it.
+- Tier 3 before and after: a runtime change moves every timing.
+- Re-check item 32's open gaps. Grapheme segmentation comes from the runtime's
+  `StringInfo`; if .NET 10 follows Unicode 15.1 or later, it has the Indic conjunct rule
+  (GB9c) and `width/devanagari-conjunct` starts failing, which means delete it. Verify
+  the runtime's Unicode version first rather than assume it.
+
 ## Fixed (for the record)
 
 What each gap turned out to be, and what shipped.
