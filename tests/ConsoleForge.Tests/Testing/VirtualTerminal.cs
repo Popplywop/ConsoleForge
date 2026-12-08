@@ -200,6 +200,21 @@ public sealed class VirtualTerminal : ITerminal
         lock (_screenGate) _screen.SetDecMode(2004, false);
     }
 
+    /// <summary>Synchronized updates begun, and ended; equal outside a frame.</summary>
+    public int SynchronizedUpdatesBegun { get; private set; }
+
+    /// <inheritdoc cref="SynchronizedUpdatesBegun"/>
+    public int SynchronizedUpdatesEnded { get; private set; }
+
+    /// <summary>
+    /// Counts the call. Nothing reaches the screen: a terminal holding a frame shows the
+    /// same result once it ends, and mode 2026 is off between frames, as ghostty's is.
+    /// </summary>
+    public void BeginSynchronizedUpdate() => SynchronizedUpdatesBegun++;
+
+    /// <summary>Counts the call; see <see cref="BeginSynchronizedUpdate"/>.</summary>
+    public void EndSynchronizedUpdate() => SynchronizedUpdatesEnded++;
+
     // ── ITerminal: Input stream ───────────────────────────────────────
     /// <summary>Observable stream of input events. Inject events via <see cref="EnqueueKey"/> or <see cref="SimulateResize"/>.</summary>
     public IObservable<InputEvent> Input => _input;

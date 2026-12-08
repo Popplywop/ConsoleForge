@@ -140,6 +140,43 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void SynchronizedFlush_AllocatesNoMoreThanAnUnsynchronizedOne()
+    {
+        // Wrapping a frame appends two constant sequences to the output buffer; it must not
+        // cost a frame anything beyond their bytes.
+        using var plain = new ConsoleForge.Terminal.AnsiTerminal(new ConsoleForge.Terminal.AnsiTerminalOptions
+        {
+            Output = Stream.Null, Input = Stream.Null, GetSize = () => new Size(80, 24),
+        });
+        using var synced = new ConsoleForge.Terminal.AnsiTerminal(new ConsoleForge.Terminal.AnsiTerminalOptions
+        {
+            Output = Stream.Null,
+            Input = new MemoryStream("\x1b[?2026;2$y"u8.ToArray()),
+            GetSize = () => new Size(80, 24),
+        }) { KittyKeyboard = false };
+        synced.EnterRawMode();
+        synced.InputThread?.Join(TimeSpan.FromSeconds(10)); // reads the reply, then the stream ends
+        Assert.True(synced.SynchronizedOutputSupported);
+
+        var root = TwentyTextBlocks();
+        long Frame(ConsoleForge.Terminal.AnsiTerminal terminal)
+        {
+            var renderer = new Renderer();
+            return AllocatedPerCall(() =>
+            {
+                renderer.Render(root, 80, 24, Theme.Dark, ColorProfile.TrueColor);
+                renderer.Flush(terminal);
+            });
+        }
+
+        long unsynchronized = Frame(plain);
+        long synchronized   = Frame(synced);
+
+        Assert.True(synchronized <= unsynchronized,
+            $"a synchronized frame allocated {synchronized} bytes, an unsynchronized one {unsynchronized}");
+    }
+
+    [Fact]
     public void NewContext_RenderingOnlyALeaf_AllocatesNoWidgetCacheBookkeeping()
     {
         // A leaf never consults the widget cache, so a context that renders only leaves

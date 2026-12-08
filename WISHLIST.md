@@ -144,6 +144,18 @@ between begin and end markers. Bubble Tea v2 and ratatui both use it.
 terminal supports it, detected with a `DECRQM` probe alongside the existing
 `TerminalProbe`. Touches `Renderer`, so Tier 3 applies.
 
+**Fixed (Unreleased):** detected by the terminal itself rather than by `TerminalProbe`, so
+no `App.Run` parameter and nothing for an application to pass along. `AnsiTerminal` sends
+`DECRQM` (`CSI ? 2026 $ p`) on entering raw mode, without waiting; the input loop takes
+the `DECRPM` answer in like any other reply, never as keys. Reset or set (2, 1) turns
+wrapping on; 0, 4 and 3 (permanently set, which already holds every frame) leave it off.
+`ITerminal` gained `BeginSynchronizedUpdate` / `EndSynchronizedUpdate`, default no-ops as
+`EnableBracketedPaste` is, and `Renderer.Flush` brackets each frame with them, ending in a
+`finally` so a failed write cannot leave the terminal holding frames; `Dispose` resets the
+mode for the same reason. Frames drawn before the answer arrives go out unwrapped.
+libghostty-vt answers `CSI ? 2026 ; 2 $ y`; a test runs an app on it and checks that the
+mode is off after every frame.
+
 ### Styling
 
 ### 22. Styled spans inside one block of text

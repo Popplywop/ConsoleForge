@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text;
 using ConsoleForge.Core;
 
@@ -230,6 +232,14 @@ internal sealed class InputDecoder
         char marker = body.Length > 0 && body[0] is '<' or '=' or '>' or '?' ? body[0] : '\0';
         string p = marker == '\0' ? body : body[1..];
 
+        // DECRPM, CSI ? Pm ; Ps $ y: the answer to a DECRQM mode query. Its '$' is the one
+        // intermediate byte a reply the framework asked for carries.
+        if (marker == '?' && fin == 'y')
+        {
+            if (TryParseModeReport(p, out var report)) output.Add(report);
+            return;
+        }
+
         // Intermediate bytes (0x20–0x2F) mark sequences no key produces.
         foreach (char ch in p)
             if (ch < '0') return;
@@ -262,6 +272,19 @@ internal sealed class InputDecoder
                 return;
             // 'I' / 'O' are focus reports, 't' window reports: not requested, dropped.
         }
+    }
+
+    private static bool TryParseModeReport(string p, [NotNullWhen(true)] out ModeReportEvent? report)
+    {
+        report = null;
+        if (!p.EndsWith('$')) return false;
+        var fields = p[..^1].Split(';');
+        if (fields.Length != 2
+            || !int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out int mode)
+            || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out int value))
+            return false;
+        report = new ModeReportEvent(mode, value);
+        return true;
     }
 
     private static void DecodeLetterKey(char fin, string[] fields, List<InputEvent> output)
@@ -710,3 +733,10 @@ internal sealed record KittyGraphicsReplyEvent(uint? ImageId, string Message) : 
 /// <summary>A primary device attributes reply (<c>CSI ? … c</c>), the answer to <c>CSI c</c>.</summary>
 /// <param name="Attributes">The parameter string, e.g. <c>62;22</c>.</param>
 internal sealed record DeviceAttributesEvent(string Attributes) : InputEvent;
+
+/// <summary>
+/// A DECRPM reply, <c>CSI ? Pm ; Ps $ y</c>: DEC private mode <see cref="Mode"/> is in state
+/// <see cref="Value"/> (0 not recognised, 1 set, 2 reset, 3 permanently set, 4 permanently
+/// reset). The answer to a DECRQM query; never delivered to the model.
+/// </summary>
+internal sealed record ModeReportEvent(int Mode, int Value) : InputEvent;

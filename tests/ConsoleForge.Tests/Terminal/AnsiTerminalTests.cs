@@ -237,6 +237,104 @@ public class AnsiTerminalTests
         Assert.Equal(new UTF8Encoding(false).GetBytes("\x1b[1;1H┌─ é 😀"), host.Output.ToArray());
     }
 
+    // ── Synchronized output (mode 2026) ───────────────────────────────────────
+
+    private const string SyncQuery = "\x1b[?2026$p";
+    private const string SyncBegin = "\x1b[?2026h";
+    private const string SyncEnd   = "\x1b[?2026l";
+
+    /// <summary>Sends a DECRPM for 2026, and waits for it to be read: the key after it comes out only once it has.</summary>
+    private static void Answer(PipeHost host, int value)
+    {
+        host.Send($"\x1b[?2026;{value}$yq");
+        Assert.Equal(new KeyMsg(ConsoleKey.Q, 'q'), Assert.IsType<KeyInputEvent>(host.Next()).Key);
+    }
+
+    private static string Frame(PipeHost host)
+    {
+        host.Output.SetLength(0);
+        host.Terminal.BeginSynchronizedUpdate();
+        host.Terminal.Write("frame");
+        host.Terminal.EndSynchronizedUpdate();
+        host.Terminal.Flush();
+        return Encoding.UTF8.GetString(host.Output.ToArray());
+    }
+
+    [Fact]
+    public void EnterRawMode_AsksWhetherSynchronizedOutputIsSupported()
+    {
+        using var host = new PipeHost();
+
+        string sent = Encoding.UTF8.GetString(host.Output.ToArray());
+        Assert.Contains(SyncQuery, sent);
+    }
+
+    [Fact]
+    public void BeforeTheReply_FramesAreNotWrapped()
+    {
+        using var host = new PipeHost();
+
+        Assert.Equal("frame", Frame(host));
+    }
+
+    [Theory]
+    [InlineData(1)] // set
+    [InlineData(2)] // reset
+    public void AfterASupportedReply_FramesAreWrapped(int value)
+    {
+        using var host = new PipeHost();
+        Answer(host, value);
+
+        Assert.Equal(SyncBegin + "frame" + SyncEnd, Frame(host));
+    }
+
+    [Theory]
+    [InlineData(0)] // not recognised
+    [InlineData(3)] // permanently set: wrapping would change nothing
+    [InlineData(4)] // permanently reset
+    public void AfterAnUnsupportedReply_FramesAreNotWrapped(int value)
+    {
+        using var host = new PipeHost();
+        Answer(host, value);
+
+        Assert.Equal("frame", Frame(host));
+    }
+
+    [Fact]
+    public void AReplyForAnotherMode_ChangesNothing()
+    {
+        using var host = new PipeHost();
+        host.Send("\x1b[?2004;2$yq");
+        Assert.Equal(new KeyMsg(ConsoleKey.Q, 'q'), Assert.IsType<KeyInputEvent>(host.Next()).Key);
+
+        Assert.Equal("frame", Frame(host));
+    }
+
+    [Fact]
+    public void Dispose_WhenSupported_LeavesSynchronizedOutputOff()
+    {
+        var host = new PipeHost();
+        Answer(host, 2);
+
+        // A frame begun and never ended: the app died mid-render.
+        host.Terminal.BeginSynchronizedUpdate();
+        host.Terminal.Write("half a frame");
+        host.Output.SetLength(0);
+        host.Dispose();
+
+        Assert.Contains(SyncEnd, Encoding.UTF8.GetString(host.Output.ToArray()));
+    }
+
+    [Fact]
+    public void Dispose_WhenUnsupported_SendsNothingAboutIt()
+    {
+        var host = new PipeHost();
+        host.Output.SetLength(0);
+        host.Dispose();
+
+        Assert.DoesNotContain("2026", Encoding.UTF8.GetString(host.Output.ToArray()));
+    }
+
     /// <summary>
     /// The worst a host can hand over: a read that blocks and ignores cancellation, so
     /// only the owner closing the stream would release it.
