@@ -381,31 +381,30 @@ public class TextUtilsTests
     [Fact]
     public void SingleCharClusterShortcut_AgreesWithDotNetForEveryBmpChar()
     {
-        // The shortcut skips StringInfo when the break is certain. Check it never claims
-        // a break .NET would not make: every BMP char after one of each Grapheme_Cluster_Break
-        // class, and every BMP char before a few that are commonly found after it.
+        // The shortcut skips StringInfo when the break is certain, which takes both sides:
+        // an Other char followed by Extend, ZWJ or a SpacingMark is still one cluster with
+        // it (GB9, GB9a). So every BMP char is checked after one of each
+        // Grapheme_Cluster_Break class, and before one of each, astral ones included.
         string[] before = ["a", "\u65E5", "\u0301", "\u200D", "\u0903", "\u1100", "\u1161", "\u11A8",
                            "\uAC00", "\uAC01", "\u231A", "\u00A9", "\u0E01", "\u0915", "\u0600", "\u0D4E", "\r", "\u2500"];
-        string[] after  = ["a", " ", "\u65E5", "\u2500", "\u00E9", "\u0301", "\u200D", "\uFE0F", "\u0E33", "\u1161", "\n"];
+        string[] after  = ["", "a", " ", "\u65E5", "\u2500", "\u00E9", "\u0301", "\u200D", "\u0903", "\uFE0F",
+                           "\u0E33", "\u1100", "\u1161", "\u11A8", "\uAC00", "\n",
+                           "\U0001F3FD", "\U0001F1EF", "\U0001F600", "\U000E0067", "\U000110BD"];
         var failures = new List<string>();
-        Span<char> pair = stackalloc char[2];
 
         for (int c = 0; c <= 0xFFFF; c++)
         {
             if (char.IsSurrogate((char)c)) continue;
-            foreach (var b in before)
-                Check(b[0], (char)c, failures, pair);
-            foreach (var a in after)
-                Check((char)c, a[0], failures, pair);
+            string ch = ((char)c).ToString();
+            foreach (var b in before) Check(b + ch, failures);
+            foreach (var a in after)  Check(ch + a, failures);
         }
         Assert.True(failures.Count == 0, string.Join(", ", failures.Take(20)));
 
-        static void Check(char first, char second, List<string> failures, Span<char> pair)
+        static void Check(string text, List<string> failures)
         {
-            pair[0] = first;
-            pair[1] = second;
-            if (TextUtils.IsSingleCharCluster(pair) && System.Globalization.StringInfo.GetNextTextElementLength(pair) != 1)
-                failures.Add($"U+{(int)first:X4} U+{(int)second:X4}");
+            if (TextUtils.IsSingleCharCluster(text) && System.Globalization.StringInfo.GetNextTextElementLength(text) != 1)
+                failures.Add(string.Join(" ", text.Select(x => $"U+{(int)x:X4}")));
         }
     }
 }
