@@ -19,6 +19,9 @@ marked **Breaking**.
   `NotifyResize(width, height)` reports a resize the way SIGWINCH does on the console.
   `Dispose` ends the input thread even while `Input` is blocked in a read, and disposes
   neither stream. `new AnsiTerminal()` behaves as before.
+- Tests can run ConsoleForge's real output through libghostty-vt 1.0.2, the terminal
+  engine inside Ghostty, via the `GhosttyTerminal` test host (test-only; nothing ships).
+  `tools/ghostty/fetch.sh` builds the library; see AGENTS.md "Build & test".
 
 ### Fixed
 

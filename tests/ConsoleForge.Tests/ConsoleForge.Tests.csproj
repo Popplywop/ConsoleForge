@@ -50,6 +50,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ConsoleForge\ConsoleForge.csproj" />
+    <!-- Ghostty tests render a real Gallery frame; the sample grants internals access. -->
+    <ProjectReference Include="..\..\samples\ConsoleForge.Gallery\ConsoleForge.Gallery.csproj" />
   </ItemGroup>
 
 </Project>

@@ -27,6 +27,9 @@ internal sealed unsafe class GhosttyScreen : IDisposable
     private readonly object _gate = new();
     private readonly GhosttyTerminalHandle _terminal;
     private readonly GhosttyFormatterHandle _formatter;
+    private readonly GhosttyRenderStateHandle _renderState;
+    private readonly GhosttyRowIteratorHandle _rows;
+    private readonly GhosttyRowCellsHandle _cells;
     private readonly List<byte> _replies = [];
     private GCHandle _self;
     private bool _disposed;
@@ -45,7 +48,9 @@ internal sealed unsafe class GhosttyScreen : IDisposable
                 GhosttyNative.ghostty_terminal_resize(_terminal, (ushort)columns, (ushort)rows, CellWidthPx, CellHeightPx),
                 "ghostty_terminal_resize");
 
-            _self = GCHandle.Alloc(this);
+            // Weak: the callback only runs inside Write, while this instance is reachable,
+            // and a strong handle would keep an undisposed screen alive forever.
+            _self = GCHandle.Alloc(this, GCHandleType.Weak);
             GhosttyNative.Check(
                 GhosttyNative.ghostty_terminal_set(_terminal, GhosttyTerminalOption.Userdata, (void*)GCHandle.ToIntPtr(_self)),
                 "ghostty_terminal_set(USERDATA)");
@@ -58,9 +63,17 @@ internal sealed unsafe class GhosttyScreen : IDisposable
                 GhosttyNative.ghostty_formatter_terminal_new(0, out _formatter, _terminal),
                 "ghostty_formatter_terminal_new");
             _formatter.PinTerminal(_terminal);
+
+            GhosttyNative.Check(GhosttyNative.ghostty_render_state_new(0, out _renderState), "ghostty_render_state_new");
+            GhosttyNative.Check(GhosttyNative.ghostty_render_state_row_iterator_new(0, out _rows), "ghostty_render_state_row_iterator_new");
+            GhosttyNative.Check(GhosttyNative.ghostty_render_state_row_cells_new(0, out _cells), "ghostty_render_state_row_cells_new");
         }
         catch
         {
+            _cells?.Dispose();
+            _rows?.Dispose();
+            _renderState?.Dispose();
+            _formatter?.Dispose();
             _terminal.Dispose();
             if (_self.IsAllocated) _self.Free();
             throw;
@@ -165,6 +178,90 @@ internal sealed unsafe class GhosttyScreen : IDisposable
         }
     }
 
+    /// <summary>
+    /// The active screen, one string per row, every row present. Each cell contributes its
+    /// grapheme cluster, or a space when it holds no text; the right half of a wide
+    /// character contributes nothing, so a row holding wide characters is shorter in
+    /// <see cref="string.Length"/> than <see cref="Columns"/> although it fills every column.
+    /// </summary>
+    /// <remarks>
+    /// Read from the render state rather than the PLAIN formatter: PLAIN drops trailing
+    /// blank rows and trailing spaces, so it cannot say which row a line was on.
+    /// </remarks>
+    public string[] Lines()
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            GhosttyNative.Check(GhosttyNative.ghostty_render_state_update(_renderState, _terminal), "ghostty_render_state_update");
+
+            var lines = new List<string>();
+            var row = new StringBuilder();
+            Span<byte> utf8 = stackalloc byte[64];
+
+            var rowsHandle = _rows.DangerousGetHandle();
+            GhosttyNative.Check(
+                GhosttyNative.ghostty_render_state_get(_renderState, GhosttyRenderStateData.RowIterator, &rowsHandle),
+                "ghostty_render_state_get(ROW_ITERATOR)");
+
+            while (GhosttyNative.ghostty_render_state_row_iterator_next(_rows))
+            {
+                var cellsHandle = _cells.DangerousGetHandle();
+                GhosttyNative.Check(
+                    GhosttyNative.ghostty_render_state_row_get(_rows, GhosttyRenderStateRowData.Cells, &cellsHandle),
+                    "ghostty_render_state_row_get(CELLS)");
+
+                row.Clear();
+                while (GhosttyNative.ghostty_render_state_row_cells_next(_cells))
+                {
+                    ulong raw;
+                    GhosttyNative.Check(
+                        GhosttyNative.ghostty_render_state_row_cells_get(_cells, GhosttyRenderStateRowCellsData.Raw, &raw),
+                        "ghostty_render_state_row_cells_get(RAW)");
+                    int wide;
+                    GhosttyNative.Check(GhosttyNative.ghostty_cell_get(raw, GhosttyCellData.Wide, &wide), "ghostty_cell_get(WIDE)");
+
+                    switch ((GhosttyCellWide)wide)
+                    {
+                        case GhosttyCellWide.SpacerTail:
+                            continue;
+                        case GhosttyCellWide.SpacerHead:
+                            row.Append(' ');
+                            continue;
+                    }
+                    row.Append(CellText(utf8));
+                }
+                lines.Add(row.ToString());
+            }
+            return [.. lines];
+        }
+    }
+
+    // Caller holds _gate and has positioned _cells on a cell.
+    private string CellText(Span<byte> scratch)
+    {
+        fixed (byte* p = scratch)
+        {
+            var buffer = new GhosttyBuffer { Ptr = p, Cap = (nuint)scratch.Length };
+            var result = GhosttyNative.ghostty_render_state_row_cells_get(_cells, GhosttyRenderStateRowCellsData.GraphemesUtf8, &buffer);
+            if (result == GhosttyResult.Success)
+                return buffer.Len == 0 ? " " : Encoding.UTF8.GetString(p, (int)buffer.Len);
+            if (result != GhosttyResult.OutOfSpace)
+                GhosttyNative.Check(result, "ghostty_render_state_row_cells_get(GRAPHEMES_UTF8)");
+
+            // A cluster longer than the scratch buffer: len now holds the size it needs.
+            var large = new byte[(int)buffer.Len];
+            fixed (byte* q = large)
+            {
+                buffer = new GhosttyBuffer { Ptr = q, Cap = (nuint)large.Length };
+                GhosttyNative.Check(
+                    GhosttyNative.ghostty_render_state_row_cells_get(_cells, GhosttyRenderStateRowCellsData.GraphemesUtf8, &buffer),
+                    "ghostty_render_state_row_cells_get(GRAPHEMES_UTF8)");
+                return Encoding.UTF8.GetString(q, (int)buffer.Len);
+            }
+        }
+    }
+
     /// <summary>Returns and clears the bytes the terminal has written back since the last call.</summary>
     public byte[] TakeReplies()
     {
@@ -182,12 +279,23 @@ internal sealed unsafe class GhosttyScreen : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            // The formatter holds a reference on the terminal handle, so the terminal is
-            // freed only after the formatter, whichever Dispose runs first.
+            // Row data points into the render state, so iterators go first. The formatter
+            // holds a reference on the terminal handle, so the terminal is freed only after
+            // the formatter, whichever Dispose runs first.
+            _cells.Dispose();
+            _rows.Dispose();
+            _renderState.Dispose();
             _formatter.Dispose();
             _terminal.Dispose();
             _self.Free();
         }
+        GC.SuppressFinalize(this);
+    }
+
+    // The SafeHandles free the native objects on their own; only the GCHandle needs this.
+    ~GhosttyScreen()
+    {
+        if (_self.IsAllocated) _self.Free();
     }
 
     private T Get<T>(GhosttyTerminalData key) where T : unmanaged

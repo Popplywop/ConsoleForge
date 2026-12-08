@@ -96,6 +96,18 @@ dotnet test ConsoleForge.slnx
 dotnet run --project samples/ConsoleForge.Gallery
 ```
 
+Tests marked `[GhosttyFact]` run the real output against libghostty-vt, a test-only
+native library kept out of git. Without it they skip; CI sets
+`CONSOLEFORGE_REQUIRE_GHOSTTY=1`, which makes a missing library a failure. To build it
+into `artifacts/native/<rid>/` (needs Zig 0.17 exactly; about 5 minutes the first time,
+instant after):
+
+```bash
+tools/ghostty/install-zig.sh          # Zig 0.17.0 into ~/.local, checksum-verified
+PATH="$HOME/.local/bin:$PATH" tools/ghostty/fetch.sh
+dotnet build ConsoleForge.slnx        # copies the library next to the tests
+```
+
 ---
 
 ## Performance

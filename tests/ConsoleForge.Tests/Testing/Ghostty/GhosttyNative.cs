@@ -61,6 +61,53 @@ internal enum GhosttyFormatterFormat
     Html = 2,
 }
 
+/// <summary><c>GhosttyRenderStateData</c> keys (only those bound here).</summary>
+internal enum GhosttyRenderStateData
+{
+    Cols = 1,
+    Rows = 2,
+    RowIterator = 4,
+}
+
+/// <summary><c>GhosttyRenderStateRowData</c> keys (only those bound here).</summary>
+internal enum GhosttyRenderStateRowData
+{
+    Cells = 3,
+}
+
+/// <summary><c>GhosttyRenderStateRowCellsData</c> keys (only those bound here).</summary>
+internal enum GhosttyRenderStateRowCellsData
+{
+    Raw = 1,
+    GraphemesUtf8 = 9,
+}
+
+/// <summary><c>GhosttyCellData</c> keys for <c>ghostty_cell_get</c> (only those bound here).</summary>
+internal enum GhosttyCellData
+{
+    Wide = 3,
+}
+
+/// <summary><c>GhosttyCellWide</c>: how a cell takes part in a wide character.</summary>
+internal enum GhosttyCellWide
+{
+    Narrow = 0,
+    Wide = 1,
+    /// <summary>The right half of a wide character; holds no text of its own.</summary>
+    SpacerTail = 2,
+    /// <summary>Padding at the end of a row whose wide character wrapped to the next row.</summary>
+    SpacerHead = 3,
+}
+
+/// <summary><c>GhosttyBuffer</c>: a caller-owned output buffer.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct GhosttyBuffer
+{
+    public byte* Ptr;
+    public nuint Cap;
+    public nuint Len;
+}
+
 /// <summary><c>GhosttyString</c>: a borrowed byte string.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct GhosttyString
@@ -124,6 +171,48 @@ internal sealed class GhosttyFormatterHandle : SafeHandle
     {
         GhosttyNative.ghostty_formatter_free(handle);
         _terminal?.DangerousRelease();
+        return true;
+    }
+}
+
+/// <summary>Owns a <c>GhosttyRenderState</c>; frees it with <c>ghostty_render_state_free</c>.</summary>
+internal sealed class GhosttyRenderStateHandle : SafeHandle
+{
+    public GhosttyRenderStateHandle() : base(IntPtr.Zero, ownsHandle: true) { }
+
+    public override bool IsInvalid => handle == IntPtr.Zero;
+
+    protected override bool ReleaseHandle()
+    {
+        GhosttyNative.ghostty_render_state_free(handle);
+        return true;
+    }
+}
+
+/// <summary>Owns a <c>GhosttyRenderStateRowIterator</c>.</summary>
+internal sealed class GhosttyRowIteratorHandle : SafeHandle
+{
+    public GhosttyRowIteratorHandle() : base(IntPtr.Zero, ownsHandle: true) { }
+
+    public override bool IsInvalid => handle == IntPtr.Zero;
+
+    protected override bool ReleaseHandle()
+    {
+        GhosttyNative.ghostty_render_state_row_iterator_free(handle);
+        return true;
+    }
+}
+
+/// <summary>Owns a <c>GhosttyRenderStateRowCells</c>.</summary>
+internal sealed class GhosttyRowCellsHandle : SafeHandle
+{
+    public GhosttyRowCellsHandle() : base(IntPtr.Zero, ownsHandle: true) { }
+
+    public override bool IsInvalid => handle == IntPtr.Zero;
+
+    protected override bool ReleaseHandle()
+    {
+        GhosttyNative.ghostty_render_state_row_cells_free(handle);
         return true;
     }
 }
@@ -256,6 +345,51 @@ internal static unsafe partial class GhosttyNative
 
     [LibraryImport(Lib)]
     internal static partial void ghostty_formatter_free(nint formatter);
+
+    // ── Render state ──────────────────────────────────────────────────
+    // Iterator and cells handles are pre-allocated and then filled by a get call that
+    // takes a pointer to the handle variable, so those calls take raw handle values.
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_render_state_new(nint allocator, out GhosttyRenderStateHandle state);
+
+    [LibraryImport(Lib)]
+    internal static partial void ghostty_render_state_free(nint state);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_render_state_update(GhosttyRenderStateHandle state, GhosttyTerminalHandle terminal);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_render_state_get(GhosttyRenderStateHandle state, GhosttyRenderStateData data, void* @out);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_render_state_row_iterator_new(nint allocator, out GhosttyRowIteratorHandle iterator);
+
+    [LibraryImport(Lib)]
+    internal static partial void ghostty_render_state_row_iterator_free(nint iterator);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool ghostty_render_state_row_iterator_next(GhosttyRowIteratorHandle iterator);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_render_state_row_get(GhosttyRowIteratorHandle iterator, GhosttyRenderStateRowData data, void* @out);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_render_state_row_cells_new(nint allocator, out GhosttyRowCellsHandle cells);
+
+    [LibraryImport(Lib)]
+    internal static partial void ghostty_render_state_row_cells_free(nint cells);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool ghostty_render_state_row_cells_next(GhosttyRowCellsHandle cells);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_render_state_row_cells_get(GhosttyRowCellsHandle cells, GhosttyRenderStateRowCellsData data, void* @out);
+
+    [LibraryImport(Lib)]
+    internal static partial GhosttyResult ghostty_cell_get(ulong cell, GhosttyCellData data, void* @out);
 
     // ── Memory ────────────────────────────────────────────────────────
 
