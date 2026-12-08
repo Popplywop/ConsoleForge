@@ -1,3 +1,4 @@
+using System.Text;
 using ConsoleForge.Terminal;
 
 // note: not ConsoleForge.Tests.Terminal — that would shadow the
@@ -8,74 +9,70 @@ namespace ConsoleForge.Tests;
 /// restore the hardware cursor (issue: cursor stayed hidden after quit).</summary>
 public class AnsiTerminalTests
 {
+    [Theory]
+    [InlineData("é")]   // 2 bytes in UTF-8, 1 in Latin-1
+    [InlineData("─")]   // box drawing: no Latin-1 / code page 1252 equivalent
+    [InlineData("😀")]  // outside the BMP: a surrogate pair in UTF-16
+    public void Flush_WritesUtf8_WhateverTheConsoleEncoding(string text)
+    {
+        // Regression: output followed Console.OutputEncoding, so under a non-UTF-8 locale
+        // or Windows code page a wide glyph became '?', one column where the frame diff
+        // assumed two, and the rest of the row drifted.
+        var output = new MemoryStream();
+        using var terminal = new AnsiTerminal(output);
+
+        terminal.Write(text);
+        terminal.Flush();
+
+        Assert.Equal(new UTF8Encoding(false).GetBytes(text), output.ToArray());
+    }
+
+    // Output is captured from the stream AnsiTerminal writes to: it encodes UTF-8 itself
+    // and writes bytes, so Console.SetOut no longer sees it.
+    private static string Text(MemoryStream output) => Encoding.UTF8.GetString(output.ToArray());
+
     [Fact]
     public void SetCursorVisible_WritesImmediately_NotBuffered()
     {
-        var captured = new StringWriter();
-        TextWriter original = Console.Out;
-        try
-        {
-            Console.SetOut(captured);
-            using var terminal = new AnsiTerminal();
+        var output = new MemoryStream();
+        using var terminal = new AnsiTerminal(output);
 
-            terminal.SetCursorVisible(true);
+        terminal.SetCursorVisible(true);
 
-            // Regression: this used to land in the render buffer, which the
-            // quit path never flushes — the cursor stayed hidden after exit.
-            Assert.Contains("\x1b[?25h", captured.ToString());
-        }
-        finally
-        {
-            Console.SetOut(original);
-        }
+        // Regression: this used to land in the render buffer, which the
+        // quit path never flushes — the cursor stayed hidden after exit.
+        Assert.Contains("\x1b[?25h", Text(output));
     }
 
     [Fact]
     public void Dispose_ShowsCursor_AfterLeavingAlternateScreen()
     {
-        var captured = new StringWriter();
-        TextWriter original = Console.Out;
-        try
-        {
-            Console.SetOut(captured);
-            var terminal = new AnsiTerminal();
+        var output = new MemoryStream();
+        var terminal = new AnsiTerminal(output);
 
-            terminal.Dispose();
+        terminal.Dispose();
 
-            string output = captured.ToString();
-            int altScreenExit = output.IndexOf("\x1b[?1049l", StringComparison.Ordinal);
-            int cursorShow = output.LastIndexOf("\x1b[?25h", StringComparison.Ordinal);
-            Assert.True(altScreenExit >= 0, "Dispose must exit the alternate screen");
-            // Order matters: ?1049l restores saved cursor state on VTE/tmux,
-            // re-hiding a cursor that was shown while still on the alt screen.
-            Assert.True(cursorShow > altScreenExit,
-                "Dispose must show the cursor after exiting the alternate screen");
-        }
-        finally
-        {
-            Console.SetOut(original);
-        }
+        string text = Text(output);
+        int altScreenExit = text.IndexOf("\x1b[?1049l", StringComparison.Ordinal);
+        int cursorShow = text.LastIndexOf("\x1b[?25h", StringComparison.Ordinal);
+        Assert.True(altScreenExit >= 0, "Dispose must exit the alternate screen");
+        // Order matters: ?1049l restores saved cursor state on VTE/tmux,
+        // re-hiding a cursor that was shown while still on the alt screen.
+        Assert.True(cursorShow > altScreenExit,
+            "Dispose must show the cursor after exiting the alternate screen");
     }
 
     [Fact]
     public void Dispose_IsIdempotent()
     {
-        var captured = new StringWriter();
-        TextWriter original = Console.Out;
-        try
-        {
-            Console.SetOut(captured);
-            var terminal = new AnsiTerminal();
+        var output = new MemoryStream();
+        var terminal = new AnsiTerminal(output);
 
-            terminal.Dispose();
-            int lengthAfterFirst = captured.ToString().Length;
-            terminal.Dispose();
+        terminal.Dispose();
+        long lengthAfterFirst = output.Length;
+        terminal.Dispose();
 
-            Assert.Equal(lengthAfterFirst, captured.ToString().Length);
-        }
-        finally
-        {
-            Console.SetOut(original);
-        }
+        Assert.True(lengthAfterFirst > 0, "the first Dispose must write its teardown");
+        Assert.Equal(lengthAfterFirst, output.Length);
     }
 }

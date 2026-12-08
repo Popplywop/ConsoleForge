@@ -30,6 +30,7 @@ public sealed class AnsiTerminal : ITerminal
 
     private readonly Subject<InputEvent> _inputSubject = new();
     private readonly StringBuilder _outputBuffer = new();
+    private readonly TextWriter _out;
     private Thread? _inputThread;
     private PosixSignalRegistration? _sigwinchRegistration;
 
@@ -53,6 +54,19 @@ public sealed class AnsiTerminal : ITerminal
     private bool _onAlternateScreen;
     private bool _keyboardPushedMain;
     private bool _keyboardPushedAlternate;
+
+    /// <summary>Create a terminal on the process console (stdin, stdout and its window size).</summary>
+    public AnsiTerminal() : this(Console.OpenStandardOutput()) { }
+
+    internal AnsiTerminal(Stream output)
+    {
+        // UTF-8 always, never Console.OutputEncoding: under a non-UTF-8 locale or a Windows
+        // code page a wide glyph became '?', one column where the frame diff counted two.
+        // No BOM: it would reach the terminal as a stray character. Synchronized, as
+        // Console.Out was, since the quit path and the render loop can both write.
+        _out = TextWriter.Synchronized(
+            new StreamWriter(output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), 4096, leaveOpen: true));
+    }
 
     /// <summary>
     /// Ask the terminal for the Kitty keyboard protocol while in raw mode. On by default.
@@ -96,8 +110,8 @@ public sealed class AnsiTerminal : ITerminal
     public void Flush()
     {
         if (_outputBuffer.Length == 0) return;
-        Console.Write(_outputBuffer);
-        Console.Out.Flush();
+        _out.Write(_outputBuffer);
+        _out.Flush();
         _outputBuffer.Clear();
     }
 
@@ -108,8 +122,8 @@ public sealed class AnsiTerminal : ITerminal
     {
         // Direct write: the quit path calls this after the render loop has
         // stopped, so anything left in _outputBuffer would never be flushed.
-        Console.Write(visible ? "\x1b[?25h" : "\x1b[?25l");
-        Console.Out.Flush();
+        _out.Write(visible ? "\x1b[?25h" : "\x1b[?25l");
+        _out.Flush();
     }
 
     /// <summary>Appends an ANSI cursor-position escape sequence (converts 0-based col/row to 1-based ANSI).</summary>
@@ -132,22 +146,22 @@ public sealed class AnsiTerminal : ITerminal
     /// <inheritdoc/>
     public void EnterAlternateScreen()
     {
-        Console.Write("\x1b[?1049h");
+        _out.Write("\x1b[?1049h");
         _onAlternateScreen = true;
         if (_rawMode) PushKeyboardFlags();
-        Console.Out.Flush();
+        _out.Flush();
     }
 
     /// <inheritdoc/>
     public void ExitAlternateScreen()
     {
         PopKeyboardFlags();
-        Console.Write("\x1b[?1049l");
+        _out.Write("\x1b[?1049l");
         _onAlternateScreen = false;
         // Raw mode already ended while on the alternate screen: the main screen's push is
         // still on its stack, and this is the first chance to undo it.
         if (!_rawMode) PopKeyboardFlags();
-        Console.Out.Flush();
+        _out.Flush();
     }
 
     // ── Input mode ───────────────────────────────────────────────────
@@ -170,7 +184,7 @@ public sealed class AnsiTerminal : ITerminal
         _rawMode = true;
 
         PushKeyboardFlags();
-        Console.Out.Flush();
+        _out.Flush();
 
         StartInputThread();
         RegisterSigwinch();
@@ -182,7 +196,7 @@ public sealed class AnsiTerminal : ITerminal
         if (!_rawMode) return;
 
         PopKeyboardFlags();
-        Console.Out.Flush();
+        _out.Flush();
         Interlocked.Increment(ref _inputGeneration); // retire the reader
 
         if (OperatingSystem.IsWindows())
@@ -204,7 +218,7 @@ public sealed class AnsiTerminal : ITerminal
         if (!KittyKeyboard) return;
         ref bool pushed = ref (_onAlternateScreen ? ref _keyboardPushedAlternate : ref _keyboardPushedMain);
         if (pushed) return;
-        Console.Write(KittyKeyboardPush);
+        _out.Write(KittyKeyboardPush);
         pushed = true;
     }
 
@@ -212,7 +226,7 @@ public sealed class AnsiTerminal : ITerminal
     {
         ref bool pushed = ref (_onAlternateScreen ? ref _keyboardPushedAlternate : ref _keyboardPushedMain);
         if (!pushed) return;
-        Console.Write(KittyKeyboardPop);
+        _out.Write(KittyKeyboardPop);
         pushed = false;
     }
 
@@ -229,8 +243,8 @@ public sealed class AnsiTerminal : ITerminal
             ? "\x1b[?1003h\x1b[?1006h"   // all-motion + SGR
             : "\x1b[?1000h\x1b[?1006h";  // button-events + SGR
         if (OperatingSystem.IsWindows()) WindowsConsole.SetMouseCapture(true);
-        Console.Write(seq);
-        Console.Out.Flush();
+        _out.Write(seq);
+        _out.Flush();
     }
 
     /// <inheritdoc/>
@@ -238,8 +252,8 @@ public sealed class AnsiTerminal : ITerminal
     {
         if (!_mouseEnabled) return;
         _mouseEnabled = false;
-        Console.Write("\x1b[?1003l\x1b[?1000l\x1b[?1006l");
-        Console.Out.Flush();
+        _out.Write("\x1b[?1003l\x1b[?1000l\x1b[?1006l");
+        _out.Flush();
         if (OperatingSystem.IsWindows()) WindowsConsole.SetMouseCapture(false);
     }
 
@@ -250,8 +264,8 @@ public sealed class AnsiTerminal : ITerminal
     {
         if (_pasteEnabled) return;
         _pasteEnabled = true;
-        Console.Write("\x1b[?2004h");
-        Console.Out.Flush();
+        _out.Write("\x1b[?2004h");
+        _out.Flush();
     }
 
     /// <inheritdoc/>
@@ -259,8 +273,8 @@ public sealed class AnsiTerminal : ITerminal
     {
         if (!_pasteEnabled) return;
         _pasteEnabled = false;
-        Console.Write("\x1b[?2004l");
-        Console.Out.Flush();
+        _out.Write("\x1b[?2004l");
+        _out.Flush();
     }
 
     // ── Input thread ─────────────────────────────────────────────────
