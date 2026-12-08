@@ -8,7 +8,8 @@ namespace ConsoleForge.Terminal;
 /// Kitty graphics and half-block Unicode fallback).
 /// <para>
 /// Obtain an instance via <see cref="Detect()"/> at application startup (before entering
-/// raw mode and the alternate screen), or construct a known configuration with
+/// raw mode and the alternate screen) — or, for a terminal on host streams such as an SSH
+/// channel, via <see cref="Detect(AnsiTerminal, TerminalCapabilities?)"/> — or construct a known configuration with
 /// <see cref="None"/> / <see cref="WithKitty"/> for tests or explicit overrides.
 /// </para>
 /// </summary>
@@ -122,6 +123,82 @@ public sealed class TerminalCapabilities
             InsideTmux            = env.InsideTmux,
             TmuxPaneRowOffset     = env.TmuxPaneRowOffset,
             TmuxPaneColOffset     = env.TmuxPaneColOffset,
+        };
+    }
+
+    /// <summary>
+    /// Return the capabilities of the terminal behind <paramref name="terminal"/>, asking it
+    /// where it can — the way to detect a terminal served over an SSH channel, a socket or
+    /// a pseudo-terminal, which <see cref="Detect()"/> cannot see.
+    /// <para>
+    /// For a terminal built on host streams (<see cref="AnsiTerminal(AnsiTerminalOptions)"/>)
+    /// the Kitty graphics query and the device attributes request that bounds it are written
+    /// to <see cref="AnsiTerminalOptions.Output"/> and the answers read from
+    /// <see cref="AnsiTerminalOptions.Input"/>. This process's environment is never
+    /// consulted: it describes the local console, not the remote one. What the probe cannot
+    /// learn — tmux and its pane offsets, and Kitty support when the peer does not answer —
+    /// comes from <paramref name="fallback"/>, which the host fills from what it knows (an
+    /// SSH session's <c>TERM</c>, say). Inside tmux, as <paramref name="fallback"/> states
+    /// it, nothing is asked, since tmux would answer instead of the terminal.
+    /// </para>
+    /// <para>
+    /// For a terminal on the process console (<see cref="AnsiTerminal()"/>) this is
+    /// <see cref="Detect()"/>, and <paramref name="fallback"/> is not used.
+    /// </para>
+    /// <para>
+    /// Call it after creating the terminal and before <see cref="Core.App.Run"/>. The
+    /// answers must not be echoed or held for a newline, so the peer's terminal has to be in
+    /// raw mode already — an SSH client that requested a pseudo-terminal puts it there. An
+    /// answer arriving after the wait has ended is not lost and is not read as keys: the
+    /// terminal's input loop decodes it as a reply and drops it.
+    /// </para>
+    /// </summary>
+    /// <param name="terminal">The terminal to ask.</param>
+    /// <param name="fallback">
+    /// What to assume where the terminal does not say. Null is <see cref="None"/>.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="terminal"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The terminal is in raw mode: its input loop is reading, and a probe beside it would
+    /// race the loop for the answer.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="terminal"/> is disposed.</exception>
+    public static TerminalCapabilities Detect(AnsiTerminal terminal, TerminalCapabilities? fallback = null) =>
+        Detect(terminal, fallback, DefaultProbeTimeout);
+
+    /// <summary>
+    /// <see cref="Detect(AnsiTerminal, TerminalCapabilities?)"/> with an explicit wait for
+    /// the terminal's answer. <see cref="TimeSpan.Zero"/> skips asking and returns
+    /// <paramref name="fallback"/> (or, on the console, <see cref="FromEnvironment"/>).
+    /// </summary>
+    /// <param name="terminal">The terminal to ask.</param>
+    /// <param name="fallback">What to assume where the terminal does not say. Null is <see cref="None"/>.</param>
+    /// <param name="probeTimeout">Longest wait for the terminal to answer.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="terminal"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The terminal is in raw mode.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="terminal"/> is disposed.</exception>
+    public static TerminalCapabilities Detect(AnsiTerminal terminal, TerminalCapabilities? fallback, TimeSpan probeTimeout) =>
+        Detect(terminal, fallback, probeTimeout, elapsed: null);
+
+    /// <summary>The public overload with the probe's clock injectable, for tests.</summary>
+    internal static TerminalCapabilities Detect(
+        AnsiTerminal terminal, TerminalCapabilities? fallback, TimeSpan probeTimeout, Func<TimeSpan>? elapsed)
+    {
+        ArgumentNullException.ThrowIfNull(terminal);
+        terminal.ThrowIfCannotProbe();
+
+        if (!terminal.UsesHostStreams) return Detect(probeTimeout);
+
+        var baseline = fallback ?? None;
+        if (probeTimeout <= TimeSpan.Zero || baseline.InsideTmux) return baseline;
+
+        var probe = terminal.ProbeKittyGraphics(probeTimeout, elapsed);
+        return new TerminalCapabilities
+        {
+            SupportsKittyGraphics = ResolveKittyGraphics(baseline.SupportsKittyGraphics, probe),
+            InsideTmux            = baseline.InsideTmux,
+            TmuxPaneRowOffset     = baseline.TmuxPaneRowOffset,
+            TmuxPaneColOffset     = baseline.TmuxPaneColOffset,
         };
     }
 

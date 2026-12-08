@@ -228,6 +228,41 @@ public sealed class AnsiTerminal : ITerminal
         _out.Flush();
     }
 
+    // ── Capability probe ─────────────────────────────────────────────
+
+    /// <summary>True when the terminal runs over host streams rather than the process console.</summary>
+    internal bool UsesHostStreams => _streamInput is not null;
+
+    /// <summary>
+    /// Refuses a probe the input loop would race: once raw mode is on, the loop owns the
+    /// input reader, and a probe reading beside it would take the user's keys or lose the
+    /// answer to the loop.
+    /// </summary>
+    internal void ThrowIfCannotProbe()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_rawMode)
+            throw new InvalidOperationException(
+                "Detect capabilities before EnterRawMode (before App.Run): once raw mode is on, the input loop owns the terminal's input.");
+    }
+
+    /// <summary>
+    /// Ask a host-stream terminal whether it implements Kitty graphics, writing the query to
+    /// its output and reading the answer through its own input reader. Sharing the reader is
+    /// the point: a stream read cannot be cancelled, so one that times out stays pending,
+    /// and only in this reader does whatever it returns later reach the input loop.
+    /// </summary>
+    internal KittyProbeResult ProbeKittyGraphics(TimeSpan timeout, Func<TimeSpan>? elapsed = null)
+    {
+        ThrowIfCannotProbe();
+        if (_streamInput is null)
+            throw new InvalidOperationException("Only a host-stream terminal is probed through its own reader.");
+
+        _out.Write(KittyProtocol.BuildDetectProbe() + TerminalProbe.DeviceAttributesQuery);
+        _out.Flush();
+        return TerminalProbe.AwaitKittyReply(_streamInput, timeout, elapsed);
+    }
+
     // ── Input mode ───────────────────────────────────────────────────
 
     /// <inheritdoc/>

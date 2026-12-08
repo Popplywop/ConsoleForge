@@ -19,6 +19,13 @@ marked **Breaking**.
   `NotifyResize(width, height)` reports a resize the way SIGWINCH does on the console.
   `Dispose` ends the input thread even while `Input` is blocked in a read, and disposes
   neither stream. `new AnsiTerminal()` behaves as before.
+- `TerminalCapabilities.Detect(AnsiTerminal, TerminalCapabilities? fallback)` (and an
+  overload taking the probe timeout) asks the terminal behind an `AnsiTerminal` for Kitty
+  graphics support. On host streams the query goes out on `Output` and the answer is read
+  on `Input` through the terminal's own reader, so an answer arriving after the timeout
+  reaches the input loop as a reply instead of being read as keys; tmux and anything the
+  terminal does not answer come from `fallback`, never from this process's environment.
+  On the console it is `Detect()`. It throws once the terminal is in raw mode.
 - Tests can run ConsoleForge's real output through libghostty-vt 1.0.2, the terminal
   engine inside Ghostty, via the `GhosttyTerminal` test host (test-only; nothing ships).
   `tools/ghostty/fetch.sh` builds the library; see AGENTS.md "Build & test".
