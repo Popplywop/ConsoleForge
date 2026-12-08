@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
+using System.IO.Pipes;
 using System.Text;
+using ConsoleForge.Core;
+using ConsoleForge.Layout;
 using ConsoleForge.Terminal;
 
 // note: not ConsoleForge.Tests.Terminal — that would shadow the
@@ -19,7 +23,7 @@ public class AnsiTerminalTests
         // or Windows code page a wide glyph became '?', one column where the frame diff
         // assumed two, and the rest of the row drifted.
         var output = new MemoryStream();
-        using var terminal = new AnsiTerminal(output);
+        using var terminal = Over(output);
 
         terminal.Write(text);
         terminal.Flush();
@@ -31,11 +35,18 @@ public class AnsiTerminalTests
     // and writes bytes, so Console.SetOut no longer sees it.
     private static string Text(MemoryStream output) => Encoding.UTF8.GetString(output.ToArray());
 
+    private static AnsiTerminal Over(Stream output, Stream? input = null) => new(new AnsiTerminalOptions
+    {
+        Output  = output,
+        Input   = input ?? Stream.Null,
+        GetSize = () => new Size(80, 24),
+    });
+
     [Fact]
     public void SetCursorVisible_WritesImmediately_NotBuffered()
     {
         var output = new MemoryStream();
-        using var terminal = new AnsiTerminal(output);
+        using var terminal = Over(output);
 
         terminal.SetCursorVisible(true);
 
@@ -48,7 +59,7 @@ public class AnsiTerminalTests
     public void Dispose_ShowsCursor_AfterLeavingAlternateScreen()
     {
         var output = new MemoryStream();
-        var terminal = new AnsiTerminal(output);
+        var terminal = Over(output);
 
         terminal.Dispose();
 
@@ -66,7 +77,7 @@ public class AnsiTerminalTests
     public void Dispose_IsIdempotent()
     {
         var output = new MemoryStream();
-        var terminal = new AnsiTerminal(output);
+        var terminal = Over(output);
 
         terminal.Dispose();
         long lengthAfterFirst = output.Length;
@@ -74,5 +85,211 @@ public class AnsiTerminalTests
 
         Assert.True(lengthAfterFirst > 0, "the first Dispose must write its teardown");
         Assert.Equal(lengthAfterFirst, output.Length);
+    }
+
+    // ── Host streams (AnsiTerminalOptions) ────────────────────────────────────
+
+    // Long enough for a loaded CI machine; a passing run never waits for it.
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// A terminal reading a real OS pipe — a read blocks until bytes arrive, as an SSH
+    /// channel or a pty does — with its events collected for the test to take.
+    /// </summary>
+    private sealed class PipeHost : IDisposable
+    {
+        private readonly AnonymousPipeServerStream _writer = new(PipeDirection.Out);
+        private readonly AnonymousPipeClientStream _reader;
+        private readonly BlockingCollection<InputEvent> _events = new();
+
+        public MemoryStream Output { get; } = new();
+        public Size Size { get; set; } = new(80, 24);
+        public AnsiTerminal Terminal { get; }
+
+        public PipeHost()
+        {
+            _reader = new AnonymousPipeClientStream(PipeDirection.In, _writer.ClientSafePipeHandle);
+            Terminal = new AnsiTerminal(new AnsiTerminalOptions
+            {
+                Output  = Output,
+                Input   = _reader,
+                GetSize = () => Size,
+            });
+            Terminal.Input.Subscribe(_events.Add);
+            Terminal.EnterRawMode();
+        }
+
+        public void Send(string text) => Send(Encoding.UTF8.GetBytes(text));
+
+        public void Send(byte[] bytes)
+        {
+            _writer.Write(bytes);
+            _writer.Flush();
+        }
+
+        public InputEvent Next()
+        {
+            Assert.True(_events.TryTake(out var ev, (int)Patience.TotalMilliseconds, TestContext.Current.CancellationToken), "no input event arrived");
+            return ev!;
+        }
+
+        public void Dispose()
+        {
+            Terminal.Dispose();
+            _writer.Dispose();
+            _reader.Dispose();
+        }
+    }
+
+    [Fact]
+    public void HostInput_DecodesKeys()
+    {
+        using var host = new PipeHost();
+
+        host.Send("a");
+
+        Assert.Equal(new KeyMsg(ConsoleKey.A, 'a'), Assert.IsType<KeyInputEvent>(host.Next()).Key);
+    }
+
+    [Fact]
+    public void HostInput_DecodesUtf8_SplitAcrossReads()
+    {
+        using var host = new PipeHost();
+        byte[] e = Encoding.UTF8.GetBytes("é");
+
+        // Two writes, so the two bytes of one character arrive in two reads.
+        host.Send(e[..1]);
+        host.Send(e[1..]);
+
+        Assert.Equal('é', Assert.IsType<KeyInputEvent>(host.Next()).Key.Character);
+    }
+
+    [Fact]
+    public void HostInput_LoneEscape_IsEscapeAfterTheTimeout()
+    {
+        using var host = new PipeHost();
+
+        // Nothing follows: only the reader timing out on a quiet stream decides it.
+        host.Send("\x1b");
+
+        Assert.Equal(ConsoleKey.Escape, Assert.IsType<KeyInputEvent>(host.Next()).Key.Key);
+    }
+
+    [Fact]
+    public void HostInput_DecodesBracketedPaste()
+    {
+        using var host = new PipeHost();
+
+        host.Send("\x1b[200~héllo ─ 😀\x1b[201~");
+
+        Assert.Equal("héllo ─ 😀", Assert.IsType<PasteInputEvent>(host.Next()).Text);
+    }
+
+    [Fact]
+    public void HostInput_DecodesSgrMouse()
+    {
+        using var host = new PipeHost();
+
+        host.Send("\x1b[<0;10;5M");
+
+        Assert.Equal(new MouseMsg(MouseButton.Left, MouseAction.Press, 9, 4),
+            Assert.IsType<MouseInputEvent>(host.Next()).Mouse);
+    }
+
+    [Fact]
+    public void HostInput_KeepsTerminalRepliesFromTheModel()
+    {
+        using var host = new PipeHost();
+
+        // A Kitty graphics OK and a device attributes reply, then a key: only the key
+        // may come out, as on the console.
+        host.Send("\x1b_Gi=31;OK\x1b\\\x1b[?62;4;22cq");
+
+        Assert.Equal(new KeyMsg(ConsoleKey.Q, 'q'), Assert.IsType<KeyInputEvent>(host.Next()).Key);
+    }
+
+    [Fact]
+    public void NotifyResize_RaisesResizedAndPostsInput()
+    {
+        using var host = new PipeHost();
+        TerminalResizedEventArgs? raised = null;
+        host.Terminal.Resized += (_, e) => raised = e;
+
+        host.Size = new Size(132, 50);
+        host.Terminal.NotifyResize(132, 50);
+
+        Assert.Equal(new ResizeInputEvent(132, 50), host.Next());
+        Assert.NotNull(raised);
+        Assert.Equal((132, 50), (raised.Width, raised.Height));
+        Assert.Equal((132, 50), (host.Terminal.Width, host.Terminal.Height));
+    }
+
+    [Fact]
+    public void HostOutput_ReceivesTheFrameAsUtf8()
+    {
+        using var host = new PipeHost();
+        host.Output.SetLength(0); // drop what entering raw mode wrote
+
+        host.Terminal.SetCursorPosition(0, 0);
+        host.Terminal.Write("┌─ é 😀");
+        host.Terminal.Flush();
+
+        Assert.Equal(new UTF8Encoding(false).GetBytes("\x1b[1;1H┌─ é 😀"), host.Output.ToArray());
+    }
+
+    /// <summary>
+    /// The worst a host can hand over: a read that blocks and ignores cancellation, so
+    /// only the owner closing the stream would release it.
+    /// </summary>
+    private sealed class StuckStream : Stream
+    {
+        public readonly ManualResetEventSlim ReadStarted = new();
+        private readonly ManualResetEventSlim _release = new();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ReadStarted.Set();
+            _release.Wait();
+            return 0;
+        }
+
+        public void Release() => _release.Set();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void Dispose_EndsTheInputThread_WhileInputIsBlocked()
+    {
+        var input = new StuckStream();
+        var terminal = new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output  = new MemoryStream(),
+            Input   = input,
+            GetSize = () => new Size(80, 24),
+        });
+        try
+        {
+            terminal.EnterRawMode();
+            Assert.True(input.ReadStarted.Wait(Patience, TestContext.Current.CancellationToken), "the input thread never read");
+            var thread = terminal.InputThread;
+            Assert.NotNull(thread);
+
+            terminal.Dispose();
+
+            Assert.False(thread.IsAlive, "Dispose must end the input thread");
+        }
+        finally
+        {
+            input.Release(); // what the host closing its stream would do
+        }
     }
 }

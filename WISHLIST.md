@@ -40,9 +40,214 @@ All three have landed — see the Fixed table.
 
 Additive, so deferring costs no one a migration.
 
-Nothing open. Follow-ups noticed while closing the last batch, not yet items: the Gallery
-still hard-codes `viewportHeight: 12` and hand-writes its help line, both of which
+Items 14–31 came from a survey of what Bubble Tea, `bubbles`, Lip Gloss and ratatui offer
+beyond widgets. Each is taken as a goal, not a mechanism: state stays in the model,
+effects go out as a `Cmd`, and what the terminal tells us comes back as a message.
+
+Follow-ups noticed while closing the last batch, not yet items: the Gallery still
+hard-codes `viewportHeight: 12` and hand-writes its help line, both of which
 `RegionChangedMsg` and `HelpBar` now cover.
+
+### Runtime and terminal control
+
+### 14. Inline mode — a UI without the alternate screen
+
+`App.Run` always enters the alternate screen, so a ConsoleForge program can only be a
+full-screen app. A CLI that shows a progress view, a prompt or a picker wants to draw a
+few rows under the shell prompt and leave its final frame in scrollback. Bubble Tea
+makes the alt screen opt-in; ratatui has `Viewport::Inline(height)`.
+
+**Proposal:** an `App.Run` option for inline rendering at a fixed or `Auto` height. The
+renderer addresses rows relative to where the viewport starts instead of the screen
+origin, and on exit leaves the last frame in place rather than restoring the screen.
+
+### 15. Print permanent lines above an inline UI
+
+The partner to item 14. An inline progress view wants to emit "✓ built X" lines that
+scroll away above the live area and stay in the terminal's history — Bubble Tea's
+`tea.Println`, ratatui's `Terminal::insert_before`.
+
+**Proposal:** `Cmd.Println(string)` (and a styled-span overload once item 22 lands). The
+renderer scrolls the inline region down, writes the line above it, and repaints. A
+no-op, or documented as unsupported, on the alternate screen.
+
+### 16. Hand the terminal to another process
+
+Opening `$EDITOR`, `less` or a shell from a TUI means leaving raw mode and the
+alternate screen, running the child with the real terminal, and restoring everything
+afterwards. Nothing does that today, so an application cannot do it without reaching
+past `ITerminal`. Bubble Tea's `tea.ExecProcess` is the precedent.
+
+**Proposal:** `Cmd.Exec(ProcessStartInfo, Func<int, IMsg> onExit)`. The event loop
+pauses input and rendering, tears the terminal down, runs the process, restores the
+terminal, forces a full repaint, and dispatches the exit message. The effect lives in
+the runtime; the model only sees the result.
+
+### 17. Suspend and resume on Ctrl+Z
+
+Ctrl+Z (`SIGTSTP`) is either ignored or stops the process with the terminal still in
+raw mode and on the alternate screen, which leaves the shell unusable until `reset`.
+Bubble Tea handles it with `tea.Suspend` and a `ResumeMsg`.
+
+**Proposal:** `Cmd.Suspend` and an opt-in default binding. Restore the terminal,
+raise `SIGSTOP`, and on `SIGCONT` re-enter, repaint, and dispatch `ResumeMsg`. Shares the
+teardown/restore path with item 16. Unix only; a documented no-op on Windows.
+
+### 18. Terminal focus reporting
+
+An application cannot tell whether its window has focus, so a spinner or a polling
+subscription keeps running in a background tab. Terminals report it with mode `?1004`.
+
+**Proposal:** an `App.Run` option that enables `?1004`, `InputDecoder` support for
+`CSI I` / `CSI O`, and `TerminalFocusChangedMsg(bool Focused)`. The name keeps it apart
+from `FocusRequestedMsg`, which is about widgets.
+
+### 19. A message filter before `Update`
+
+Some policies apply to every message: confirm before a `Cmd.Quit` lands, drop mouse
+motion in a state that ignores it, log everything. Today each one is a case at the top of
+`Update`. Bubble Tea's `WithFilter` is the precedent.
+
+**Proposal:** an optional pure `Func<IModel, IMsg, IMsg?>` on `App.Run`, applied before
+`Update`; returning null drops the message. It cannot change state, so it does not open a
+second update path.
+
+### 20. Run over streams other than the console
+
+`ITerminal` is an abstraction, but the only implementations talk to the process
+console. Serving a TUI over SSH or a socket — what Charm's Wish does for Bubble Tea —
+needs a terminal built from a `Stream` pair plus a size that the transport reports.
+
+**Partly landed (Unreleased):** `AnsiTerminal(AnsiTerminalOptions)` takes the output and
+input streams and a `GetSize` from the host, runs them through the same UTF-8 encoding
+and input decoding as the console, and touches the process console's raw mode only when
+`OwnsRawMode` says so. The host reports a resize with `NotifyResize`, which posts the
+same resize the console does. Every `Console` call in `AnsiTerminal` went through the
+seam; no separate stream-backed `ITerminal` was needed. **Still open:** capabilities
+supplied by the host rather than probed or read from this process's environment
+(`TerminalCapabilities.Detect()` and the colour profile still look at the local console),
+and an SSH sample that serves an app over a real channel.
+
+**Proposal:** a stream-backed `ITerminal` with capabilities and size supplied by the
+host instead of probed, and resize delivered by the host as `WindowResizeMsg`. Check
+first how much of `AnsiTerminal` assumes `Console`.
+
+### 21. Synchronized output
+
+A large frame reaches the terminal in several writes, and under tmux or SSH the screen
+can show half of it — tearing. Terminals that support mode `?2026` hold rendering
+between begin and end markers. Bubble Tea v2 and ratatui both use it.
+
+**Proposal:** wrap each frame flush in `CSI ? 2026 h` / `CSI ? 2026 l` when the
+terminal supports it, detected with a `DECRQM` probe alongside the existing
+`TerminalProbe`. Touches `Renderer`, so Tier 3 applies.
+
+### Styling
+
+### 22. Styled spans inside one block of text
+
+`TextBlock` holds one `Text` with one `Style`, so a sentence with one bold word, or a
+log line with a coloured level, has to become several widgets in a horizontal
+`Container`, which then wraps incorrectly. Ratatui has `Text` → `Line` → `Span`; Lip Gloss
+renders styled strings and joins them.
+
+**Proposal:** an immutable rich-text value (`StyledText` of lines of `Span(string,
+Style)`) that `TextBlock` accepts alongside `Text`, with wrapping, width measurement and
+truncation working over spans. Not a new widget — a data type that the existing ones
+render.
+
+### 23. Adaptive colours for light and dark terminals
+
+`Theme.Default` assumes one background. On a light terminal, colours chosen for dark
+ones lose contrast, and the application cannot tell which it has. Lip Gloss queries the
+background (`HasDarkBackground`) and offers `AdaptiveColor{Light, Dark}`.
+
+**Proposal:** query the background with OSC 11 in `TerminalProbe`, expose
+`TerminalCapabilities.HasDarkBackground`, and add a colour that resolves light/dark at
+render time from that capability, so the decision stays out of the model.
+
+### 24. Hyperlinks
+
+Modern terminals make text clickable with OSC 8. A file path, URL or issue number in a
+TUI cannot be a link today.
+
+**Proposal:** a `Style.Link(Uri)` attribute that the renderer emits as OSC 8 open/close
+around the run. The cell buffer has to carry the link so the diff treats a change of
+target as a change, and runs have to close at line ends.
+
+### 25. Underline styles and colours
+
+Only a plain underline exists. Curly, double, dotted and dashed underlines (`SGR 4:x`),
+and a separate underline colour (`SGR 58`), are what editors use for error and warning
+squiggles.
+
+**Proposal:** `Style.UnderlineStyle` and `Style.UnderlineColor`, degraded through
+`ColorProfile` like other colours, and dropped to a plain underline where unsupported.
+
+### 26. Cursor shape
+
+`CursorDescriptor` places the hardware cursor but cannot shape it, so a text field cannot
+show a bar in insert mode and a block in overwrite mode. Bubble Tea v2's cursor carries
+a shape and blink.
+
+**Proposal:** `Shape` (block, bar, underline) and `Blink` on `CursorDescriptor`, emitted
+with `DECSCUSR`, and reset to the terminal default on exit, as cursor visibility already
+is.
+
+### 27. Clipboard
+
+There is no way to copy text out of a TUI except by the terminal's own selection, which
+mouse mode takes away. OSC 52 writes the system clipboard through the terminal itself,
+which also works over SSH.
+
+**Proposal:** `Cmd.SetClipboard(string)`, plus an optional `Cmd.RequestClipboard`
+answered by `ClipboardMsg` where the terminal allows reads. Then copy and cut can come to
+`TextInputState` / `TextAreaState` as pure operations whose result is the command.
+
+### Layout
+
+### 28. Percentage and ratio constraints, justification and gaps
+
+`SizeConstraint` has `Fixed`, `Flex`, `Auto`, `Min` and `Max`. Ratatui adds
+`Percentage(n)` and `Ratio(a, b)`, and `Flex` modes that place leftover space —
+`Start`, `Center`, `End`, `SpaceBetween`, `SpaceAround` — plus spacing between children.
+Centring a fixed-size child currently takes flex spacers on both sides.
+
+**Proposal:** `SizeConstraint.Percent` and `Ratio`, and `Justify` and `Gap` properties on
+`Container`, all resolved in `LayoutSolver` — the one solver — so `LayoutEngine` and
+`Container.Render` stay in agreement. Tier 3 applies.
+
+### Developer experience
+
+### 29. A public test harness
+
+`tests/ConsoleForge.Tests/Testing/VirtualTerminal.cs` already drives the full loop
+against a fake terminal, but it is internal to the test project, so applications test
+their `Update` by hand and cannot assert what is on screen. Charm ships `teatest`;
+ratatui ships `TestBackend` with `Buffer` assertions.
+
+**Proposal:** a `ConsoleForge.Testing` package — run a model against a virtual terminal
+of a given size, send messages and keys, advance a fake `TimeProvider`, and read the
+screen as plain text or styled cells for snapshot tests. A new package to publish, so
+decide its shape and dependencies (whether it references Verify) before building it.
+
+### 30. Logging to a file
+
+stdout belongs to the renderer, so a stray `Console.WriteLine` corrupts the frame, and
+there is no supported way to trace a running program. Bubble Tea has `tea.LogToFile`.
+
+**Proposal:** a small helper that routes `Trace`/`ILogger`-style output to a file, plus a
+debug-only guard or warning that catches writes to `Console.Out` while the app runs.
+BCL only — no logging dependency.
+
+### 31. Spring animation helper
+
+Smooth motion — a sliding panel, a progress bar easing to its value — needs per-frame
+physics. Charm's `harmonica` provides damped springs.
+
+**Proposal:** a pure `Spring` record (position, velocity, target, stiffness, damping)
+with `Step(TimeSpan dt)`, driven by `Sub.Interval` while not settled. A reducer like
+`TextInputState`, so it lives in the model and tests without timers.
 
 ## Fixed (for the record)
 

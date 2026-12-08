@@ -237,6 +237,33 @@ await App.Run(model, enableBracketedPaste: true);
 case PasteMsg paste => (this with { Input = Input.Insert(paste.Text) }, null),
 ```
 
+## Running Over SSH or a Pseudo-Terminal
+
+`AnsiTerminal` normally drives the process console. Give it streams instead and the same
+app runs on any byte channel — an SSH session, a pty, a test harness — with the same
+UTF-8 output and the same input decoding (keys, mouse, paste, terminal replies):
+
+```csharp
+// channel: a Stream to the remote terminal; (cols, rows) from the pty request.
+var terminal = new AnsiTerminal(new AnsiTerminalOptions
+{
+    Output  = channel,
+    Input   = channel,
+    GetSize = () => new Size(cols, rows),
+    // OwnsRawMode = false (the default): the client's terminal is already raw,
+    // and this process's own console is left alone.
+});
+
+// On a window-change request: update what GetSize returns, then
+terminal.NotifyResize(cols, rows);
+
+using (terminal) await App.Run(model, terminal);
+```
+
+`Dispose` stops reading `Input` and returns once the input thread has ended, even if a
+read is blocked; it disposes neither stream. Color support is still detected from this
+process's environment (`COLORTERM`, `TERM`), not asked of the remote terminal.
+
 ## KeyMap — Declarative Keybindings
 
 Replace switch statements with composable, context-aware binding maps:
@@ -500,8 +527,9 @@ src/ConsoleForge/
               ILayeredContainer, IRawEscapePayload, LayoutEngine, LayoutSolver,
               RenderContext, SubRenderContext, TextUtils, SizeConstraint, Region
   Styling/    Style, Theme, ThemeExtensions, Color, Borders, BorderSpec, ColorProfile
-  Terminal/   ITerminal, AnsiTerminal, InputDecoder, StdinReader, TerminalCapabilities,
-              TerminalProbe, KittyProtocol, Termios (Unix), WindowsConsole
+  Terminal/   ITerminal, AnsiTerminal, AnsiTerminalOptions, InputDecoder, StdinReader,
+              TerminalCapabilities, TerminalProbe, KittyProtocol, Termios (Unix),
+              WindowsConsole
   Widgets/    TextBlock, TextInput, TextArea, List, Table, Checkbox, Tabs,
               ProgressBar, Spinner, BorderBox, Container, Modal, ZStack,
               ImageWidget, HorizontalShelf, HelpBar
