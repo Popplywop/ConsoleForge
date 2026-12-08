@@ -204,8 +204,8 @@ public sealed class RenderContext : IRenderContext
     /// <summary>
     /// Write a styled string at absolute terminal position (col, row).
     /// Clips text that extends beyond or starts before the Region bounds.
-    /// Each visible character is stored as a pre-rendered styled cell.
-    /// Uses Rune-based enumeration to avoid StringInfo allocations per character.
+    /// Each grapheme cluster is stored as one pre-rendered styled cell, followed by a
+    /// spacer cell when it is 2 columns wide; widths follow <see cref="TextUtils.VisualWidth(string)"/>.
     /// ASCII fast path skips grapheme cluster logic entirely.
     /// </summary>
     public void Write(int col, int row, string text, Style style)
@@ -262,93 +262,52 @@ public sealed class RenderContext : IRenderContext
             return;
         }
 
-        // General path: enumerate runes, coalescing zero-width runes (combining marks,
-        // ZWJ, variation selectors) onto the preceding character. A grapheme cluster
-        // occupies exactly one cell, which is how the terminal draws it — giving a
-        // combining mark its own cell would shift the rest of the line one column
-        // right of where the terminal actually puts it, and the frame diff would
-        // never notice the drift.
-        int clusterStart   = 0;  // the cluster's first char in text
-        int pos            = 0;  // char index of the current rune in text
-        int clusterIdx     = -1; // cell holding the current cluster, -1 when none
-        int clusterCol     = -1; // that cell's column within the region
-        int clusterWidth   = 0;
-
-        foreach (Rune rune in text.EnumerateRunes())
+        // General path: one grapheme cluster per cell, measured by the rule TextUtils
+        // measures with, so the buffer agrees with layout and with a terminal that
+        // clusters (mode 2027). A ZWJ sequence, skin tone or flag is one 2-column cell —
+        // giving each rune its own cell would put the rest of the line where the
+        // terminal does not, and the frame diff would never notice the drift.
+        //
+        // Control characters are clusters of their own and zero width, so they are
+        // dropped here as in the ASCII path; C1 controls (U+0080–U+009F) matter just as
+        // much, since U+009B is a one-byte CSI to a terminal reading 8-bit controls. A
+        // tab is a one-column cluster drawn as a blank. A mark with no base is a
+        // zero-width cluster and draws nothing.
+        var span = text.AsSpan();
+        for (int pos = 0; pos < span.Length;)
         {
-            int runeStart = pos;
-            pos += rune.Utf16SequenceLength;
-
-            Rune r = rune;
-            if (Rune.IsControl(r))
-            {
-                // Same rule as the ASCII path. C1 controls (U+0080–U+009F) matter just
-                // as much: U+009B is a one-byte CSI to a terminal reading 8-bit controls.
-                // Dropping one also ends the cluster, which must stay a contiguous run.
-                if (r.Value != '\t') { clusterIdx = -1; continue; }
-                r = new Rune(' ');
-            }
-
-            int width = RuneDisplayWidth(r);
-
-            if (width == 0)
-            {
-                if (clusterIdx < 0) continue; // no base character to attach to
-
-                // U+FE0F selects emoji presentation, widening the base from 1 to 2.
-                if (r.Value == TextUtils.VariationSelector16 && clusterWidth == 1)
-                {
-                    if (clusterCol + 1 >= maxC)
-                    {
-                        // No room for the right half: drop the selector, keep it narrow,
-                        // and close the cluster so a later mark cannot bring it back.
-                        clusterIdx = -1;
-                        continue;
-                    }
-                    clusterWidth = 2;
-                    cellOffset++;
-                    Displace(clusterIdx + 1, rowStart, stamp);
-                    _anyWide = true;
-                    _cells[clusterIdx + 1]  = WideCharSpacer;
-                    if (_stamps is not null) _stamps[clusterIdx + 1] = stamp;
-                }
-
-                _cells[clusterIdx] = style.RenderCell(text[clusterStart..pos], ColorProfile);
-                continue;
-            }
+            int start  = pos;
+            int length = TextUtils.NextCluster(span[pos..], out int width);
+            pos += length;
+            if (width == 0) continue;
 
             int cellCol = baseCol + cellOffset;
             cellOffset += width;
-            clusterIdx = -1;
 
             if (cellCol + width <= minC) continue;
             if (cellCol >= maxC) break;
 
-            // A wide glyph cut by either clip edge shows as a blank in its visible half:
-            // the terminal cannot draw half a glyph, and drawing all of it would paint a
-            // column outside the clip.
             if (width == 2 && (cellCol < minC || cellCol + 1 >= maxC))
             {
-                int blankCol = cellCol < minC ? minC : cellCol;
-                int bIdx = rowStart + blankCol;
-                Displace(bIdx, rowStart, stamp);
-                _cells[bIdx]  = style.RenderChar(' ', ColorProfile);
-                if (_stamps is not null) _stamps[bIdx] = stamp;
+                // A wide cluster cut by either clip edge cannot be drawn whole: the
+                // terminal cannot draw half a glyph, and drawing all of it would paint a
+                // column outside the clip. At the right edge, a cluster that is wide only
+                // because of what follows its base (VS16, a spacing mark) keeps the base in
+                // one column; otherwise the visible half is a blank.
+                int edgeCol = cellCol < minC ? minC : cellCol;
+                int eIdx = rowStart + edgeCol;
+                Displace(eIdx, rowStart, stamp);
+                _cells[eIdx] = cellCol >= minC && TextUtils.TryGetNarrowBase(span.Slice(start, length), out int baseLength)
+                    ? RenderCluster(text, start, baseLength, in style)
+                    : style.RenderChar(' ', ColorProfile);
+                if (_stamps is not null) _stamps[eIdx] = stamp;
                 continue;
             }
 
             int idx = rowStart + cellCol;
             Displace(idx, rowStart, stamp);
-            clusterStart = runeStart;
-            _cells[idx]  = r.IsBmp
-                ? style.RenderChar((char)r.Value, ColorProfile)
-                : style.RenderCell(r.ToString(), ColorProfile);
+            _cells[idx] = RenderCluster(text, start, length, in style);
             if (_stamps is not null) _stamps[idx] = stamp;
-
-            // A tab drawn as a blank takes no marks: the cluster text would still be a tab.
-            clusterIdx   = r.Value == rune.Value ? idx : -1;
-            clusterCol   = cellCol;
-            clusterWidth = width;
 
             if (width == 2)
             {
@@ -358,6 +317,23 @@ public sealed class RenderContext : IRenderContext
                 if (_stamps is not null) _stamps[idx + 1] = stamp;
             }
         }
+    }
+
+    /// <summary>
+    /// The styled cell for <paramref name="length"/> chars of <paramref name="text"/> at
+    /// <paramref name="start"/>. A single char goes through the per-char cache; a tab,
+    /// the only control that reaches here, is drawn as a blank. <see cref="Style"/> is a
+    /// large struct, so it comes by reference: copying it per cell cost nearly a fifth of a
+    /// border's render time.
+    /// </summary>
+    private string RenderCluster(string text, int start, int length, in Style style)
+    {
+        if (length == 1)
+        {
+            char ch = text[start];
+            return style.RenderChar(ch == '\t' ? ' ' : ch, ColorProfile);
+        }
+        return style.RenderCell(text.Substring(start, length), ColorProfile);
     }
 
     private static bool AnyAbove(ReadOnlySpan<int> stamps, int limit)
@@ -409,11 +385,6 @@ public sealed class RenderContext : IRenderContext
             if (c >= 128) return false;
         return true;
     }
-
-    /// <summary>
-    /// Return the terminal display width of a Rune. Delegates to <see cref="TextUtils.RuneDisplayWidth"/>.
-    /// </summary>
-    private static int RuneDisplayWidth(Rune rune) => TextUtils.RuneDisplayWidth(rune);
 
     /// <summary>
     /// Create a sub-context restricted to a sub-region of this context.

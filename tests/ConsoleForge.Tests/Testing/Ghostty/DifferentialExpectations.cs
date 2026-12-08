@@ -13,9 +13,7 @@ internal static class DifferentialExpectations
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Allowlist = new Dictionary<string, string>
     {
-        ["width/zwj"] = "WISHLIST 32: TextUtils measures a ZWJ family per emoji (6 columns); ghostty with 2027 draws one 2-column cluster, so the drawn row ends 4 columns early and its last 4 cells stay unstyled.",
-        ["width/skin-tone"] = "WISHLIST 32: TextUtils gives a skin-tone modifier its own 2 columns (4 in total); ghostty with 2027 joins it to the base (2), so the drawn row ends 2 columns early and its last 2 cells stay unstyled.",
-        ["width/flag"] = "WISHLIST 32: same width (2), but TextUtils puts a flag's two regional indicators in two 1-column cells where ghostty with 2027 draws one 2-column cluster.",
+        ["width/devanagari-conjunct"] = ".NET segmentation: .NET 8 follows Unicode 15.0, which lacks the Indic conjunct rule (GB9c), so क्षि is two clusters to TextUtils (क् and षि, 3 columns) and one 2-column cluster to ghostty.",
     };
 
     /// <summary>

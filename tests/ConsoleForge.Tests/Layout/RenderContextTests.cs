@@ -1,6 +1,7 @@
 using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
+using ConsoleForge.Testing;
 using ConsoleForge.Tests.Rendering;
 using ConsoleForge.Widgets;
 
@@ -145,6 +146,74 @@ public class RenderContextTests
         var sim = new TerminalSim(10, 1);
         sim.Apply(ctx.ToAnsiFrame());
         Assert.Equal("  2345", sim.Lines[0].TrimEnd());
+    }
+
+    // ── Grapheme clusters ─────────────────────────────────────────────────────
+    // Read back through VirtualTerminal, which clusters the way a terminal with mode
+    // 2027 does. TerminalSim advances per rune, so it cannot see a cluster's cell.
+
+    private static ScreenSnapshot Clustered(Renderer renderer, IWidget root, int width, VirtualTerminal? terminal = null)
+    {
+        terminal ??= new VirtualTerminal(width, 1);
+        renderer.Render(root, width, 1, Theme.Dark, ColorProfile.TrueColor);
+        renderer.Flush(terminal);
+        return terminal.Snapshot();
+    }
+
+    [Theory]
+    [InlineData("\U0001F468\u200D\U0001F469\u200D\U0001F467")] // ZWJ family
+    [InlineData("\U0001F44D\U0001F3FD")]                         // skin tone
+    [InlineData("\U0001F1EF\U0001F1F5")]                         // flag
+    [InlineData("1\uFE0F\u20E3")]                                // keycap
+    [InlineData("\u1100\u1161\u11A8")]                          // hangul jamo
+    public void WideCluster_IsOneCellAndASpacer(string cluster)
+    {
+        // The text after the cluster, and the widget after that, land where the
+        // terminal puts them. Measured per rune, the family took six cells and
+        // everything right of it was drawn four columns early.
+        var root = new Container(Axis.Horizontal,
+        [
+            new TextBlock(cluster + "x") { Width = SizeConstraint.Fixed(6) },
+            new TextBlock("|"),
+        ]);
+
+        var snap = Clustered(new Renderer(), root, 8);
+
+        Assert.Equal(cluster, snap[0, 0].Grapheme);
+        Assert.Equal(2, snap[0, 0].Width);
+        Assert.True(snap[0, 1].IsSpacer);
+        Assert.Equal("x", snap[0, 2].Grapheme);
+        Assert.Equal("|", snap[0, 6].Grapheme);
+    }
+
+    [Fact]
+    public void ChangingOneIndicatorOfAFlag_RedrawsTheWholeFlag()
+    {
+        // Two indicators in two cells let the diff send only the second one, which the
+        // terminal draws as a lone indicator over the flag's right half.
+        var renderer = new Renderer();
+        var terminal = new VirtualTerminal(6, 1);
+        Clustered(renderer, new TextBlock("\U0001F1EF\U0001F1F5x"), 6, terminal);
+
+        var snap = Clustered(renderer, new TextBlock("\U0001F1EF\U0001F1FAx"), 6, terminal);
+
+        Assert.Equal("\U0001F1EF\U0001F1FA", snap[0, 0].Grapheme);
+        Assert.True(snap[0, 1].IsSpacer);
+        Assert.Equal("x", snap[0, 2].Grapheme);
+    }
+
+    [Theory]
+    [InlineData("ab\U0001F44D\U0001F3FD", "ab |")]  // wide cluster: a blank
+    [InlineData("ab\U0001F1EF\U0001F1F5", "ab |")]  // flag: a blank
+    [InlineData("ab\u2764\uFE0F", "ab\u2764|")]     // VS16-widened: its narrow base
+    public void WideClusterCutByTheRightEdge(string text, string expected)
+    {
+        var root = new Container(Axis.Horizontal,
+        [
+            new Overflowing(text) { Width = SizeConstraint.Fixed(3) },
+            new TextBlock("|"),
+        ]);
+        Assert.Equal(expected, Clustered(new Renderer(), root, 6).RowText(0).TrimEnd());
     }
 
     /// <summary>Writes its text at its region's left edge plus an offset, unclipped.</summary>

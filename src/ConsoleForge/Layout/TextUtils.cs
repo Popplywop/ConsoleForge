@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -9,41 +10,218 @@ namespace ConsoleForge.Layout;
 /// (CJK ideographs, full-width forms, emoji) which occupy 2 terminal columns.
 /// </summary>
 /// <remarks>
+/// <b>Grapheme clusters</b> — Text is measured one extended grapheme cluster at a time,
+/// as a terminal with grapheme clustering (mode 2027, Ghostty's default) draws it: a
+/// cluster is one cell, 1 or 2 columns wide, never split by truncation or wrapping. A ZWJ
+/// sequence, an emoji with a skin-tone modifier and a flag are each 2 columns, not the
+/// sum of their parts. Segmentation is .NET's, which follows Unicode 15.0 and so lacks the
+/// Indic conjunct rule (GB9c): a conjunct such as क्षि measures as two clusters where
+/// newer terminals draw one.
+/// <para>
 /// <b>Performance</b> — All methods use <see cref="Ascii"/>.<c>IsValid</c> (SIMD-vectorized in
 /// .NET 8) as the primary fast-path gate. For pure-ASCII strings (the common case for
 /// widget labels and UI text) the hot path degenerates to a single vectorized scan plus
 /// O(1) arithmetic — no Rune enumeration, no <see cref="StringBuilder"/> allocation.
+/// </para>
 /// </remarks>
 public static class TextUtils
 {
-    // ── Grapheme-aware rune walking ───────────────────────────────────────────
+    // ── Grapheme clusters ─────────────────────────────────────────────────────
 
     /// <summary>
-    /// Running column counter for a sequence of runes. Applies the variation-selector
-    /// rule that <see cref="RuneDisplayWidth"/> cannot see on its own: U+FE0F occupies
-    /// no column but promotes a preceding 1-column character to emoji presentation,
-    /// which terminals draw 2 columns wide.
+    /// Length in chars of the grapheme cluster at the start of <paramref name="text"/>,
+    /// with its width in <paramref name="width"/>. The one cluster rule: VisualWidth,
+    /// truncation, wrapping and <c>RenderContext.Write</c> all step through text with it.
     /// </summary>
-    internal struct WidthWalker
+    /// <remarks>
+    /// <see cref="StringInfo.GetNextTextElementLength(ReadOnlySpan{char})"/> is the span
+    /// overload: allocation-free, unlike the string-based enumerators. Control characters
+    /// are clusters of their own (UAX #29 GB4/GB5), so a mark after one starts a new,
+    /// zero-width cluster — which draws nothing, as it did when marks were joined per rune.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int NextCluster(ReadOnlySpan<char> text, out int width)
     {
-        private int _previous; // columns contributed by the last spacing rune
-
-        /// <summary>Columns <paramref name="rune"/> adds to the running total.</summary>
-        public int Next(Rune rune)
+        if (IsSingleCharCluster(text))
         {
-            int width = RuneDisplayWidth(rune);
+            width = RuneDisplayWidth(new Rune(text[0]));
+            return 1;
+        }
+        return NextMultiCharCluster(text, out width);
+    }
 
-            if (width == 0)
-            {
-                if (rune.Value != VariationSelector16 || _previous != 1) return 0;
-                _previous = 2;
-                return 1; // the base character widens from 1 column to 2
-            }
+    // Kept out of line so the single-char path above inlines into the walkers.
+    private static int NextMultiCharCluster(ReadOnlySpan<char> text, out int width)
+    {
+        int length = StringInfo.GetNextTextElementLength(text);
+        width = ClusterWidth(text[..length]);
+        return length;
+    }
 
-            _previous = width;
-            return width;
+    /// <summary>
+    /// True when the cluster at the start of <paramref name="text"/> is its first char
+    /// alone, decided from the two chars without the full segmentation.
+    /// </summary>
+    /// <remarks>
+    /// Most non-ASCII text — box drawing, CJK, accented Latin — is one char per cluster,
+    /// and <see cref="StringInfo.GetNextTextElementLength(ReadOnlySpan{char})"/> costs
+    /// over twice the old per-rune walk on it (its own fast path covers ASCII pairs only).
+    /// A lone char is its own cluster. Otherwise the break is certain when the second
+    /// char's Grapheme_Cluster_Break is Other or Control and the first is not one that
+    /// joins whatever follows (CR before LF, a Prepend). Anything less certain takes the full rule. Pinned against .NET for every
+    /// BMP char by <c>TextUtilsTests</c>.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsSingleCharCluster(ReadOnlySpan<char> text)
+    {
+        if (text.IsEmpty) return false;
+        char first = text[0];
+        if (char.IsSurrogate(first)) return false;
+        if (text.Length == 1) return true; // a border glyph, a lone CJK character
+        if (first == '\r' || IsPrepend(first)) return false;
+        char next = text[1];
+        return next < 0x300 || NeverExtends(next);
+    }
+
+    /// <summary>
+    /// Grapheme_Cluster_Break=Prepend in the BMP, Unicode 15.0 (what .NET 8 segments
+    /// by): these join whatever follows (GB9b). The rest are astral, so surrogates.
+    /// </summary>
+    private static bool IsPrepend(char c) =>
+        c is (>= '\u0600' and <= '\u0605') or '\u06DD' or '\u070F'
+            or '\u0890' or '\u0891' or '\u08E2' or '\u0D4E';
+
+    /// <summary>
+    /// Whether a grapheme cluster always breaks before <paramref name="c"/>, given the
+    /// char before it is not CR or a Prepend: Grapheme_Cluster_Break Other or Control.
+    /// </summary>
+    private static bool NeverExtends(char c)
+    {
+        // Below U+0300 everything is a letter, digit, symbol or control: Other or Control.
+        if (c < 0x300) return true;
+
+        // Arrows through miscellaneous symbols (box drawing, blocks, shapes, dingbats)
+        // and the CJK ideograph blocks hold no marks, joiners or Hangul: all Other.
+        if (c is (>= '\u2190' and <= '\u2BFF') or (>= '\u3400' and <= '\u4DBF') or (>= '\u4E00' and <= '\u9FFF'))
+            return true;
+        if (char.IsSurrogate(c)) return false;
+
+        switch (CharUnicodeInfo.GetUnicodeCategory(c))
+        {
+            case UnicodeCategory.UppercaseLetter:
+            case UnicodeCategory.LowercaseLetter:
+            case UnicodeCategory.TitlecaseLetter:
+            case UnicodeCategory.DecimalDigitNumber:
+            case UnicodeCategory.LetterNumber:
+            case UnicodeCategory.OtherNumber:
+            case UnicodeCategory.ConnectorPunctuation:
+            case UnicodeCategory.DashPunctuation:
+            case UnicodeCategory.OpenPunctuation:
+            case UnicodeCategory.ClosePunctuation:
+            case UnicodeCategory.InitialQuotePunctuation:
+            case UnicodeCategory.FinalQuotePunctuation:
+            case UnicodeCategory.OtherPunctuation:
+            case UnicodeCategory.MathSymbol:
+            case UnicodeCategory.CurrencySymbol:
+            case UnicodeCategory.OtherSymbol:
+            case UnicodeCategory.SpaceSeparator:
+            case UnicodeCategory.LineSeparator:
+            case UnicodeCategory.ParagraphSeparator:
+            case UnicodeCategory.Control:
+                return true;
+            case UnicodeCategory.OtherLetter:
+                // Hangul jamo and syllables join each other (GB6–GB8); Thai and Lao SARA
+                // AM are SpacingMarks; U+0D4E is a Prepend.
+                return c is not (>= '\u1100' and <= '\u11FF')
+                    and not (>= '\uA960' and <= '\uA97F')
+                    and not (>= '\uAC00' and <= '\uD7FF')
+                    and not '\u0E33' and not '\u0EB3' and not '\u0D4E';
+            default:
+                return false; // marks, modifiers, format characters: the full rule decides
         }
     }
+
+    /// <summary>
+    /// Columns one grapheme cluster occupies: 0, 1 or 2.
+    /// </summary>
+    /// <remarks>
+    /// Ghostty's rule with mode 2027 on: the cluster starts at its first code point's
+    /// width and becomes 2 when anything after it would take a column of its own — a
+    /// spacing mark, a pictograph joined by ZWJ, an emoji modifier. VS16 makes it 2 and
+    /// VS15 makes it 1, but only straight after a code point listed in
+    /// emoji-variation-sequences.txt. A cell is never wider than 2, so the parts never
+    /// add beyond that. A regional indicator is 2 alone or paired: terminals draw a lone
+    /// one as a wide letter and a pair as one flag.
+    /// </remarks>
+    internal static int ClusterWidth(ReadOnlySpan<char> cluster)
+    {
+        if (cluster.IsEmpty) return 0;
+        Rune.DecodeFromUtf16(cluster, out Rune first, out int consumed);
+
+        int width = IsRegionalIndicator(first) ? 2 : RuneDisplayWidth(first);
+
+        // A lone rune, the overwhelmingly common case outside emoji.
+        if (consumed == cluster.Length) return width;
+
+        // Ghostty's graphemeWidthEffect, applied rune by rune. A variation selector acts
+        // only on a code point that has variation sequences: VS16 makes the cell wide,
+        // VS15 narrow (⌚︎ is 1), and either one after any other code point — 'a', 'é',
+        // or another selector — is ignored and does not become the new predecessor.
+        Rune prev = first;
+        foreach (Rune r in cluster[consumed..].EnumerateRunes())
+        {
+            if (r.Value is VariationSelector16 or VariationSelector15)
+            {
+                if (!IsEmojiVariationBase(prev)) continue;
+                width = r.Value == VariationSelector16 ? 2 : 1;
+            }
+            else if (RuneDisplayWidth(r) > 0)
+            {
+                // Takes a column of its own outside a cluster — a spacing mark, a
+                // ZWJ-joined pictograph, an emoji modifier — so the cell goes wide.
+                width = 2;
+            }
+            prev = r;
+        }
+        return width;
+    }
+
+    /// <summary>
+    /// The first rune of <paramref name="cluster"/> when it is narrow on its own and the
+    /// cluster is wide only because of what follows it — the glyph a renderer can still
+    /// draw in one column when the cluster's right half has no room.
+    /// </summary>
+    internal static bool TryGetNarrowBase(ReadOnlySpan<char> cluster, out int baseLength)
+    {
+        Rune.DecodeFromUtf16(cluster, out Rune first, out baseLength);
+        return RuneDisplayWidth(first) == 1 && !IsRegionalIndicator(first);
+    }
+
+    private static bool IsRegionalIndicator(Rune rune) => rune.Value is >= 0x1F1E6 and <= 0x1F1FF;
+
+    /// <summary>
+    /// Width of <paramref name="text"/> from <paramref name="start"/>, which must begin a
+    /// grapheme cluster.
+    /// </summary>
+    private static int ClusterWidthFrom(ReadOnlySpan<char> text, int start)
+    {
+        int width = 0;
+        for (int i = start; i < text.Length;)
+        {
+            i += NextCluster(text[i..], out int w);
+            width += w;
+        }
+        return width;
+    }
+
+    /// <summary>
+    /// Where cluster walking starts after a printable-ASCII prefix of
+    /// <paramref name="asciiLength"/> chars: on the prefix's last char, which may be the
+    /// base the non-ASCII text extends (a keycap's digit, a letter with a combining mark).
+    /// Printable ASCII never extends what precedes it, so earlier chars are one column each.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ClusterStart(int asciiLength) => asciiLength > 0 ? asciiLength - 1 : 0;
 
     // ── Blanks ────────────────────────────────────────────────────────────────
 
@@ -89,26 +267,22 @@ public static class TextUtils
     /// <summary>
     /// Returns the number of terminal columns occupied by <paramref name="text"/>.
     /// Printable ASCII strings return <c>text.Length</c> via a single SIMD scan.
-    /// Wide characters (CJK, emoji, full-width) count as 2 columns.
+    /// Otherwise each grapheme cluster counts as one cell of 1 or 2 columns: wide
+    /// characters (CJK, full-width, emoji) and multi-rune emoji (ZWJ sequences, skin
+    /// tones, flags, VS16 or keycap sequences) are 2, combining marks add nothing, and
+    /// control characters count 0 except a tab, which counts 1.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int VisualWidth(string text)
     {
         if (IsPrintableAscii(text)) return text.Length;
-
-        // Non-ASCII: find the first non-ASCII boundary, count prefix as-is,
-        // then Rune-enumerate the remainder.
-        int i = 0;
-        while (i < text.Length && IsPrintableAscii(text[i])) i++;
-
-        int width = i;
-        var walker = new WidthWalker();
-        foreach (Rune r in text.AsSpan(i).EnumerateRunes())
-            width += walker.Next(r);
-        return width;
+        return VisualWidth(text.AsSpan());
     }
 
-    /// <summary>Returns the number of terminal columns occupied by the span.</summary>
+    /// <summary>
+    /// Returns the number of terminal columns occupied by the span, measured as
+    /// <see cref="VisualWidth(string)"/> does.
+    /// </summary>
     public static int VisualWidth(ReadOnlySpan<char> text)
     {
         // Span overload: manual ASCII scan (no string.IsAscii overload for spans in net8).
@@ -116,11 +290,8 @@ public static class TextUtils
         while (i < text.Length && IsPrintableAscii(text[i])) i++;
         if (i == text.Length) return text.Length;
 
-        int width = i;
-        var walker = new WidthWalker();
-        foreach (Rune r in text[i..].EnumerateRunes())
-            width += walker.Next(r);
-        return width;
+        int start = ClusterStart(i);
+        return start + ClusterWidthFrom(text, start);
     }
 
     // ── Truncation ───────────────────────────────────────────────────────────
@@ -138,7 +309,9 @@ public static class TextUtils
         if (IsPrintableAscii(text))
             return text.Length <= maxWidth ? text : text[..maxWidth];
 
-        // Non-ASCII: scan ASCII prefix char-by-char, then Rune-enumerate remainder.
+        // Non-ASCII: scan the ASCII prefix char-by-char, then walk clusters. Reaching
+        // maxWidth on an ASCII char means the cluster before it has ended: ASCII never
+        // extends one.
         int i = 0;
         while (i < text.Length && IsPrintableAscii(text[i]))
         {
@@ -147,15 +320,15 @@ public static class TextUtils
         }
         if (i == text.Length) return text;
 
-        int width = i;
-        int chars = i;
-        var walker = new WidthWalker();
-        foreach (Rune r in text.AsSpan(i).EnumerateRunes())
+        var span  = text.AsSpan();
+        int chars = ClusterStart(i);
+        int width = chars;
+        while (chars < span.Length)
         {
-            int rw = walker.Next(r);
-            if (width + rw > maxWidth) break;
-            width += rw;
-            chars += r.Utf16SequenceLength;
+            int length = NextCluster(span[chars..], out int cw);
+            if (width + cw > maxWidth) break;
+            width += cw;
+            chars += length;
         }
         return chars >= text.Length ? text : text[..chars];
     }
@@ -179,36 +352,30 @@ public static class TextUtils
             return text.PadRight(targetWidth);
         }
 
-        // Non-ASCII general path.
-        var sb     = new StringBuilder(targetWidth + 4);
-        int width  = 0;
-        var walker = new WidthWalker();
+        // Non-ASCII general path, a grapheme cluster at a time.
+        var sb    = new StringBuilder(targetWidth + 4);
+        var span  = text.AsSpan();
+        int width = 0;
 
-        foreach (Rune r in text.EnumerateRunes())
+        for (int i = 0; i < span.Length;)
         {
-            int rw = walker.Next(r);
-            if (width + rw > targetWidth)
+            int length = NextCluster(span[i..], out int cw);
+            if (width + cw > targetWidth)
             {
-                if (rw == 2 && width + 1 == targetWidth)
+                if (cw == 2 && width + 1 == targetWidth)
                 {
                     sb.Append(' ');
                     width++;
                 }
                 break;
             }
-            AppendRune(sb, r);
-            width += rw;
+            sb.Append(span.Slice(i, length));
+            width += cw;
+            i     += length;
         }
 
         while (width < targetWidth) { sb.Append(' '); width++; }
         return sb.ToString();
-    }
-
-    // StringBuilder has no Append(Rune) on net8; Rune.ToString would allocate per rune.
-    private static void AppendRune(StringBuilder sb, Rune r)
-    {
-        if (r.IsBmp) sb.Append((char)r.Value);
-        else { Span<char> pair = stackalloc char[2]; sb.Append(pair[..r.EncodeToUtf16(pair)]); }
     }
 
     // ── Wrap ─────────────────────────────────────────────────────────────────
@@ -239,21 +406,22 @@ public static class TextUtils
                 continue;
             }
 
-            // General path: rune-aware wrapping.
-            var sb     = new StringBuilder(width + 4);
-            int col    = 0;
-            var walker = new WidthWalker();
-            foreach (Rune r in rawLine.EnumerateRunes())
+            // General path: wrap between grapheme clusters, never inside one.
+            var sb   = new StringBuilder(width + 4);
+            var line = rawLine.AsSpan();
+            int col  = 0;
+            for (int i = 0; i < line.Length;)
             {
-                int rw = walker.Next(r);
-                if (col + rw > width)
+                int length = NextCluster(line[i..], out int cw);
+                if (col + cw > width)
                 {
                     result.Add(sb.ToString());
                     sb.Clear();
                     col = 0;
                 }
-                AppendRune(sb, r);
-                col += rw;
+                sb.Append(line.Slice(i, length));
+                col += cw;
+                i   += length;
             }
             if (sb.Length > 0 || col == 0) result.Add(sb.ToString());
         }
@@ -306,17 +474,16 @@ public static class TextUtils
             else
             {
                 int col = 0, pending = 0;
-                var walker = new WidthWalker();
-                foreach (var rune in rawLine.EnumerateRunes())
+                for (int i = 0; i < rawLine.Length;)
                 {
-                    int runeWidth = walker.Next(rune);
-                    if (col + runeWidth > width)
+                    i += NextCluster(rawLine[i..], out int clusterWidth);
+                    if (col + clusterWidth > width)
                     {
                         lines++;
                         widestLine = Math.Max(widestLine, col);
                         col = 0;
                     }
-                    col     += runeWidth;
+                    col     += clusterWidth;
                     pending += 1;
                 }
                 if (pending > 0 || col == 0)
@@ -337,10 +504,76 @@ public static class TextUtils
 
     /// <summary>
     /// U+FE0F VARIATION SELECTOR-16. Occupies no column of its own, but forces the
-    /// preceding character into emoji presentation, which terminals render 2 columns
+    /// grapheme cluster it ends into emoji presentation, which terminals render 2 columns
     /// wide. See <see cref="VisualWidth(string)"/>.
     /// </summary>
     public const int VariationSelector16 = 0xFE0F;
+
+    /// <summary>
+    /// U+FE0E VARIATION SELECTOR-15. Asks for text presentation, so a code point that
+    /// defaults to emoji (⌚, U+231A) draws in one column. See <see cref="VisualWidth(string)"/>.
+    /// </summary>
+    internal const int VariationSelector15 = 0xFE0E;
+
+    /// <summary>
+    /// Code points that take variation selectors — the bases of
+    /// emoji-variation-sequences.txt — as flat <c>[start, end]</c> pairs, sorted and
+    /// non-overlapping. Unicode 18.0.0, the version libghostty-vt 1.0.2 is built from
+    /// (its uucode dependency's <c>ucd/emoji</c>), so selector widths agree with the
+    /// differential tests. Generated by <c>tools/unicode/emoji-vs-bases.py</c>; do not
+    /// hand-edit.
+    /// </summary>
+    private static readonly int[] EmojiVariationBases =
+    [
+    // emoji-variation-sequences.txt, Unicode 18.0.0: 371 bases, 183 ranges.
+        0x00023, 0x00023, 0x0002A, 0x0002A, 0x00030, 0x00039, 0x000A9, 0x000A9, 0x000AE, 0x000AE, 0x0203C, 0x0203C,
+        0x02049, 0x02049, 0x02122, 0x02122, 0x02139, 0x02139, 0x02194, 0x02199, 0x021A9, 0x021AA, 0x0231A, 0x0231B,
+        0x02328, 0x02328, 0x023CF, 0x023CF, 0x023E9, 0x023F3, 0x023F8, 0x023FA, 0x024C2, 0x024C2, 0x025AA, 0x025AB,
+        0x025B6, 0x025B6, 0x025C0, 0x025C0, 0x025FB, 0x025FE, 0x02600, 0x02604, 0x0260E, 0x0260E, 0x02611, 0x02611,
+        0x02614, 0x02615, 0x02618, 0x02618, 0x0261D, 0x0261D, 0x02620, 0x02620, 0x02622, 0x02623, 0x02626, 0x02626,
+        0x0262A, 0x0262A, 0x0262E, 0x0262F, 0x02638, 0x0263A, 0x02640, 0x02640, 0x02642, 0x02642, 0x02648, 0x02653,
+        0x0265F, 0x02660, 0x02663, 0x02663, 0x02665, 0x02666, 0x02668, 0x02668, 0x0267B, 0x0267B, 0x0267E, 0x0267F,
+        0x02692, 0x02697, 0x02699, 0x02699, 0x0269B, 0x0269C, 0x026A0, 0x026A1, 0x026A7, 0x026A7, 0x026AA, 0x026AB,
+        0x026B0, 0x026B1, 0x026BD, 0x026BE, 0x026C4, 0x026C5, 0x026C8, 0x026C8, 0x026CE, 0x026CF, 0x026D1, 0x026D1,
+        0x026D3, 0x026D4, 0x026E9, 0x026EA, 0x026F0, 0x026F5, 0x026F7, 0x026FA, 0x026FD, 0x026FD, 0x02702, 0x02702,
+        0x02705, 0x02705, 0x02708, 0x0270D, 0x0270F, 0x0270F, 0x02712, 0x02712, 0x02714, 0x02714, 0x02716, 0x02716,
+        0x0271D, 0x0271D, 0x02721, 0x02721, 0x02728, 0x02728, 0x02733, 0x02734, 0x02744, 0x02744, 0x02747, 0x02747,
+        0x0274C, 0x0274C, 0x0274E, 0x0274E, 0x02753, 0x02755, 0x02757, 0x02757, 0x02763, 0x02764, 0x02795, 0x02797,
+        0x027A1, 0x027A1, 0x027B0, 0x027B0, 0x027BF, 0x027BF, 0x02934, 0x02935, 0x02B05, 0x02B07, 0x02B1B, 0x02B1C,
+        0x02B50, 0x02B50, 0x02B55, 0x02B55, 0x03030, 0x03030, 0x0303D, 0x0303D, 0x03297, 0x03297, 0x03299, 0x03299,
+        0x1F004, 0x1F004, 0x1F170, 0x1F171, 0x1F17E, 0x1F17F, 0x1F202, 0x1F202, 0x1F21A, 0x1F21A, 0x1F22F, 0x1F22F,
+        0x1F237, 0x1F237, 0x1F30D, 0x1F30F, 0x1F315, 0x1F315, 0x1F31C, 0x1F31C, 0x1F321, 0x1F321, 0x1F324, 0x1F32C,
+        0x1F336, 0x1F336, 0x1F378, 0x1F378, 0x1F37D, 0x1F37D, 0x1F393, 0x1F393, 0x1F396, 0x1F397, 0x1F399, 0x1F39B,
+        0x1F39E, 0x1F39F, 0x1F3A7, 0x1F3A7, 0x1F3AC, 0x1F3AE, 0x1F3C2, 0x1F3C2, 0x1F3C4, 0x1F3C4, 0x1F3C6, 0x1F3C6,
+        0x1F3CA, 0x1F3CE, 0x1F3D4, 0x1F3E0, 0x1F3ED, 0x1F3ED, 0x1F3F3, 0x1F3F3, 0x1F3F5, 0x1F3F5, 0x1F3F7, 0x1F3F7,
+        0x1F408, 0x1F408, 0x1F415, 0x1F415, 0x1F41F, 0x1F41F, 0x1F426, 0x1F426, 0x1F43F, 0x1F43F, 0x1F441, 0x1F442,
+        0x1F446, 0x1F449, 0x1F44D, 0x1F44E, 0x1F453, 0x1F453, 0x1F46A, 0x1F46A, 0x1F47D, 0x1F47D, 0x1F4A3, 0x1F4A3,
+        0x1F4B0, 0x1F4B0, 0x1F4B3, 0x1F4B3, 0x1F4BB, 0x1F4BB, 0x1F4BF, 0x1F4BF, 0x1F4CB, 0x1F4CB, 0x1F4DA, 0x1F4DA,
+        0x1F4DF, 0x1F4DF, 0x1F4E4, 0x1F4E6, 0x1F4EA, 0x1F4ED, 0x1F4F7, 0x1F4F7, 0x1F4F9, 0x1F4FB, 0x1F4FD, 0x1F4FD,
+        0x1F508, 0x1F508, 0x1F50D, 0x1F50D, 0x1F512, 0x1F513, 0x1F549, 0x1F54A, 0x1F550, 0x1F567, 0x1F56F, 0x1F570,
+        0x1F573, 0x1F579, 0x1F587, 0x1F587, 0x1F58A, 0x1F58D, 0x1F590, 0x1F590, 0x1F5A5, 0x1F5A5, 0x1F5A8, 0x1F5A8,
+        0x1F5B1, 0x1F5B2, 0x1F5BC, 0x1F5BC, 0x1F5C2, 0x1F5C4, 0x1F5D1, 0x1F5D3, 0x1F5DC, 0x1F5DE, 0x1F5E1, 0x1F5E1,
+        0x1F5E3, 0x1F5E3, 0x1F5E8, 0x1F5E8, 0x1F5EF, 0x1F5EF, 0x1F5F3, 0x1F5F3, 0x1F5FA, 0x1F5FA, 0x1F610, 0x1F610,
+        0x1F687, 0x1F687, 0x1F68D, 0x1F68D, 0x1F691, 0x1F691, 0x1F694, 0x1F694, 0x1F698, 0x1F698, 0x1F6AD, 0x1F6AD,
+        0x1F6B2, 0x1F6B2, 0x1F6B9, 0x1F6BA, 0x1F6BC, 0x1F6BC, 0x1F6CB, 0x1F6CB, 0x1F6CD, 0x1F6CF, 0x1F6E0, 0x1F6E5,
+        0x1F6E9, 0x1F6E9, 0x1F6F0, 0x1F6F0, 0x1F6F3, 0x1F6F3,
+    ];
+
+    internal static bool IsEmojiVariationBase(Rune rune)
+    {
+        int v = rune.Value;
+        var ranges = EmojiVariationBases;
+        int lo = 0, hi = (ranges.Length / 2) - 1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >> 1;
+            int i   = mid * 2;
+            if (v < ranges[i])          hi = mid - 1;
+            else if (v > ranges[i + 1]) lo = mid + 1;
+            else return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// Codepoint ranges whose display width is not 1, as flat
@@ -526,17 +759,18 @@ public static class TextUtils
     /// Returns the number of terminal columns a single <see cref="Rune"/> occupies:
     /// <list type="bullet">
     ///   <item><description><c>0</c> — combining marks, control and format characters
-    ///   (including ZWJ and the variation selectors). These attach to the preceding
-    ///   character rather than advancing the cursor.</description></item>
+    ///   (including ZWJ and the variation selectors). These join the preceding
+    ///   character's grapheme cluster rather than advancing the cursor.</description></item>
     ///   <item><description><c>2</c> — East_Asian_Width Wide or Fullwidth: CJK,
     ///   Hangul, fullwidth forms, and emoji that have default emoji presentation.</description></item>
     ///   <item><description><c>1</c> — a tab, which the renderer draws as one blank
     ///   (a tab stop depends on where the text lands, which a widget cannot know).</description></item>
     ///   <item><description><c>1</c> — everything else, including pictographs with
     ///   default *text* presentation such as U+1F39E FILM FRAMES or U+2699 GEAR.
-    ///   Those widen to 2 columns only when followed by
-    ///   <see cref="VariationSelector16"/>, which callers handle at string level via
-    ///   <see cref="WidthWalker"/>.</description></item>
+    ///   Those widen to 2 columns only in a grapheme cluster with
+    ///   <see cref="VariationSelector16"/> or another rune that takes room (and a
+    ///   default-emoji code point narrows to 1 with U+FE0E), which
+    ///   <see cref="VisualWidth(string)"/> handles a cluster at a time.</description></item>
     /// </list>
     /// Allocation-free. Printable ASCII and Latin-1 return without touching the table.
     /// </summary>

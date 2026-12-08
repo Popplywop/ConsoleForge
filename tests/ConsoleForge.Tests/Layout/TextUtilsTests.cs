@@ -297,4 +297,115 @@ public class TextUtilsTests
         Assert.Equal(1, TextUtils.MeasureWrapped("ab\r", 2, out int widest));
         Assert.Equal(2, widest);
     }
+
+    // ── Grapheme clusters ─────────────────────────────────────────────────────
+    // Expectations are ghostty's cursor column after printing the text alone with
+    // mode 2027 (grapheme clustering) on: one cluster is one cell, at most 2 wide.
+
+    [Theory]
+    [InlineData("\U0001F468\u200D\U0001F469\u200D\U0001F467", 2)] // ZWJ family
+    [InlineData("\U0001F44D\U0001F3FD", 2)]                        // skin tone
+    [InlineData("\U0001F1EF\U0001F1F5", 2)]                        // flag
+    [InlineData("\U0001F1EF", 2)]                                   // lone regional indicator
+    [InlineData("\U0001F1EF\U0001F1F5\U0001F1FA", 4)]              // flag + lone indicator
+    [InlineData("\U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F", 2)] // tag flag
+    [InlineData("1\uFE0F\u20E3", 2)]                               // keycap with VS16
+    [InlineData("1\u20E3", 1)]                                      // keycap without VS16
+    [InlineData("\u2764\uFE0F", 2)]                                 // heart VS16
+    [InlineData("\u2764\uFE0E", 1)]                                 // heart VS15
+    [InlineData("\U0001F469\u200D\U0001F4BB", 2)]                  // woman technologist
+    [InlineData("\U0001F3F3\uFE0F\u200D\U0001F308", 2)]           // rainbow flag
+    [InlineData("a\u200Db", 2)]
+    [InlineData("\u0915\u093F", 2)]                                 // devanagari ki
+    [InlineData("\u0E01\u0E33", 2)]                                 // thai
+    [InlineData("\u1100\u1161\u11A8", 2)]                          // hangul jamo L V T
+    [InlineData("\uAC01", 2)]                                       // hangul syllable
+    [InlineData("e\u0301", 1)]
+    [InlineData("\u65E5", 2)]                                       // CJK
+    [InlineData("\U0001F3FD", 2)]                                   // emoji modifier alone
+    [InlineData("\u0BA8\u0BBF", 2)]                                 // tamil ni
+    [InlineData("\u0644\u0627", 2)]                                 // arabic lam alef
+    // A cluster is one cell, and a cell is at most 2 columns however many spacing
+    // marks or ZWJ-joined pictographs it holds.
+    [InlineData("\u0E01\u0E33\u0E33", 2)]
+    [InlineData("\u0915\u093F\u093E", 2)]
+    [InlineData("\u2764\u200D\U0001F525", 2)]                      // heart on fire, no VS16
+    [InlineData("\u2764\uFE0F\u200D\U0001F525", 2)]
+    // Variation selectors act only straight after a code point that takes them
+    // (emoji-variation-sequences.txt): VS15 narrows a default-emoji one, and a
+    // selector after anything else is ignored.
+    [InlineData("\u231A\uFE0E", 1)]                                 // watch, text style
+    [InlineData("a\uFE0F", 1)]
+    [InlineData("x\u00E9\uFE0F", 2)]                                // é is not a base
+    [InlineData("\u2764\uFE0E\uFE0F", 1)]                          // VS16 follows VS15, not the heart
+    [InlineData("\u2764\uFE0F\uFE0E", 2)]
+    [InlineData("\U0001F600\uFE0E", 2)]                             // grin takes no selectors
+    // An emoji modifier asks for emoji presentation of a narrow base.
+    [InlineData("\u261D\U0001F3FD", 2)]
+    // Mixed with ASCII on either side, including an ASCII base a mark attaches to.
+    [InlineData("ab\U0001F44D\U0001F3FDcd", 6)]
+    [InlineData("#\uFE0F\u20E3!", 3)]
+    public void VisualWidth_MeasuresGraphemeClusters(string text, int expected)
+    {
+        Assert.Equal(expected, TextUtils.VisualWidth(text));
+        Assert.Equal(expected, TextUtils.VisualWidth(text.AsSpan()));
+    }
+
+    [Fact]
+    public void TruncateToWidth_KeepsOrDropsAWholeCluster()
+    {
+        const string Family = "\U0001F468\u200D\U0001F469\u200D\U0001F467";
+        Assert.Equal(Family, TextUtils.TruncateToWidth(Family + "xyz", 2));
+        Assert.Equal(Family + "x", TextUtils.TruncateToWidth(Family + "xyz", 3));
+        Assert.Equal("", TextUtils.TruncateToWidth("\U0001F44D\U0001F3FDx", 1));
+        Assert.Equal("e\u0301", TextUtils.TruncateToWidth("e\u0301x", 1));
+    }
+
+    [Fact]
+    public void FitToWidth_TreatsAClusterAsOneGlyph()
+    {
+        const string Flag = "\U0001F1EF\U0001F1F5";
+        Assert.Equal(Flag + " ", TextUtils.FitToWidth(Flag, 3));
+        Assert.Equal("a ", TextUtils.FitToWidth("a" + Flag, 2)); // overflows by one: a blank
+        Assert.Equal("\U0001F44D\U0001F3FD ", TextUtils.FitToWidth("\U0001F44D\U0001F3FD", 3));
+    }
+
+    [Fact]
+    public void WrapToWidth_NeverSplitsACluster()
+    {
+        const string Family = "\U0001F468\u200D\U0001F469\u200D\U0001F467";
+        Assert.Equal([Family, Family], TextUtils.WrapToWidth(Family + Family, 2));
+        Assert.Equal(["\U0001F44D\U0001F3FD", "x"], TextUtils.WrapToWidth("\U0001F44D\U0001F3FDx", 2));
+    }
+
+    [Fact]
+    public void SingleCharClusterShortcut_AgreesWithDotNetForEveryBmpChar()
+    {
+        // The shortcut skips StringInfo when the break is certain. Check it never claims
+        // a break .NET would not make: every BMP char after one of each Grapheme_Cluster_Break
+        // class, and every BMP char before a few that are commonly found after it.
+        string[] before = ["a", "\u65E5", "\u0301", "\u200D", "\u0903", "\u1100", "\u1161", "\u11A8",
+                           "\uAC00", "\uAC01", "\u231A", "\u00A9", "\u0E01", "\u0915", "\u0600", "\u0D4E", "\r", "\u2500"];
+        string[] after  = ["a", " ", "\u65E5", "\u2500", "\u00E9", "\u0301", "\u200D", "\uFE0F", "\u0E33", "\u1161", "\n"];
+        var failures = new List<string>();
+        Span<char> pair = stackalloc char[2];
+
+        for (int c = 0; c <= 0xFFFF; c++)
+        {
+            if (char.IsSurrogate((char)c)) continue;
+            foreach (var b in before)
+                Check(b[0], (char)c, failures, pair);
+            foreach (var a in after)
+                Check((char)c, a[0], failures, pair);
+        }
+        Assert.True(failures.Count == 0, string.Join(", ", failures.Take(20)));
+
+        static void Check(char first, char second, List<string> failures, Span<char> pair)
+        {
+            pair[0] = first;
+            pair[1] = second;
+            if (TextUtils.IsSingleCharCluster(pair) && System.Globalization.StringInfo.GetNextTextElementLength(pair) != 1)
+                failures.Add($"U+{(int)first:X4} U+{(int)second:X4}");
+        }
+    }
 }

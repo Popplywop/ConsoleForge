@@ -26,6 +26,16 @@ public class RenderBenchmarks
     private Renderer _coldSingle = null!;
     private Renderer _coldBorderBox = null!;
 
+    // Non-ASCII trees: the general path of RenderContext.Write, which ASCII skips.
+    // One holds plain wide and accented text; the other multi-rune grapheme clusters
+    // (ZWJ sequences, skin tones, flags, combining marks), each one cell.
+    private IWidget _nonAscii = null!;
+    private IWidget _clusters = null!;
+    private Renderer _coldNonAscii = null!;
+    private Renderer _warmNonAscii = null!;
+    private Renderer _coldClusters = null!;
+    private Renderer _warmClusters = null!;
+
     [GlobalSetup]
     public void Setup()
     {
@@ -44,7 +54,17 @@ public class RenderBenchmarks
             body: new TextBlock("Press Q to quit."),
             style: Style.Default.BorderForeground(Color.Cyan));
 
+        _nonAscii = new Container(Axis.Vertical, [.. Enumerable.Range(0, 20)
+            .Select(i => (IWidget)new TextBlock($"項目 {i:D2} — café naïve ▀▀▀ 日本語"))]);
+        _clusters = new Container(Axis.Vertical, [.. Enumerable.Range(0, 20)
+            .Select(i => (IWidget)new TextBlock(
+                $"item {i:D2} \U0001F468\u200D\U0001F469\u200D\U0001F467 \U0001F44D\U0001F3FD \U0001F1EF\U0001F1F5 e\u0301 \u2764\uFE0F"))]);
+
         // --- prime renderers (one render each so _prev is populated) ---
+        _coldNonAscii  = PrimeRenderer(_nonAscii,    width: 80, height: 24);
+        _warmNonAscii  = PrimeRenderer(_nonAscii,    width: 80, height: 24);
+        _coldClusters  = PrimeRenderer(_clusters,    width: 80, height: 24);
+        _warmClusters  = PrimeRenderer(_clusters,    width: 80, height: 24);
         _warmTwenty    = PrimeRenderer(_layout,      width: 80, height: 24);
         _warmSingle    = PrimeRenderer(_singleBlock, width: 80, height: 1);
         _warmBorderBox = PrimeRenderer(_borderBox,   width: 80, height: 24);
@@ -93,6 +113,16 @@ public class RenderBenchmarks
     public string RenderBorderBox_Cold()
         => ColdFrame(_coldBorderBox, _borderBox, 80, 24);
 
+    /// <summary>Cold: 20 rows of wide and accented text, no multi-rune clusters.</summary>
+    [Benchmark]
+    public string RenderTwentyNonAsciiWidgets_Cold()
+        => ColdFrame(_coldNonAscii, _nonAscii, 80, 24);
+
+    /// <summary>Cold: 20 rows of multi-rune grapheme clusters.</summary>
+    [Benchmark]
+    public string RenderTwentyClusterWidgets_Cold()
+        => ColdFrame(_coldClusters, _clusters, 80, 24);
+
     // -------------------------------------------------------------------------
     // Warm-steady benchmarks — persistent RenderContext, identical widget tree
     // each iteration. Measures diff overhead when nothing has changed (best case
@@ -119,6 +149,16 @@ public class RenderBenchmarks
     [Benchmark]
     public string RenderBorderBox_WarmSteady()
         => _warmBorderBox.Render(_borderBox, 80, 24, Theme.Default, ColorProfile.TrueColor).Content;
+
+    /// <summary>Warm-steady: 20 rows of wide and accented text, no changes.</summary>
+    [Benchmark]
+    public string RenderTwentyNonAsciiWidgets_WarmSteady()
+        => _warmNonAscii.Render(_nonAscii, 80, 24, Theme.Default, ColorProfile.TrueColor).Content;
+
+    /// <summary>Warm-steady: 20 rows of grapheme clusters, no changes.</summary>
+    [Benchmark]
+    public string RenderTwentyClusterWidgets_WarmSteady()
+        => _warmClusters.Render(_clusters, 80, 24, Theme.Default, ColorProfile.TrueColor).Content;
 
     // -------------------------------------------------------------------------
     // Dirty-skip benchmarks — Renderer.RenderIfDirty with clean flag.
