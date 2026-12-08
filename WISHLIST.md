@@ -278,12 +278,29 @@ cluster, and agree with ghostty. `width/zwj`, `width/skin-tone` and `width/flag`
 `tests/ConsoleForge.Tests/Testing/Ghostty/DifferentialExpectations.cs` are allowlisted
 against this item, and each fails once it agrees, so a fix has to remove its entry.
 
-**Proposal:** teach `WidthWalker` the three joins, giving the cluster the width of its
-first emoji: `U+200D` followed by an emoji continues the cluster; an emoji modifier
-(`U+1F3FB`–`U+1F3FF`) after an emoji joins it; and regional indicators pair up, each
-pair one 2-column cluster. `RenderContext` uses the same rule, so it places the cluster
-in one cell. A terminal without clustering then draws these wider than measured; that is
-the trade mode 2027 makes, and the only mode ConsoleForge's model targets.
+**Fixed (Unreleased):** not by teaching `WidthWalker` the three joins, as proposed, but by
+replacing it. Text is now measured a .NET extended grapheme cluster at a time
+(`StringInfo.GetNextTextElementLength` on a span, allocation-free), and each cluster is
+one cell by ghostty's own rule (`graphemeWidthEffect`): the first code point's width, made
+2 by anything after it that takes room (a spacing mark, a ZWJ-joined pictograph, an emoji
+modifier), and never more than 2; VS16 makes it 2 and VS15 makes it 1, but only straight
+after a code point listed in emoji-variation-sequences.txt (Unicode 18.0.0, the version
+libghostty-vt 1.0.2 builds from; `tools/unicode/emoji-vs-bases.py` generates the table);
+a regional indicator is 2 alone or paired. One copy of that rule,
+`TextUtils.NextCluster`, serves `VisualWidth`, truncation, padding, wrapping and
+`RenderContext.Write`'s general path, which had kept its own copy of the zero-width and
+VS16 handling. Proposed joins covered three cases; segmentation also fixed keycaps
+(`1️⃣` measured 1, draws 2), a lone indicator (1 against 2), Hangul jamo (4 against 2)
+and spacing-mark scripts' cell structure (Thai, Tamil, Devanagari `कि`). The width
+corpus in `DifferentialCases` grew to cover each; the three allowlist entries are gone.
+Selectors now follow ghostty too: `⌚︎` is 1 (was 2), `a️`/`é️` 1 (`é️` was 2), and a
+selector after a selector is ignored. **Still open**, both segmentation differences from
+.NET 8, which follows Unicode 15.0: it lacks the Indic conjunct rule (GB9c), so `क्षि` is
+two cells to ConsoleForge and one to ghostty — allowlisted as `width/devanagari-conjunct`;
+and it joins an emoji modifier to any base, where ghostty joins it only to an emoji
+(`a🏽` measures 2, draws 3; `🇯🏽` 2 against 4) — not in the corpus. A terminal without clustering draws these clusters wider
+than measured; that is the trade mode 2027 makes, and the only mode ConsoleForge's model
+targets.
 
 ## Fixed (for the record)
 

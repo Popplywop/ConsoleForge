@@ -40,6 +40,36 @@ marked **Breaking**.
 
 ### Fixed
 
+- Text is measured and drawn one grapheme cluster at a time, as a terminal with grapheme
+  clustering (mode 2027, Ghostty's default) draws it: each cluster is one cell, 1 or 2
+  columns, never split by truncation or wrapping. Measured per code point, a ZWJ sequence
+  or skin-toned emoji was wider than drawn, so the rest of its row sat where the frame
+  diff did not think it was and the row's last cells were left unstyled; a flag was two
+  cells the diff could repaint half of. `TextUtils.VisualWidth`, `TruncateToWidth`,
+  `FitToWidth`, `WrapToWidth`, `MeasureWrapped` and `RenderContext.Write` share the one
+  rule. Columns, against ghostty 1.0.2 with mode 2027 on:
+
+  | Text | Before | Now (= ghostty) |
+  |---|---|---|
+  | 👨‍👩‍👧 ZWJ family | 6 | 2 |
+  | 👍🏽 skin tone | 4 | 2 |
+  | 🇯🇵 flag | 2, as two cells | 2, one cell |
+  | 🇯 lone regional indicator | 1 | 2 |
+  | 1️⃣ keycap | 1 | 2 |
+  | 👩‍💻 woman technologist | 4 | 2 |
+  | 🏳️‍🌈 rainbow flag | 4 | 2 |
+  | ᄀ+ᅡ+ᆨ Hangul jamo | 4 | 2 |
+  | ☝🏽 modifier on a narrow base | 3 | 2 |
+  | กำ Thai, कि Devanagari, நி Tamil | 2, as two cells | 2, one cell |
+  | กำำ, किा, ❤‍🔥 (several runes that take room) | 3 | 2 |
+  | ⌚︎ default-emoji with VS15 | 2 | 1 |
+  | é️ VS16 after a code point that takes no selector | 2 | 1 |
+  | ❤︎️ VS16 after VS15 | 2 | 1 |
+
+  Variation selectors act only after a code point listed in emoji-variation-sequences.txt
+  (Unicode 18.0.0, as in libghostty-vt 1.0.2). Known gaps, both from .NET 8 segmenting by
+  Unicode 15.0: no Indic conjunct rule, so `क्षि` measures 3 where ghostty draws 2; and an
+  emoji modifier joins any base, so `a🏽` measures 2 where ghostty draws 3.
 - Output is always written as UTF-8. It used to follow `Console.OutputEncoding`, which
   nothing set: under a non-UTF-8 locale or a Windows code page (437, 1252) a wide glyph
   became `?`, one column where the frame diff counted two, and the rest of the row

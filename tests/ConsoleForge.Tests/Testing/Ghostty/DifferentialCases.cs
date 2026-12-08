@@ -29,6 +29,32 @@ internal static class DifferentialCases
         ("zwj", "👨‍👩‍👧 family"),
         ("skin-tone", "👍🏽 thumbs"),
         ("flag", "🇯🇵 flag"),
+        ("lone-indicator", "\U0001F1EF lone"),
+        ("three-indicators", "\U0001F1EF\U0001F1F5\U0001F1FA three"),
+        ("tag-flag", "\U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F scotland"),
+        ("keycap-vs16", "1\uFE0F\u20E3 keycap"),
+        ("keycap-no-vs", "1\u20E3 keycap"),
+        ("technologist", "\U0001F469\u200D\U0001F4BB tech"),
+        ("rainbow-flag", "\U0001F3F3\uFE0F\u200D\U0001F308 rainbow"),
+        ("zwj-letters", "a\u200Db letters"),
+        ("devanagari", "\u0915\u093F devanagari"),
+        ("devanagari-conjunct", "\u0915\u094D\u0937\u093F conjunct"),
+        ("thai", "\u0E01\u0E33 thai"),
+        ("thai-two-marks", "\u0E01\u0E33\u0E33 thai"),
+        ("hangul-jamo", "\u1100\u1161\u11A8 jamo"),
+        ("hangul-syllable", "\uAC01 syllable"),
+        ("lone-modifier", "\U0001F3FD modifier"),
+        ("tamil", "\u0BA8\u0BBF tamil"),
+        ("arabic", "\u0644\u0627 arabic"),
+        ("modifier-on-narrow", "\u261D\U0001F3FD point"),
+        ("heart-on-fire", "\u2764\u200D\U0001F525 fire"),
+        ("watch-vs15", "\u231A\uFE0E text watch"),
+        ("letter-vs16", "a\uFE0F letter"),
+        ("accent-vs16", "\u00E9\uFE0F accent"),
+        ("heart-vs15-vs16", "\u2764\uFE0E\uFE0F heart"),
+        ("heart-on-fire-vs16", "\u2764\uFE0F\u200D\U0001F525 fire"),
+        ("devanagari-two-marks", "\u0915\u093F\u093E marks"),
+        ("cluster-at-edge", "1234567\U0001F44D\U0001F3FD"),
         ("combining", "é accent"),
         ("precomposed", "é accent"),
         ("box-drawing", "┌─┬─┐│╭╮╰╯═║"),
@@ -49,8 +75,9 @@ internal static class DifferentialCases
 
         foreach (var (name, text) in WidthCorpus)
         {
-            // wide-at-edge puts a wide glyph in the last two of ten columns.
-            int width = name == "wide-at-edge" ? 10 : 30;
+            // wide-at-edge puts a wide glyph in the last two of ten columns;
+            // cluster-at-edge puts a wide cluster across the last column of eight.
+            int width = name switch { "wide-at-edge" => 10, "cluster-at-edge" => 8, _ => 30 };
             cases.Add(new($"width/{name}", width, 3, t => Render(t, new TextBlock(text))));
         }
 

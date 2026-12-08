@@ -30,6 +30,10 @@ public class MeasureWrappedTests
         "e\u0301combining",                 // combining mark, zero width
         "flag \U0001F1EF\U0001F1F5 here",   // regional indicators
         "vs16 \u2764\uFE0F end",            // variation selector promotes to wide
+        "family \U0001F468\u200D\U0001F469\u200D\U0001F467 end", // ZWJ sequence, one cluster
+        "thumbs \U0001F44D\U0001F3FD up",  // skin-tone modifier joins its base
+        "keycap #\uFE0F\u20E3 sign",       // ASCII base of a cluster
+        "thai \u0E01\u0E33\u0E33 marks",   // spacing marks capped at 2 columns
     ];
 
     private static readonly int[] Widths = [1, 2, 3, 4, 5, 7, 10, 11, 20, 80];

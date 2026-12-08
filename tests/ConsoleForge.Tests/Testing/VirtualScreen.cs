@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text;
 using ConsoleForge.Layout;
 
@@ -233,12 +234,15 @@ internal sealed class VirtualScreen
 
     private void Print(Rune rune)
     {
-        int width = TextUtils.RuneDisplayWidth(rune);
-        if (width == 0)
+        if (ContinuesCluster(rune))
         {
             Join(rune);
             return;
         }
+
+        string text = rune.ToString();
+        int width = TextUtils.ClusterWidth(text);
+        if (width == 0) return; // a mark with no base: RenderContext draws nothing
 
         if (_pendingWrap)
         {
@@ -259,7 +263,7 @@ internal sealed class VirtualScreen
         Displace(idx);
         if (width == 2) Displace(idx + 1);
 
-        Grid[idx] = new Cell { Text = rune.ToString(), Width = width, Style = _pen };
+        Grid[idx] = new Cell { Text = text, Width = width, Style = _pen };
         if (width == 2) Grid[idx + 1] = new Cell { Text = "", Width = 0, Style = _pen };
         _lastCell = idx;
 
@@ -275,18 +279,48 @@ internal sealed class VirtualScreen
     }
 
     /// <summary>
-    /// A zero-width rune joins the previous character, the rule TextUtils' width walker
-    /// applies: VS16 after a narrow character widens it to two columns, anything else
-    /// (combining marks, ZWJ, variation selectors) adds no column.
+    /// Whether <paramref name="rune"/> extends the grapheme cluster in the last printed
+    /// cell, as a terminal with mode 2027 decides it: by .NET's segmentation, the same
+    /// one TextUtils measures with.
+    /// </summary>
+    private bool ContinuesCluster(Rune rune)
+    {
+        // Nothing below U+0300 extends a cluster (CR LF never reaches Print).
+        if (_lastCell < 0 || rune.Value < 0x300) return false;
+        string text = Grid[_lastCell].Text + rune.ToString();
+        return StringInfo.GetNextTextElementLength(text) == text.Length;
+    }
+
+    /// <summary>
+    /// A rune that continues the last cell's cluster joins it, and the cell takes the
+    /// cluster's width by TextUtils' rule: a narrow cell widens to two columns when the
+    /// rune is VS16 or otherwise takes room (a spacing mark, a ZWJ-joined pictograph, an
+    /// emoji modifier), and a wide one narrows with VS15. A selector after a code point
+    /// that takes none is not stored, as ghostty does not store it.
     /// </summary>
     private void Join(Rune rune)
     {
-        if (_lastCell < 0) return;
         ref var cell = ref Grid[_lastCell];
+        if (rune.Value is 0xFE0E or 0xFE0F)
+        {
+            var last = cell.Text.EnumerateRunes().Last();
+            if (!TextUtils.IsEmojiVariationBase(last)) return;
+        }
         cell.Text += rune.ToString();
 
-        if (rune.Value != TextUtils.VariationSelector16 || cell.Width != 1) return;
+        int width = TextUtils.ClusterWidth(cell.Text);
         int col = _lastCell % Columns;
+        if (width == 1 && cell.Width == 2)
+        {
+            // VS15 narrowed it: the right half goes, and the cursor follows the cell.
+            cell.Width = 1;
+            Grid[_lastCell + 1] = Cell.Blank(cell.Style);
+            _pendingWrap = false;
+            _col = col + 1;
+            return;
+        }
+
+        if (cell.Width != 1 || width != 2) return;
         if (col == Columns - 1) return; // no room for a right half
         Displace(_lastCell + 1);
         cell.Width = 2;

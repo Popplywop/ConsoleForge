@@ -48,8 +48,8 @@ public sealed class DifferentialTests
         expected.Flush();
 
         // Mode 2027 on only: it is Ghostty the app's default, and the only mode
-        // ConsoleForge's model targets (WidthWalker joins zero-width runes and VS16 into
-        // the preceding cell), so what disagrees here is a gap in TextUtils.
+        // ConsoleForge's model targets (TextUtils measures a grapheme cluster as one
+        // cell), so what disagrees here is a gap in TextUtils.
         using var actual = new GhosttyTerminal(c.Width, c.Height, graphemeClustering: true);
         c.Drive(actual);
         actual.Flush();

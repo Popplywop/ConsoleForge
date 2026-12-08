@@ -122,6 +122,24 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void MeasuringGraphemeClusters_DoesNotAllocate()
+    {
+        // VisualWidth runs in layout, every frame. Clustering goes through
+        // StringInfo.GetNextTextElementLength on a span; the string overloads of
+        // StringInfo allocate an enumerator or an index array per call.
+        const string Text = "ab \U0001F468\u200D\U0001F469\u200D\U0001F467 \U0001F44D\U0001F3FD \U0001F1EF\U0001F1F5 e\u0301 \u0E01\u0E33 日本";
+
+        long perCall = AllocatedPerCall(() =>
+        {
+            TextUtils.VisualWidth(Text);
+            TextUtils.VisualWidth(Text.AsSpan());
+            TextUtils.MeasureWrapped(Text, 7, out _);
+        });
+
+        Assert.Equal(0, perCall);
+    }
+
+    [Fact]
     public void NewContext_RenderingOnlyALeaf_AllocatesNoWidgetCacheBookkeeping()
     {
         // A leaf never consults the widget cache, so a context that renders only leaves
