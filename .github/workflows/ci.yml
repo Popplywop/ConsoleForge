@@ -28,7 +28,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.x'
+          dotnet-version: '10.x'
 
       # libghostty-vt takes about five minutes to build from source, so the built library
       # is cached. The key carries everything that changes the binary: the hashes cover the
@@ -102,7 +102,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.x'
+          dotnet-version: '10.x'
 
       - name: Build library (Release)
         run: dotnet build src/ConsoleForge/ConsoleForge.csproj -c Release

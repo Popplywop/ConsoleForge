@@ -49,7 +49,7 @@ it changes, and the helper is a pure function over it.
 
 ### General
 
-- Target **net8.0**. No preview features unless already in use in the codebase.
+- Target **net10.0**. No preview features unless already in use in the codebase.
 - `nullable enable` is on. No `!` null-forgiving operators without a comment explaining why.
 - Prefer `record` for messages (`IMsg` impls), `sealed class` for widgets and commands.
 - No `static` mutable state.
