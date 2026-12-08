@@ -45,11 +45,19 @@ public sealed class GhosttyTerminal : ITerminal
     private int _framesFlushed;
 
     /// <summary>Creates a terminal of <paramref name="width"/> × <paramref name="height"/> cells.</summary>
+    /// <param name="width">Columns.</param>
+    /// <param name="height">Rows.</param>
+    /// <param name="graphemeClustering">
+    /// Starts with mode 2027 (grapheme clustering) set, as Ghostty the app does by default.
+    /// libghostty-vt's own default is off, which measures each codepoint on its own: an
+    /// emoji with VS16 stays one column, a ZWJ sequence takes two per emoji.
+    /// </param>
     /// <exception cref="InvalidOperationException">libghostty-vt cannot be loaded.</exception>
-    public GhosttyTerminal(int width = 80, int height = 24)
+    public GhosttyTerminal(int width = 80, int height = 24, bool graphemeClustering = false)
     {
         _size = new Size(width, height);
         _screen = new GhosttyScreen(width, height);
+        if (graphemeClustering) _screen.SetModeDefault(2027, true);
         _inputReader = new AnonymousPipeClientStream(PipeDirection.In, _inputWriter.ClientSafePipeHandle);
         _terminal = new AnsiTerminal(new AnsiTerminalOptions
         {
@@ -164,6 +172,9 @@ public sealed class GhosttyTerminal : ITerminal
     /// covering two columns; see <see cref="GhosttyScreen.Lines"/>.
     /// </summary>
     public string[] Lines => _screen.Lines();
+
+    /// <summary>The screen, cursor, title and modes as an immutable <see cref="ScreenSnapshot"/>.</summary>
+    public ScreenSnapshot Snapshot() => _screen.Snapshot();
 
     /// <summary>All rows joined with newlines.</summary>
     public string ScreenContent => string.Join("\n", Lines);

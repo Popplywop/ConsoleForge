@@ -22,6 +22,9 @@ marked **Breaking**.
 - Tests can run ConsoleForge's real output through libghostty-vt 1.0.2, the terminal
   engine inside Ghostty, via the `GhosttyTerminal` test host (test-only; nothing ships).
   `tools/ghostty/fetch.sh` builds the library; see AGENTS.md "Build & test".
+  Differential tests compare every Gallery page, a width corpus and terminal lifecycle
+  calls cell by cell between ghostty and `VirtualTerminal`, which now models widths
+  (from `TextUtils`), styles, both screens, the title and modes.
 
 ### Fixed
 

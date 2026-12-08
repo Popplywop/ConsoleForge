@@ -22,6 +22,7 @@ internal enum GhosttyTerminalOption
 {
     Userdata = 1,
     WritePty = 2,
+    ModeDefault = 34,
 }
 
 /// <summary><c>GhosttyTerminalData</c> keys for <c>ghostty_terminal_get</c> (only those bound here).</summary>
@@ -67,6 +68,7 @@ internal enum GhosttyRenderStateData
     Cols = 1,
     Rows = 2,
     RowIterator = 4,
+    CursorVisualStyle = 10,
 }
 
 /// <summary><c>GhosttyRenderStateRowData</c> keys (only those bound here).</summary>
@@ -79,13 +81,67 @@ internal enum GhosttyRenderStateRowData
 internal enum GhosttyRenderStateRowCellsData
 {
     Raw = 1,
+    Style = 2,
     GraphemesUtf8 = 9,
 }
 
 /// <summary><c>GhosttyCellData</c> keys for <c>ghostty_cell_get</c> (only those bound here).</summary>
 internal enum GhosttyCellData
 {
+    ContentTag = 2,
     Wide = 3,
+    ColorPalette = 10,
+    ColorRgb = 11,
+}
+
+/// <summary><c>GhosttyCellContentTag</c>: what a cell holds.</summary>
+internal enum GhosttyCellContentTag
+{
+    Codepoint = 0,
+    CodepointGrapheme = 1,
+    /// <summary>No text; a background color from an erase, without a style.</summary>
+    BgColorPalette = 2,
+    BgColorRgb = 3,
+}
+
+/// <summary><c>GhosttyCursorStyle</c>.</summary>
+internal enum GhosttyCursorStyle
+{
+    Bar = 0,
+    Block = 1,
+    Underline = 2,
+    BlockHollow = 3,
+}
+
+/// <summary><c>GhosttyStyleColor</c>: 4 bytes, a one-byte tag then a 3-byte palette index or RGB.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GhosttyStyleColor
+{
+    public byte Tag; // 0 none, 1 palette (V0), 2 rgb (V0, V1, V2)
+    public byte V0;
+    public byte V1;
+    public byte V2;
+}
+
+/// <summary><c>GhosttyColorRgb</c>: 3 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GhosttyColorRgb
+{
+    public byte R;
+    public byte G;
+    public byte B;
+}
+
+/// <summary><c>GhosttyStyle</c>: fixed 16 bytes, no size field.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GhosttyStyle
+{
+    public GhosttyStyleColor Fg;
+    public GhosttyStyleColor Bg;
+    public GhosttyStyleColor Underline;
+    /// <summary>Bits 0-7 GHOSTTY_STYLE_FLAG_*, bits 8-10 the underline style.</summary>
+    public ushort Flags;
+    public ushort Reserved;
 }
 
 /// <summary><c>GhosttyCellWide</c>: how a cell takes part in a wide character.</summary>

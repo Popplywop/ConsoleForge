@@ -249,6 +249,40 @@ physics. Charm's `harmonica` provides damped springs.
 with `Step(TimeSpan dt)`, driven by `Sub.Interval` while not settled. A reducer like
 `TextInputState`, so it lives in the model and tests without timers.
 
+### Correctness
+
+### 32. `TextUtils.VisualWidth` doesn't cluster graphemes (ZWJ sequences, emoji modifiers, regional-indicator pairs)
+
+`TextUtils.VisualWidth` and `WidthWalker` measure three kinds of emoji cluster one
+codepoint at a time, where a terminal with grapheme clustering draws each as a single
+2-column cell. The frame diff trusts its own model of the screen, so everything after
+the cluster sits where the renderer does not think it is, and nothing repairs it. A row
+measured wider than it draws also leaves its last cells unwritten: the theme's colours
+stop short of the right edge, and those cells show the terminal's default style.
+
+Found by the differential tests against libghostty-vt 1.0.2, which run with mode 2027
+(grapheme clustering) on, Ghostty's own default. Row width in columns, rendered as a
+`TextBlock` in a 30-column row:
+
+| Case | Text | ConsoleForge | ghostty, 2027 on | Effect |
+|---|---|---|---|---|
+| ZWJ sequence | `👨‍👩‍👧 family` | 13 (emoji 6) | 9 (emoji 2) | drawn row ends 4 columns early, last 4 cells unstyled |
+| Emoji modifier | `👍🏽 thumbs` | 11 (emoji 4) | 9 (emoji 2) | drawn row ends 2 columns early, last 2 cells unstyled |
+| Regional-indicator pair | `🇯🇵 flag` | 7 (flag 2) | 7 (flag 2) | same width, but two 1-column cells where ghostty has one 2-column cell |
+
+The flag lines up today only because each regional indicator happens to be 1 column;
+the frame diff can still repaint half of it. VS16 emoji and combining marks already
+cluster, and agree with ghostty. `width/zwj`, `width/skin-tone` and `width/flag` in
+`tests/ConsoleForge.Tests/Testing/Ghostty/DifferentialExpectations.cs` are allowlisted
+against this item, and each fails once it agrees, so a fix has to remove its entry.
+
+**Proposal:** teach `WidthWalker` the three joins, giving the cluster the width of its
+first emoji: `U+200D` followed by an emoji continues the cluster; an emoji modifier
+(`U+1F3FB`–`U+1F3FF`) after an emoji joins it; and regional indicators pair up, each
+pair one 2-column cluster. `RenderContext` uses the same rule, so it places the cluster
+in one cell. A terminal without clustering then draws these wider than measured; that is
+the trade mode 2027 makes, and the only mode ConsoleForge's model targets.
+
 ## Fixed (for the record)
 
 What each gap turned out to be, and what shipped.

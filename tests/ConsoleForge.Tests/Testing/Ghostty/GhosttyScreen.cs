@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -192,50 +192,162 @@ internal sealed unsafe class GhosttyScreen : IDisposable
     {
         lock (_gate)
         {
-            ThrowIfDisposed();
-            GhosttyNative.Check(GhosttyNative.ghostty_render_state_update(_renderState, _terminal), "ghostty_render_state_update");
-
-            var lines = new List<string>();
-            var row = new StringBuilder();
-            Span<byte> utf8 = stackalloc byte[64];
-
-            var rowsHandle = _rows.DangerousGetHandle();
-            GhosttyNative.Check(
-                GhosttyNative.ghostty_render_state_get(_renderState, GhosttyRenderStateData.RowIterator, &rowsHandle),
-                "ghostty_render_state_get(ROW_ITERATOR)");
-
-            while (GhosttyNative.ghostty_render_state_row_iterator_next(_rows))
+            var rows = ReadRows();
+            var lines = new string[rows.Count];
+            var sb = new StringBuilder();
+            for (var r = 0; r < rows.Count; r++)
             {
-                var cellsHandle = _cells.DangerousGetHandle();
-                GhosttyNative.Check(
-                    GhosttyNative.ghostty_render_state_row_get(_rows, GhosttyRenderStateRowData.Cells, &cellsHandle),
-                    "ghostty_render_state_row_get(CELLS)");
-
-                row.Clear();
-                while (GhosttyNative.ghostty_render_state_row_cells_next(_cells))
-                {
-                    ulong raw;
-                    GhosttyNative.Check(
-                        GhosttyNative.ghostty_render_state_row_cells_get(_cells, GhosttyRenderStateRowCellsData.Raw, &raw),
-                        "ghostty_render_state_row_cells_get(RAW)");
-                    int wide;
-                    GhosttyNative.Check(GhosttyNative.ghostty_cell_get(raw, GhosttyCellData.Wide, &wide), "ghostty_cell_get(WIDE)");
-
-                    switch ((GhosttyCellWide)wide)
-                    {
-                        case GhosttyCellWide.SpacerTail:
-                            continue;
-                        case GhosttyCellWide.SpacerHead:
-                            row.Append(' ');
-                            continue;
-                    }
-                    row.Append(CellText(utf8));
-                }
-                lines.Add(row.ToString());
+                sb.Clear();
+                foreach (var cell in rows[r]) sb.Append(cell.Grapheme);
+                lines[r] = sb.ToString();
             }
-            return [.. lines];
+            return lines;
         }
     }
+
+    /// <summary>
+    /// The active screen as a <see cref="ScreenSnapshot"/>: every cell with its grapheme,
+    /// width and style, plus cursor, active screen, title and the tracked modes.
+    /// </summary>
+    public ScreenSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            var rows = ReadRows();
+            var cells = ImmutableArray.CreateBuilder<SnapshotCell>();
+            foreach (var row in rows) cells.AddRange(row);
+
+            int shape;
+            GhosttyNative.Check(
+                GhosttyNative.ghostty_render_state_get(_renderState, GhosttyRenderStateData.CursorVisualStyle, &shape),
+                "ghostty_render_state_get(CURSOR_VISUAL_STYLE)");
+
+            var modes = ImmutableSortedDictionary.CreateBuilder<int, bool>();
+            foreach (var mode in ScreenSnapshot.TrackedModes) modes[mode] = GetMode(mode);
+
+            return new ScreenSnapshot(
+                Columns, rows.Count, cells.ToImmutable(),
+                Cursor,
+                CursorVisible,
+                (GhosttyCursorStyle)shape switch
+                {
+                    GhosttyCursorStyle.Bar => CursorShape.Bar,
+                    GhosttyCursorStyle.Underline => CursorShape.Underline,
+                    GhosttyCursorStyle.BlockHollow => CursorShape.BlockHollow,
+                    _ => CursorShape.Block,
+                },
+                ActiveScreen == GhosttyTerminalScreen.Alternate ? ScreenBuffer.Alternate : ScreenBuffer.Primary,
+                Title,
+                modes.ToImmutable());
+        }
+    }
+
+    /// <summary>
+    /// Sets a DEC private mode's current value and the value a reset restores, without
+    /// writing a sequence (GHOSTTY_TERMINAL_OPT_MODE_DEFAULT).
+    /// </summary>
+    public void SetModeDefault(int mode, bool value)
+    {
+        var config = new GhosttyTerminalModeConfig { Mode = (ushort)(mode & 0x7FFF), Value = value ? (byte)1 : (byte)0 };
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            GhosttyNative.Check(
+                GhosttyNative.ghostty_terminal_set(_terminal, GhosttyTerminalOption.ModeDefault, &config),
+                "ghostty_terminal_set(MODE_DEFAULT)");
+        }
+    }
+
+    // Caller holds _gate. Updates the render state and reads every viewport cell.
+    private List<SnapshotCell[]> ReadRows()
+    {
+        ThrowIfDisposed();
+        GhosttyNative.Check(GhosttyNative.ghostty_render_state_update(_renderState, _terminal), "ghostty_render_state_update");
+
+        var rows = new List<SnapshotCell[]>();
+        var row = new List<SnapshotCell>();
+        Span<byte> utf8 = stackalloc byte[64];
+
+        var rowsHandle = _rows.DangerousGetHandle();
+        GhosttyNative.Check(
+            GhosttyNative.ghostty_render_state_get(_renderState, GhosttyRenderStateData.RowIterator, &rowsHandle),
+            "ghostty_render_state_get(ROW_ITERATOR)");
+
+        while (GhosttyNative.ghostty_render_state_row_iterator_next(_rows))
+        {
+            var cellsHandle = _cells.DangerousGetHandle();
+            GhosttyNative.Check(
+                GhosttyNative.ghostty_render_state_row_get(_rows, GhosttyRenderStateRowData.Cells, &cellsHandle),
+                "ghostty_render_state_row_get(CELLS)");
+
+            row.Clear();
+            while (GhosttyNative.ghostty_render_state_row_cells_next(_cells))
+                row.Add(ReadCell(utf8));
+            rows.Add([.. row]);
+        }
+        return rows;
+    }
+
+    // Caller holds _gate and has positioned _cells on a cell.
+    private SnapshotCell ReadCell(Span<byte> scratch)
+    {
+        ulong raw;
+        GhosttyNative.Check(
+            GhosttyNative.ghostty_render_state_row_cells_get(_cells, GhosttyRenderStateRowCellsData.Raw, &raw),
+            "ghostty_render_state_row_cells_get(RAW)");
+        int wide, tag;
+        GhosttyNative.Check(GhosttyNative.ghostty_cell_get(raw, GhosttyCellData.Wide, &wide), "ghostty_cell_get(WIDE)");
+        GhosttyNative.Check(GhosttyNative.ghostty_cell_get(raw, GhosttyCellData.ContentTag, &tag), "ghostty_cell_get(CONTENT_TAG)");
+
+        GhosttyStyle native;
+        GhosttyNative.Check(
+            GhosttyNative.ghostty_render_state_row_cells_get(_cells, GhosttyRenderStateRowCellsData.Style, &native),
+            "ghostty_render_state_row_cells_get(STYLE)");
+        var style = ToCellStyle(native);
+
+        // An erase with a background set leaves no text and no style, only a background
+        // color in the cell itself.
+        switch ((GhosttyCellContentTag)tag)
+        {
+            case GhosttyCellContentTag.BgColorPalette:
+            {
+                byte index;
+                GhosttyNative.Check(GhosttyNative.ghostty_cell_get(raw, GhosttyCellData.ColorPalette, &index), "ghostty_cell_get(COLOR_PALETTE)");
+                style = style with { Background = CellColor.FromPalette(index) };
+                break;
+            }
+            case GhosttyCellContentTag.BgColorRgb:
+            {
+                GhosttyColorRgb rgb;
+                GhosttyNative.Check(GhosttyNative.ghostty_cell_get(raw, GhosttyCellData.ColorRgb, &rgb), "ghostty_cell_get(COLOR_RGB)");
+                style = style with { Background = CellColor.FromRgb(rgb.R, rgb.G, rgb.B) };
+                break;
+            }
+        }
+
+        return (GhosttyCellWide)wide switch
+        {
+            GhosttyCellWide.SpacerTail => new SnapshotCell("", 0, style),
+            // Padding left where a wide character wrapped: shows as a blank column.
+            GhosttyCellWide.SpacerHead => new SnapshotCell(" ", 1, style),
+            GhosttyCellWide.Wide => new SnapshotCell(CellText(scratch), 2, style),
+            _ => new SnapshotCell(CellText(scratch), 1, style),
+        };
+    }
+
+    private static CellStyle ToCellStyle(GhosttyStyle s) => new(
+        ToCellColor(s.Fg),
+        ToCellColor(s.Bg),
+        ToCellColor(s.Underline),
+        (CellAttributes)(s.Flags & 0xFF),
+        (UnderlineStyle)((s.Flags >> 8) & 0x7));
+
+    private static CellColor ToCellColor(GhosttyStyleColor c) => c.Tag switch
+    {
+        1 => CellColor.FromPalette(c.V0),
+        2 => CellColor.FromRgb(c.V0, c.V1, c.V2),
+        _ => CellColor.Default,
+    };
 
     // Caller holds _gate and has positioned _cells on a cell.
     private string CellText(Span<byte> scratch)

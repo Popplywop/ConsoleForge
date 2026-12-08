@@ -13,9 +13,9 @@ public sealed class VirtualTerminal : ITerminal
 {
     private readonly Subject<InputEvent> _input = new();
     private readonly List<string> _writeHistory = new();
-    private readonly char[,] _screen;
-    private int _cursorRow;
-    private int _cursorCol;
+    // Guards _screen: the render thread writes while the test thread reads.
+    private readonly object _screenGate = new();
+    private readonly VirtualScreen _screen;
     private bool _rawMode;
     private bool _alternateScreen;
     private bool _exitedCleanly;
@@ -40,10 +40,7 @@ public sealed class VirtualTerminal : ITerminal
     {
         Width = width;
         Height = height;
-        _screen = new char[height, width];
-        for (var r = 0; r < height; r++)
-            for (var c = 0; c < width; c++)
-                _screen[r, c] = ' ';
+        _screen = new VirtualScreen(width, height);
     }
 
     // ── ITerminal: Dimensions ─────────────────────────────────────────
@@ -72,7 +69,7 @@ public sealed class VirtualTerminal : ITerminal
                 _writeWaiters.RemoveAt(i);
             }
         }
-        ApplyAnsiToScreen(ansiText);
+        lock (_screenGate) _screen.Apply(ansiText);
         if (ready is not null)
             foreach (var signal in ready) signal.TrySetResult();
     }
@@ -81,9 +78,7 @@ public sealed class VirtualTerminal : ITerminal
     public void Clear()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        for (var r = 0; r < Height; r++)
-            for (var c = 0; c < Width; c++)
-                _screen[r, c] = ' ';
+        lock (_screenGate) _screen.ClearScreen();
     }
 
     /// <summary>No-op for the virtual terminal — writes are applied immediately in <see cref="Write"/>.</summary>
@@ -108,35 +103,48 @@ public sealed class VirtualTerminal : ITerminal
     }
 
     // ── ITerminal: Cursor ─────────────────────────────────────────────
-    /// <summary>No-op — cursor visibility is not tracked by the virtual terminal.</summary>
-    public void SetCursorVisible(bool visible) { }
+    /// <summary>Sets DECTCEM (mode 25), as <c>AnsiTerminal</c> does by writing <c>ESC[?25h/l</c>.</summary>
+    public void SetCursorVisible(bool visible)
+    {
+        lock (_screenGate) _screen.SetDecMode(25, visible);
+    }
 
     /// <summary>Updates the internal cursor position used by the ANSI decoder for subsequent writes.</summary>
     /// <param name="col">Zero-based column.</param>
     /// <param name="row">Zero-based row.</param>
     public void SetCursorPosition(int col, int row)
     {
-        _cursorRow = row;
-        _cursorCol = col;
+        lock (_screenGate) _screen.MoveCursor(row, col);
     }
 
     // ── ITerminal: Title ──────────────────────────────────────────────
-    /// <summary>No-op — window title changes are not tracked by the virtual terminal.</summary>
-    public void SetTitle(string title) { }
+    /// <summary>Sets the title, as <c>AnsiTerminal</c> does with OSC 0.</summary>
+    public void SetTitle(string title)
+    {
+        lock (_screenGate) _screen.Title = title;
+    }
 
     // ── ITerminal: Screen mode ────────────────────────────────────────
-    /// <summary>Records that the alternate screen has been entered. Checked by <see cref="ExitedCleanly"/>.</summary>
+    /// <summary>
+    /// Switches to a cleared alternate screen, saving the cursor (mode 1049). Checked by
+    /// <see cref="ExitedCleanly"/>.
+    /// </summary>
     public void EnterAlternateScreen()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _alternateScreen = true;
+        lock (_screenGate) _screen.SetDecMode(1049, true);
     }
 
-    /// <summary>Records that the alternate screen has been exited. Checked by <see cref="ExitedCleanly"/>.</summary>
+    /// <summary>
+    /// Switches back to the primary screen, which still shows what it did before, and
+    /// restores the cursor. Checked by <see cref="ExitedCleanly"/>.
+    /// </summary>
     public void ExitAlternateScreen()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _alternateScreen = false;
+        lock (_screenGate) _screen.SetDecMode(1049, false);
     }
 
     // ── ITerminal: Input mode ─────────────────────────────────────────
@@ -154,20 +162,43 @@ public sealed class VirtualTerminal : ITerminal
         _rawMode = false;
     }
 
-    /// <summary>No-op — mouse mode is not simulated by the virtual terminal.</summary>
-    public void EnableMouse(MouseMode mode = ConsoleForge.Terminal.MouseMode.ButtonEvents) { }
+    /// <summary>Sets the tracking modes <c>AnsiTerminal</c> enables: 1000 or 1003, plus SGR encoding (1006).</summary>
+    public void EnableMouse(MouseMode mode = ConsoleForge.Terminal.MouseMode.ButtonEvents)
+    {
+        lock (_screenGate)
+        {
+            _screen.SetDecMode(mode == ConsoleForge.Terminal.MouseMode.AllMotion ? 1003 : 1000, true);
+            _screen.SetDecMode(1006, true);
+        }
+    }
 
-    /// <summary>No-op.</summary>
-    public void DisableMouse() { }
+    /// <summary>Clears the modes <c>AnsiTerminal</c> clears: 1003, 1000 and 1006.</summary>
+    public void DisableMouse()
+    {
+        lock (_screenGate)
+        {
+            _screen.SetDecMode(1003, false);
+            _screen.SetDecMode(1000, false);
+            _screen.SetDecMode(1006, false);
+        }
+    }
 
     /// <summary>True between <see cref="EnableBracketedPaste"/> and <see cref="DisableBracketedPaste"/>.</summary>
     public bool BracketedPasteEnabled { get; private set; }
 
     /// <summary>Records that bracketed paste was requested.</summary>
-    public void EnableBracketedPaste() => BracketedPasteEnabled = true;
+    public void EnableBracketedPaste()
+    {
+        BracketedPasteEnabled = true;
+        lock (_screenGate) _screen.SetDecMode(2004, true);
+    }
 
     /// <summary>Records that bracketed paste was turned off.</summary>
-    public void DisableBracketedPaste() => BracketedPasteEnabled = false;
+    public void DisableBracketedPaste()
+    {
+        BracketedPasteEnabled = false;
+        lock (_screenGate) _screen.SetDecMode(2004, false);
+    }
 
     // ── ITerminal: Input stream ───────────────────────────────────────
     /// <summary>Observable stream of input events. Inject events via <see cref="EnqueueKey"/> or <see cref="SimulateResize"/>.</summary>
@@ -196,27 +227,35 @@ public sealed class VirtualTerminal : ITerminal
         if (_rawMode) ExitRawMode();
         if (_alternateScreen) ExitAlternateScreen();
 
+        // What AnsiTerminal.Dispose also undoes on the terminal itself.
+        lock (_screenGate)
+        {
+            foreach (var mode in (int[])[1003, 1000, 1006, 2004]) _screen.SetDecMode(mode, false);
+            _screen.SetDecMode(25, true);
+        }
+
         _exitedCleanly = wasRaw || wasAlt; // true if cleanup was performed
         _input.OnCompleted();
     }
 
     // ── Test inspection surface ───────────────────────────────────────
 
-    /// <summary>The current rendered screen as an array of row strings.</summary>
+    /// <summary>
+    /// The active screen as an array of row strings, one per row. Each cell contributes its
+    /// grapheme; the right half of a wide character contributes nothing.
+    /// </summary>
     public string[] Lines
     {
         get
         {
-            var lines = new string[Height];
-            for (var r = 0; r < Height; r++)
-            {
-                var chars = new char[Width];
-                for (var c = 0; c < Width; c++)
-                    chars[c] = _screen[r, c];
-                lines[r] = new string(chars);
-            }
-            return lines;
+            lock (_screenGate) return _screen.Lines();
         }
+    }
+
+    /// <summary>The screen, cursor, title and modes as an immutable <see cref="ScreenSnapshot"/>.</summary>
+    public ScreenSnapshot Snapshot()
+    {
+        lock (_screenGate) return _screen.Snapshot();
     }
 
     /// <summary>
@@ -332,112 +371,8 @@ public sealed class VirtualTerminal : ITerminal
         ObjectDisposedException.ThrowIf(_disposed, this);
         Width = newWidth;
         Height = newHeight;
+        lock (_screenGate) _screen.Resize(newWidth, newHeight);
         _input.OnNext(new ResizeInputEvent(newWidth, newHeight));
         Resized?.Invoke(this, new TerminalResizedEventArgs(newWidth, newHeight));
-    }
-
-    // ── ANSI decoder ─────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Parse <paramref name="ansi"/> and write printable characters into <see cref="_screen"/>,
-    /// respecting cursor-movement sequences (<c>ESC[row;colH</c>) and erase-line sequences.
-    /// All other escape sequences are consumed without writing.
-    /// </summary>
-    private void ApplyAnsiToScreen(string ansi)
-    {
-        int i = 0;
-        while (i < ansi.Length)
-        {
-            if (ansi[i] == '\x1b' && i + 1 < ansi.Length && ansi[i + 1] == '[')
-            {
-                // CSI sequence: ESC [ <params> <final>
-                int j = i + 2;
-                while (j < ansi.Length && (ansi[j] < 0x40 || ansi[j] > 0x7E)) j++;
-
-                if (j < ansi.Length)
-                {
-                    var final = ansi[j];
-                    var param = ansi[(i + 2)..j];
-
-                    switch (final)
-                    {
-                        case 'H': // cursor position ESC[row;colH or ESC[H
-                        {
-                            var parts = param.Split(';');
-                            if (parts.Length == 2 &&
-                                int.TryParse(parts[0], out int r) &&
-                                int.TryParse(parts[1], out int c))
-                            {
-                                _cursorRow = r - 1;
-                                _cursorCol = c - 1;
-                            }
-                            else
-                            {
-                                _cursorRow = 0;
-                                _cursorCol = 0;
-                            }
-                            break;
-                        }
-                        case 'K': // erase in line: ESC[K or ESC[0K = erase to end; ESC[2K = erase whole line
-                        {
-                            if (param is "2")
-                            {
-                                for (var c = 0; c < Width; c++)
-                                    if (_cursorRow >= 0 && _cursorRow < Height)
-                                        _screen[_cursorRow, c] = ' ';
-                            }
-                            else // 0 or empty = erase to end of line
-                            {
-                                for (var c = _cursorCol; c < Width; c++)
-                                    if (_cursorRow >= 0 && _cursorRow < Height && c >= 0)
-                                        _screen[_cursorRow, c] = ' ';
-                            }
-                            break;
-                        }
-                        case 'J': // erase in display: ESC[2J = clear screen
-                        {
-                            if (param is "2" or "")
-                            {
-                                for (var r = 0; r < Height; r++)
-                                    for (var c = 0; c < Width; c++)
-                                        _screen[r, c] = ' ';
-                            }
-                            break;
-                        }
-                        // All other sequences (color, bold, etc.) — skip
-                    }
-                    i = j + 1;
-                }
-                else { i++; }
-            }
-            else if (ansi[i] == '\x1b')
-            {
-                // Non-CSI escape — skip until end of sequence
-                int j = i + 1;
-                while (j < ansi.Length && ansi[j] < '@') j++;
-                i = j + 1;
-            }
-            else
-            {
-                var ch = ansi[i];
-                if (ch == '\n')
-                {
-                    _cursorRow++;
-                    _cursorCol = 0;
-                }
-                else if (ch == '\r')
-                {
-                    _cursorCol = 0;
-                }
-                else
-                {
-                    if (_cursorRow >= 0 && _cursorRow < Height &&
-                        _cursorCol >= 0 && _cursorCol < Width)
-                        _screen[_cursorRow, _cursorCol] = ch;
-                    _cursorCol++;
-                }
-                i++;
-            }
-        }
     }
 }
