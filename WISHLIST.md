@@ -172,6 +172,21 @@ mode for the same reason. Frames drawn before the answer arrives go out unwrappe
 libghostty-vt answers `CSI ? 2026 ; 2 $ y`; a test runs an app on it and checks that the
 mode is off after every frame.
 
+### 34. End an app whose input has closed
+
+When `AnsiTerminalOptions.Input` reaches end of stream — an SSH client disconnects, a
+socket closes — the input loop stops, but `App.Run` keeps running: it draws frames
+nobody sees, and its `Task` never completes, so a host serving many connections leaks one
+app per disconnect. Found building `samples/ConsoleForge.SocketServer`, which works
+around it in sample code: a stream wrapper that notices end of input or a failed write,
+and a wrapper model whose `Init` command waits for that and returns `QuitMsg`.
+
+**Proposal:** surface end of input as a message the model sees (an `InputClosedMsg`, say)
+whose default handling quits, so a model can still save state first — the same shape as
+an interrupt. A failed write on `Output` should end the app the same way. The console is
+unaffected: stdin closing there already means the session is gone. Then drop the
+sample's workaround.
+
 ### Styling
 
 ### 22. Styled spans inside one block of text
