@@ -133,7 +133,7 @@ environment.
 host instead of probed, and resize delivered by the host as `WindowResizeMsg`. Check
 first how much of `AnsiTerminal` assumes `Console`.
 
-**Fixed (Unreleased):** the colour profile is the terminal's to state. `ITerminal` gained
+**Fixed in 0.6.0:** the colour profile is the terminal's to state. `ITerminal` gained
 `ColorProfile`, a default member returning null, which leaves `App` detecting from the
 local environment as before; `App` now resolves the profile once the terminal exists, so
 the default console terminal created inside `Run` goes the same way. An `AnsiTerminal` on
@@ -160,7 +160,7 @@ between begin and end markers. Bubble Tea v2 and ratatui both use it.
 terminal supports it, detected with a `DECRQM` probe alongside the existing
 `TerminalProbe`. Touches `Renderer`, so Tier 3 applies.
 
-**Fixed (Unreleased):** detected by the terminal itself rather than by `TerminalProbe`, so
+**Fixed in 0.6.0:** detected by the terminal itself rather than by `TerminalProbe`, so
 no `App.Run` parameter and nothing for an application to pass along. `AnsiTerminal` sends
 `DECRQM` (`CSI ? 2026 $ p`) on entering raw mode, without waiting; the input loop takes
 the `DECRPM` answer in like any other reply, never as keys. Reset or set (2, 1) turns
@@ -367,7 +367,7 @@ split width expectations by target, which is worth it only for consumers held on
   (GB9c) and `width/devanagari-conjunct` starts failing, which means delete it. Verify
   the runtime's Unicode version first rather than assume it.
 
-**Fixed (Unreleased):** everything but `ConsoleForge.SourceGen` targets `net10.0`; CI,
+**Fixed in 0.6.0:** everything but `ConsoleForge.SourceGen` targets `net10.0`; CI,
 the publish and docs workflows set up `10.x`, and `AGENTS.md` says net10.0. Two findings:
 
 - .NET 10.0.15's `StringInfo` segments as .NET 8's did: `क्षि` is still two clusters and
@@ -427,3 +427,6 @@ What each gap turned out to be, and what shipped.
 | 0.5.0 | Components could not declare subscriptions (item 1): only the root's `IHasSubscriptions` was consulted, so pages fell back to self-re-arming `Cmd.Tick` chains that died when a modal swallowed a tick. The proposal's explicit-composition variant landed, shaped on Elm's `Sub.batch`/`Sub.map` and Elmish's `Sub.map "prefix"`: `Component.Subscriptions(prefix, child, map?)`, `Sub.Batch`, `Sub.Map`. The framework still asks only the root — it does not walk the model looking for components — so what runs stays the parent's decision and visible in one method. |
 | 0.5.0 | A widget's viewport height never reached the model (item 9), so PlexTui hard-coded `ViewportRows = 20`, and the Gallery `viewportHeight: 12`. `RegionChangedMsg(FocusKey, Region)` landed as proposed: after each frame, a `RegionReporter` compares every keyed focusable's region with the last one reported and posts only what appeared, moved or resized — the push model of the web's `ResizeObserver`, keyed the way `FocusRequestedMsg` already is; Elm itself would pull with a `Browser.Dom.getElement` task, which suits a DOM the runtime does not own. Converges: an unchanged layout reports nothing, so a model that stores the height and re-renders gets no second message. |
 | 0.5.1 | Text was measured a code point at a time where a terminal with grapheme clustering (mode 2027, Ghostty's default) draws a cluster as one cell (item 32), so a ZWJ sequence, skin-toned emoji, keycap or Hangul jamo run measured wider or narrower than drawn, the rest of its row sat where the frame diff did not think it was, and its last cells went unstyled. `TextUtils.NextCluster` segments with .NET and sizes each cluster by ghostty's rule, for measuring, wrapping and `RenderContext.Write` alike. Found by the differential tests against libghostty-vt 1.0.2, which also found the UTF-8 output and duplicate Kitty upload fixes that ship with it. Two .NET 8 segmentation gaps stay open under item 32. |
+| 0.6.0 | A frame reached the terminal in several writes, so over SSH or under tmux the screen could show half of one (item 21). `AnsiTerminal` asks for synchronized output (mode 2026) with `DECRQM` on entering raw mode and, once the terminal says it can, `Renderer.Flush` holds each frame between `?2026h` and `?2026l`. The cursor's show and hide had bypassed the output buffer and reached the terminal ahead of the frame; they now go through it, inside the held frame. Checked against libghostty-vt, which answers `?2026;2$y`. |
+| 0.6.0 | An app on host streams took its colour profile from this server's `COLORTERM` and `TERM` (item 20), so a server started from a truecolor terminal sent 24-bit colour to clients that could not show it. The terminal now states its profile (`ITerminal.ColorProfile`, set through `AnsiTerminalOptions.ColorProfile`, 16 colours when the host gives none), and `ColorProfiles.FromEnvironment` maps a client's reported variables. `samples/ConsoleForge.SocketServer` serves the Gallery over TCP with it. |
+| 0.6.0 | ConsoleForge targeted `net8.0`, out of support since November 2026 (item 33). It targets `net10.0` now; the generator stays `netstandard2.0`. |

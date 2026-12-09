@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.6.0]
+
 ### Added
 
 - Synchronized output (mode 2026): on terminals that support it, each frame is held off
