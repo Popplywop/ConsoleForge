@@ -52,6 +52,8 @@
     <ProjectReference Include="..\..\src\ConsoleForge\ConsoleForge.csproj" />
     <!-- Ghostty tests render a real Gallery frame; the sample grants internals access. -->
     <ProjectReference Include="..\..\samples\ConsoleForge.Gallery\ConsoleForge.Gallery.csproj" />
+    <!-- End-to-end test of serving an app over TCP. -->
+    <ProjectReference Include="..\..\samples\ConsoleForge.SocketServer\ConsoleForge.SocketServer.csproj" />
   </ItemGroup>
 
 </Project>

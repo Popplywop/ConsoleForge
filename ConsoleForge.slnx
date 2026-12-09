@@ -12,5 +12,6 @@
     <Project Path="samples/ConsoleForge.TodoApp/ConsoleForge.TodoApp.csproj" />
     <Project Path="samples/ConsoleForge.SysMonitor/ConsoleForge.SysMonitor.csproj" />
     <Project Path="samples/ConsoleForge.Gallery/ConsoleForge.Gallery.csproj" />
+    <Project Path="samples/ConsoleForge.SocketServer/ConsoleForge.SocketServer.csproj" />
   </Folder>
 </Solution>

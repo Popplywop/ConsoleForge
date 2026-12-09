@@ -53,4 +53,14 @@ public sealed class AnsiTerminalOptions
     /// <see cref="Output"/> and <see cref="Input"/> are the process console.
     /// </summary>
     public bool OwnsRawMode { get; init; }
+
+    /// <summary>
+    /// The colours the remote terminal can show, usually from the <c>TERM</c> and
+    /// <c>COLORTERM</c> it reported, through
+    /// <see cref="Styling.ColorProfiles.FromEnvironment"/>. Null means
+    /// <see cref="Styling.ColorProfile.Ansi"/>: this process's own environment describes
+    /// the server, not the client, so it is never consulted, and 16 colours is what almost
+    /// every terminal shows.
+    /// </summary>
+    public Styling.ColorProfile? ColorProfile { get; init; }
 }

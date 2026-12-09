@@ -127,12 +127,28 @@ seam; no separate stream-backed `ITerminal` was needed.
 `TerminalCapabilities.Detect(AnsiTerminal, fallback)` asks the remote terminal for Kitty
 graphics over those streams, through the terminal's own input reader, and takes tmux and
 whatever goes unanswered from the host's `fallback` rather than this process's
-environment. **Still open:** the colour profile (`App` still reads the local `COLORTERM`
-and `TERM`), and an SSH sample that serves an app over a real channel.
+environment.
 
 **Proposal:** a stream-backed `ITerminal` with capabilities and size supplied by the
 host instead of probed, and resize delivered by the host as `WindowResizeMsg`. Check
 first how much of `AnsiTerminal` assumes `Console`.
+
+**Fixed (Unreleased):** the colour profile is the terminal's to state. `ITerminal` gained
+`ColorProfile`, a default member returning null, which leaves `App` detecting from the
+local environment as before; `App` now resolves the profile once the terminal exists, so
+the default console terminal created inside `Run` goes the same way. An `AnsiTerminal` on
+host streams returns `AnsiTerminalOptions.ColorProfile`, or `Ansi` when the host gave
+none, and never reads this process's variables; the console one returns null. The rule
+itself moved into `ColorProfiles.FromEnvironment(term, colorTerm)`, pure, which `App`
+calls with the local values and a host with the client's; `WT_SESSION` stays a local-only
+check. `VirtualTerminal` and `GhosttyTerminal` state TrueColor, so no app-driven test
+draws with the developer's terminal (none did depend on it: the suite passed under
+`TERM=dumb`, `xterm` and `xterm-256color`+`truecolor` before the change).
+The sample is `samples/ConsoleForge.SocketServer`, plain TCP on loopback rather than SSH,
+which would have needed an SSH library: a first handshake line carries `TERM`,
+`COLORTERM` and the size, and `connect.sh` drives it with `socat`. **Not done:** `socat`
+does not pass on a window resize. The server could ask with `CSI 18 t` and read the
+`CSI 8 ; rows ; cols t` reply, or the handshake could grow an out-of-band resize message.
 
 ### 21. Synchronized output
 

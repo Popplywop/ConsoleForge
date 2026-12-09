@@ -18,6 +18,8 @@
   <ItemGroup>
     <!-- GalleryModel is internal; the ghostty tests render its frames through a real terminal engine. -->
     <InternalsVisibleTo Include="ConsoleForge.Tests" />
+    <!-- The socket sample serves the Gallery's model to each connection. -->
+    <InternalsVisibleTo Include="ConsoleForge.SocketServer" />
   </ItemGroup>
 
 </Project>

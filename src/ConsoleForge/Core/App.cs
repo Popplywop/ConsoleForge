@@ -22,7 +22,11 @@ public sealed class App
     private bool _enableMouse;
     private bool _enableBracketedPaste;
 
-    /// <summary>Detected color capability of the current terminal.</summary>
+    /// <summary>
+    /// Color capability of the terminal being drawn on: the terminal's own
+    /// <see cref="ITerminal.ColorProfile"/> when it states one, otherwise detected from
+    /// this process's environment. Set when <see cref="Run"/> starts.
+    /// </summary>
     public ColorProfile ColorProfile { get; private set; } = ColorProfile.TrueColor;
     private ITerminal? _terminal;
     private readonly Channel<IMsg> _channel = Channel.CreateUnbounded<IMsg>();
@@ -64,7 +68,6 @@ public sealed class App
         var program = new App
         {
             _theme = theme ?? Theme.Default,
-            ColorProfile = DetectColorProfile(),
             _enableMouse = enableMouse,
             _enableBracketedPaste = enableBracketedPaste,
             _time = timeProvider ?? TimeProvider.System
@@ -99,6 +102,7 @@ public sealed class App
     {
         var ownTerminal = terminal is null;
         _terminal = terminal ?? new AnsiTerminal();
+        ColorProfile = ResolveColorProfile(_terminal, Environment.GetEnvironmentVariable);
 
         try
         {
@@ -634,21 +638,19 @@ public sealed class App
 
     // ── Color profile detection ───────────────────────────────────────
 
-    private static ColorProfile DetectColorProfile()
+    /// <summary>
+    /// The terminal's own profile when it states one. Otherwise this process's environment,
+    /// read through <paramref name="getEnvironmentVariable"/> so tests need not change it.
+    /// </summary>
+    internal static ColorProfile ResolveColorProfile(ITerminal terminal, Func<string, string?> getEnvironmentVariable)
     {
-        // Windows Terminal sets WT_SESSION; treat as TrueColor.
-        if (OperatingSystem.IsWindows() &&
-            Environment.GetEnvironmentVariable("WT_SESSION") is { Length: > 0 })
+        if (terminal.ColorProfile is { } stated) return stated;
+
+        // Windows Terminal sets WT_SESSION but no COLORTERM. Only ever local: it says
+        // which window this process runs in, which no remote client can tell us.
+        if (OperatingSystem.IsWindows() && getEnvironmentVariable("WT_SESSION") is { Length: > 0 })
             return ColorProfile.TrueColor;
 
-        var colorterm = Environment.GetEnvironmentVariable("COLORTERM") ?? "";
-        if (colorterm.Equals("truecolor", StringComparison.OrdinalIgnoreCase) ||
-            colorterm.Equals("24bit", StringComparison.OrdinalIgnoreCase))
-            return ColorProfile.TrueColor;
-
-        var term = Environment.GetEnvironmentVariable("TERM") ?? "";
-        return term.Contains("256color", StringComparison.OrdinalIgnoreCase)
-            ? ColorProfile.Ansi256
-            : term.Length > 0 && !term.Equals("dumb", StringComparison.OrdinalIgnoreCase) ? ColorProfile.Ansi : ColorProfile.NoColor;
+        return ColorProfiles.FromEnvironment(getEnvironmentVariable("TERM"), getEnvironmentVariable("COLORTERM"));
     }
 }

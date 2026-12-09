@@ -19,6 +19,24 @@ marked **Breaking**.
   `ITerminal.BeginSynchronizedUpdate` and `EndSynchronizedUpdate` are new default no-op
   members, so other implementations are unaffected; `Renderer.Flush` calls them around
   every frame, ending the update even when a write throws.
+- `ITerminal.ColorProfile`, a default member returning null: a terminal that knows its
+  colour support better than this process's environment states it, and `App` uses it in
+  place of detecting from `COLORTERM` and `TERM`. `AnsiTerminalOptions.ColorProfile` sets
+  it for a terminal on host streams, and the pure
+  `ColorProfiles.FromEnvironment(term, colorTerm)` turns the `TERM` and `COLORTERM` a
+  remote client reported into a profile, by the rule `App` applies to the local ones.
+- `samples/ConsoleForge.SocketServer`: the Gallery served over TCP on 127.0.0.1, one
+  `AnsiTerminal` and `App.Run` per connection. The client's first line carries its `TERM`,
+  `COLORTERM` and size; `connect.sh` sends it and hands the terminal to `socat`. Resizing
+  the client's window is not passed on.
+
+### Fixed
+
+- An app on an `AnsiTerminal` over host streams (SSH, a socket) drew in the colours this
+  process's own `COLORTERM` and `TERM` allowed, which describe the server, not the remote
+  terminal: a server started from a truecolor terminal sent 24-bit colour to clients that
+  could not show it. Such a terminal now draws with `AnsiTerminalOptions.ColorProfile`,
+  and with 16 colours when the host gives none. The console is unchanged.
 
 ### Changed
 

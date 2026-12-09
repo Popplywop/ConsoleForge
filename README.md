@@ -244,12 +244,15 @@ app runs on any byte channel — an SSH session, a pty, a test harness — with 
 UTF-8 output and the same input decoding (keys, mouse, paste, terminal replies):
 
 ```csharp
-// channel: a Stream to the remote terminal; (cols, rows) from the pty request.
+// channel: a Stream to the remote terminal; (cols, rows) and remoteTerm from the pty
+// request, remoteColorTerm from the client's env request (often not sent).
 var terminal = new AnsiTerminal(new AnsiTerminalOptions
 {
     Output  = channel,
     Input   = channel,
     GetSize = () => new Size(cols, rows),
+    // What the client's terminal can show. Left null, it is 16 colours.
+    ColorProfile = ColorProfiles.FromEnvironment(remoteTerm, remoteColorTerm),
     // OwnsRawMode = false (the default): the client's terminal is already raw,
     // and this process's own console is left alone.
 });
@@ -261,8 +264,18 @@ using (terminal) await App.Run(model, terminal);
 ```
 
 `Dispose` stops reading `Input` and returns once the input thread has ended, even if a
-read is blocked; it disposes neither stream. Color support is still detected from this
-process's environment (`COLORTERM`, `TERM`), not asked of the remote terminal.
+read is blocked; it disposes neither stream.
+
+Colours come from `ColorProfile`, never from this process's `COLORTERM` and `TERM`, which
+describe the server rather than the client's terminal. `ColorProfiles.FromEnvironment`
+applies the same rule `App` uses for the console to whatever the client reported; with no
+profile the terminal draws 16 colours, which almost every terminal shows. Any `ITerminal`
+can state its own profile the same way, through `ITerminal.ColorProfile`; null, the
+default, leaves `App` to read the local environment.
+
+[`samples/ConsoleForge.SocketServer`](samples/ConsoleForge.SocketServer/) puts this
+together: it serves the Gallery over TCP on loopback, one `AnsiTerminal` and `App.Run` per
+connection, with the client's `TERM`, `COLORTERM` and size sent in a first line.
 
 To find out whether the remote terminal draws Kitty graphics, ask it, after creating the
 terminal and before `App.Run`:
@@ -527,6 +540,7 @@ prefix (`"page/spinner"`).
 | [`ConsoleForge.Gallery`](samples/ConsoleForge.Gallery/) | Widget showcase — widgets, 6 themes, mouse support, IComponent pages |
 | [`ConsoleForge.TodoApp`](samples/ConsoleForge.TodoApp/) | Todo list — browse, add, toggle, delete |
 | [`ConsoleForge.SysMonitor`](samples/ConsoleForge.SysMonitor/) | Live system stats via async subscriptions |
+| [`ConsoleForge.SocketServer`](samples/ConsoleForge.SocketServer/) | The Gallery served over TCP, one app per connection, in each client's own colours |
 
 ```bash
 dotnet run --project samples/ConsoleForge.Gallery
@@ -542,7 +556,7 @@ src/ConsoleForge/
   Layout/     IWidget, IContainer, IFocusable, IMeasurable, ISingleBodyWidget,
               ILayeredContainer, IRawEscapePayload, LayoutEngine, LayoutSolver,
               RenderContext, SubRenderContext, TextUtils, SizeConstraint, Region
-  Styling/    Style, Theme, ThemeExtensions, Color, Borders, BorderSpec, ColorProfile
+  Styling/    Style, Theme, ThemeExtensions, Color, Borders, BorderSpec, ColorProfile, ColorProfiles
   Terminal/   ITerminal, AnsiTerminal, AnsiTerminalOptions, InputDecoder, StdinReader,
               TerminalCapabilities, TerminalProbe, KittyProtocol, Termios (Unix),
               WindowsConsole
@@ -560,6 +574,7 @@ samples/
   ConsoleForge.Gallery/          Widget browser with IComponent page architecture
   ConsoleForge.SysMonitor/       System monitor dashboard
   ConsoleForge.TodoApp/          Todo list app
+  ConsoleForge.SocketServer/     The Gallery served over TCP on loopback
 ```
 
 ## Building
