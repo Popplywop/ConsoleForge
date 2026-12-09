@@ -60,8 +60,14 @@ public sealed class GhosttyTerminal : ITerminal
     /// <see cref="AnsiTerminal.KittyKeyboard"/>: whether raw mode asks for the Kitty
     /// keyboard protocol, which changes what ghostty's key encoder sends.
     /// </param>
+    /// <param name="colorProfile">
+    /// What the terminal reports to the app, as a host would from the client's
+    /// <c>TERM</c>/<c>COLORTERM</c>. TrueColor, which ghostty shows, so frames never depend
+    /// on the terminal the tests run in.
+    /// </param>
     /// <exception cref="InvalidOperationException">libghostty-vt cannot be loaded.</exception>
-    public GhosttyTerminal(int width = 80, int height = 24, bool graphemeClustering = false, bool kittyKeyboard = true)
+    public GhosttyTerminal(int width = 80, int height = 24, bool graphemeClustering = false, bool kittyKeyboard = true,
+        Styling.ColorProfile colorProfile = Styling.ColorProfile.TrueColor)
     {
         _size = new Size(width, height);
         _screen = new GhosttyScreen(width, height);
@@ -72,6 +78,7 @@ public sealed class GhosttyTerminal : ITerminal
             Output = new ScreenStream(_screen, AfterWrite),
             Input = _inputReader,
             GetSize = () => _size,
+            ColorProfile = colorProfile,
         })
         {
             KittyKeyboard = kittyKeyboard,
@@ -146,6 +153,9 @@ public sealed class GhosttyTerminal : ITerminal
 
     /// <inheritdoc/>
     public void DisableBracketedPaste() => _terminal.DisableBracketedPaste();
+
+    /// <inheritdoc/>
+    public Styling.ColorProfile? ColorProfile => _terminal.ColorProfile;
 
     /// <inheritdoc/>
     public void BeginSynchronizedUpdate() => _terminal.BeginSynchronizedUpdate();

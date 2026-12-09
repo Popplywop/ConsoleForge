@@ -200,6 +200,13 @@ public sealed class VirtualTerminal : ITerminal
         lock (_screenGate) _screen.SetDecMode(2004, false);
     }
 
+    /// <summary>
+    /// TrueColor unless a test says otherwise, so an app run here never draws with
+    /// whatever terminal the developer or CI happens to run the tests in. Null asks
+    /// <c>App</c> to detect from the environment, as the console does.
+    /// </summary>
+    public Styling.ColorProfile? ColorProfile { get; init; } = Styling.ColorProfile.TrueColor;
+
     /// <summary>Synchronized updates begun, and ended; equal outside a frame.</summary>
     public int SynchronizedUpdatesBegun { get; private set; }
 

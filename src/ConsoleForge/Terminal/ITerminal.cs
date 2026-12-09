@@ -80,6 +80,15 @@ public interface ITerminal : IDisposable
     /// <summary>Disable bracketed paste. The default does nothing.</summary>
     void DisableBracketedPaste() { }
 
+    /// <summary>
+    /// The colours this terminal can show, when it knows better than the process
+    /// environment. Null, the default, leaves <see cref="Core.App"/> to detect the profile
+    /// from this process's own <c>COLORTERM</c> and <c>TERM</c>, which is right only when
+    /// the terminal is the one the process was started in. A terminal on a remote
+    /// client's streams states it, because those variables describe the server.
+    /// </summary>
+    Styling.ColorProfile? ColorProfile => null;
+
     // ── Synchronized output ─────────────────────────────────────────
     /// <summary>
     /// Mark the start of a frame: the terminal holds what follows off the screen until

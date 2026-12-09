@@ -111,6 +111,7 @@ public sealed class AnsiTerminal : ITerminal
         _out = CreateWriter(options.Output);
         _getSize = options.GetSize;
         _ownsRawMode = options.OwnsRawMode;
+        ColorProfile = options.ColorProfile ?? Styling.ColorProfile.Ansi;
         _streamInput = new StreamInputReader(options.Input);
     }
 
@@ -135,6 +136,13 @@ public sealed class AnsiTerminal : ITerminal
     /// </para>
     /// </summary>
     public bool KittyKeyboard { get; init; } = true;
+
+    /// <summary>
+    /// On host streams, <see cref="AnsiTerminalOptions.ColorProfile"/>, or
+    /// <see cref="Styling.ColorProfile.Ansi"/> when the host gave none. On the console,
+    /// null, so <see cref="Core.App"/> detects it from this process's environment.
+    /// </summary>
+    public Styling.ColorProfile? ColorProfile { get; }
 
     /// <inheritdoc/>
     public int Width => _getSize().Width;
