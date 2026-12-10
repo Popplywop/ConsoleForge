@@ -18,6 +18,12 @@ marked **Breaking**.
   breaks the line; a grapheme cluster straddling two spans takes the first one's style.
   A string converts to an unstyled span, so `StyledText.Of("Saved ", new("3", bold),
   " files")` reads as the sentence it draws.
+- `List.StyledItems` and `Table.StyledRows`, drawn in place of `Items` and `Rows` when
+  set. A span inherits from the row's style (and a table column's), so the selected row
+  keeps its highlight; `ListItemSelectedMsg` carries the item's plain text.
+- `TextBlock.Wrap` (default `true`) and `TextBlock.Ellipsis` (default `"…"`). With `Wrap`
+  off, each line stays on one row and one too wide is cut, ending in the ellipsis in the
+  style of the span it cuts; `Measure` reports the lines' own widths, up to the offer.
 
 ## [0.6.1]
 
