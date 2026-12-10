@@ -301,4 +301,41 @@ public class InlineViewportTests
         });
         Assert.Equal("enableMouse", ex.ParamName);
     }
+
+    /// <summary>A red image, with whatever capabilities it is given.</summary>
+    private sealed record ImageModel(Terminal.TerminalCapabilities? Capabilities) : IModel
+    {
+        public ICmd? Init() => null;
+
+        public (IModel Model, ICmd? Cmd) Update(IMsg msg) =>
+            msg is KeyMsg { Key: ConsoleKey.Q } ? (this, Cmd.Quit()) : (this, null);
+
+        public IWidget View()
+        {
+            var pixels = new byte[2 * 4 * 4];
+            for (int i = 0; i < pixels.Length; i += 4) (pixels[i], pixels[i + 3]) = (255, 255);
+            return new ImageWidget(new RgbaImageData(pixels, 2, 4), Capabilities);
+        }
+    }
+
+    [Fact]
+    public async Task An_image_without_Kitty_draws_in_half_blocks()
+    {
+        var terminal = await RunAndQuit(new VirtualTerminal(W, 6), Viewport.Inline(2), new ImageModel(null));
+
+        // The root takes the viewport's whole width, so the image scales to fill it.
+        Assert.All(Rows(terminal)[..2], row => Assert.Equal(new string('▀', W), row));
+    }
+
+    [Fact]
+    public async Task An_image_that_would_use_Kitty_draws_nothing()
+    {
+        // Kitty places images at absolute screen positions, which an inline viewport
+        // does not know, so its raw output is skipped; the docs tell apps to pass
+        // capabilities without Kitty when inline.
+        var terminal = await RunAndQuit(
+            new VirtualTerminal(W, 6), Viewport.Inline(2), new ImageModel(Terminal.TerminalCapabilities.WithKitty));
+
+        Assert.Equal(["", ""], Rows(terminal)[..2]);
+    }
 }

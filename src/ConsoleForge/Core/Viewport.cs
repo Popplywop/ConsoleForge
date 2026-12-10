@@ -16,7 +16,9 @@ namespace ConsoleForge.Core;
 /// Inline, the model's <see cref="WindowResizeMsg"/> carries the terminal's width and the
 /// viewport's height — for one sized to content, the most it can grow to. Mouse tracking
 /// is not available, since mouse reports give screen rows and the viewport does not know
-/// which screen row it starts on, and pixel images (<c>ImageWidget</c>) are not drawn.
+/// which screen row it starts on. For the same reason a Kitty graphics image is not drawn:
+/// give <c>ImageWidget</c> capabilities without <see cref="Terminal.TerminalCapabilities.SupportsKittyGraphics"/>
+/// (or none) and an RGBA image, and it draws in half-block cells instead.
 /// </para>
 /// <para>
 /// After a window resize the viewport is erased and redrawn. Between frames the cursor

@@ -70,7 +70,8 @@ last frame stays in scrollback, or `clearOnExit` erases it. `Inline()` with no h
 each frame to the root's measured height. A resize erases the viewport from its top-left,
 where the cursor waits between frames, and redraws. Not done: with a visible text cursor
 the frame's top is found by assuming rows did not re-wrap, so narrowing on ghostty or kitty
-can leave stale rows above the frame; mouse and pixel images are unavailable inline.
+can leave stale rows above the frame; mouse and Kitty graphics images are unavailable inline (half-block images work: pass
+`ImageWidget` capabilities without Kitty).
 `samples/ConsoleForge.InlineBuild` shows it.
 
 ### 15. Print permanent lines above an inline UI
