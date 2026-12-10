@@ -9,6 +9,18 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `AnsiTerminalOptions.SizeQueryInterval`, for a transport that cannot report a resize (a
+  raw socket relayed by `socat`): while in raw mode the terminal asks the client's
+  terminal its size with `CSI 18 t` every interval and sets mode 2048, under which a
+  terminal that supports it pushes each resize by itself. An answer differing from the
+  current size raises a resize, and `Width`/`Height` follow the terminal's answer rather
+  than `GetSize`. Off by default; replies never reach the model.
+  `AnsiTerminalOptions.TimeProvider` is the clock behind it.
+  `samples/ConsoleForge.SocketServer` uses it, so resizing the client's window now resizes
+  the app.
+
 ### Fixed
 
 - An app on an `AnsiTerminal` over host streams kept running after its client

@@ -59,6 +59,8 @@ public static class SocketHost
             GetSize = () => new Size(hello.Columns, hello.Rows),
             // The client's TERM and COLORTERM, never this server's.
             ColorProfile = ColorProfiles.FromEnvironment(hello.Term, hello.ColorTerm),
+            // socat carries bytes, not window sizes: ask the client's terminal instead.
+            SizeQueryInterval = TimeSpan.FromMilliseconds(500),
         });
 
         // No need to watch for the client leaving: the terminal sees its input end, or a

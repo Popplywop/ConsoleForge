@@ -35,6 +35,13 @@ public sealed class AnsiTerminal : ITerminal
     private const string SynchronizedUpdateBegin = "\x1b[?2026h";
     private const string SynchronizedUpdateEnd   = "\x1b[?2026l";
 
+    // Asking the terminal its size: CSI 18 t is answered with CSI 8 ; rows ; cols t. Mode
+    // 2048 has a terminal that knows it send CSI 48 ; rows ; cols ; … t on every resize by
+    // itself, so where it is supported the polling only confirms what was already pushed.
+    internal const string SizeQuery = "\x1b[18t";
+    internal const string ResizeReportsOn  = "\x1b[?2048h";
+    internal const string ResizeReportsOff = "\x1b[?2048l";
+
     // How often an idle input loop wakes to notice Dispose.
     private const int IdlePollMs = 100;
 
@@ -43,6 +50,13 @@ public sealed class AnsiTerminal : ITerminal
     private readonly TextWriter _out;
     private readonly Func<Size> _getSize;
     private readonly bool _ownsRawMode;
+
+    // Host streams only, and only when the host asked for it: see AnsiTerminalOptions.SizeQueryInterval.
+    private readonly TimeSpan? _sizeQueryInterval;
+    private readonly TimeProvider _timeProvider = TimeProvider.System;
+    private ITimer? _sizeQueryTimer;
+    private readonly object _sizeGate = new();
+    private Size? _reportedSize; // the terminal's own answer, once it has given one
 
     // Null on the console, where each raw-mode session opens the platform's stdin reader.
     private readonly StreamInputReader? _streamInput;
@@ -117,6 +131,12 @@ public sealed class AnsiTerminal : ITerminal
         _getSize = options.GetSize;
         _ownsRawMode = options.OwnsRawMode;
         ColorProfile = options.ColorProfile ?? Styling.ColorProfile.Ansi;
+        if (options.SizeQueryInterval is { } interval)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(interval, TimeSpan.Zero, nameof(options.SizeQueryInterval));
+            _sizeQueryInterval = interval;
+        }
+        _timeProvider = options.TimeProvider ?? TimeProvider.System;
     }
 
     private static TextWriter CreateWriter(Stream output) =>
@@ -149,9 +169,25 @@ public sealed class AnsiTerminal : ITerminal
     public Styling.ColorProfile? ColorProfile { get; }
 
     /// <inheritdoc/>
-    public int Width => _getSize().Width;
+    /// <remarks>
+    /// On host streams with <see cref="AnsiTerminalOptions.SizeQueryInterval"/> set, the size
+    /// the terminal last reported, once it has answered; until then, and otherwise,
+    /// <see cref="AnsiTerminalOptions.GetSize"/>.
+    /// </remarks>
+    public int Width => CurrentSize.Width;
     /// <inheritdoc/>
-    public int Height => _getSize().Height;
+    /// <remarks>As for <see cref="Width"/>.</remarks>
+    public int Height => CurrentSize.Height;
+
+    private Size CurrentSize
+    {
+        get
+        {
+            lock (_sizeGate)
+                if (_reportedSize is { } reported) return reported;
+            return _getSize();
+        }
+    }
 
     /// <inheritdoc/>
     public IObservable<InputEvent> Input => _inputSubject;
@@ -360,6 +396,46 @@ public sealed class AnsiTerminal : ITerminal
             _out.Write(SynchronizedOutputQuery);
             _out.Flush();
         }
+
+        if (_streamInput is not null && _sizeQueryInterval is { } interval)
+        {
+            _out.Write(ResizeReportsOn);
+            _out.Flush();
+            // The first query at once: the size the host started with may already be stale.
+            _sizeQueryTimer = _timeProvider.CreateTimer(_ => QuerySize(), null, TimeSpan.Zero, interval);
+        }
+    }
+
+    private void QuerySize()
+    {
+        if (_disposed || !_rawMode) return;
+        try
+        {
+            // One write, through the synchronized writer: it lands between frames, never
+            // inside one, since a frame also reaches the writer as a single write.
+            _out.Write(SizeQuery);
+            _out.Flush();
+        }
+        catch
+        {
+            // A timer thread has no one to report to; a gone client ends input anyway.
+        }
+    }
+
+    /// <summary>
+    /// The terminal said how big it is. A size different from the one the app is drawing at
+    /// is a resize, raised as one; the same size, which is most polls, changes nothing.
+    /// </summary>
+    private void OnSizeReport(WindowSizeReportEvent report)
+    {
+        var size = new Size(report.Width, report.Height);
+        Size previous;
+        lock (_sizeGate)
+        {
+            previous = _reportedSize ?? _getSize();
+            _reportedSize = size;
+        }
+        if (size != previous) RaiseResize(size.Width, size.Height);
     }
 
     /// <inheritdoc/>
@@ -367,6 +443,12 @@ public sealed class AnsiTerminal : ITerminal
     {
         if (!_rawMode) return;
 
+        if (_sizeQueryTimer is not null)
+        {
+            _sizeQueryTimer.Dispose();
+            _sizeQueryTimer = null;
+            _out.Write(ResizeReportsOff);
+        }
         PopKeyboardFlags();
         _out.Flush();
         Interlocked.Increment(ref _inputGeneration); // retire the reader
@@ -511,6 +593,11 @@ public sealed class AnsiTerminal : ITerminal
                 // evicted image (ENOENT); OK replies, device attributes and mode reports
                 // go nowhere.
                 if (ev is DeviceAttributesEvent) continue;
+                if (ev is WindowSizeReportEvent sizeReport)
+                {
+                    OnSizeReport(sizeReport);
+                    continue;
+                }
                 if (ev is ModeReportEvent report)
                 {
                     // 1 set or 2 reset: the terminal can hold frames. 0 unknown and 4

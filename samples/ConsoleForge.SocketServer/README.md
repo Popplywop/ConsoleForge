@@ -38,12 +38,15 @@ A line it cannot parse gets a one-line error and a closed connection.
 `connect.sh` sends that line from its own environment and `tput cols`/`tput lines`, then
 runs `socat -,raw,echo=0` on the same socket.
 
-## Known limit: resizing
+## Resizing
 
-`socat` carries bytes, not window sizes, so the app keeps the size the handshake gave it
-when the client's window changes. Restart the client after resizing.
+`socat` carries bytes, not window sizes, so the server asks the client's terminal instead:
+`AnsiTerminalOptions.SizeQueryInterval` sends `CSI 18 t` every half second, and sets mode
+2048, under which a terminal that supports it (Ghostty, kitty, foot) reports each resize
+by itself. Either answer that differs from the current size redraws the app at the new
+one. The handshake's size is what the app starts at, before the first answer.
 
-A possible follow-up: the server sends `CSI 18 t` and the client's terminal answers with
-`CSI 8 ; rows ; cols t`, which would also let it drop the size from the handshake. SSH
-avoids the problem altogether, since a window-change request is part of the protocol; a
-host calls `AnsiTerminal.NotifyResize` when one arrives.
+A terminal that answers neither (some turn window reports off) keeps the handshake's size;
+restart the client after resizing there. SSH avoids the question altogether, since a
+window-change request is part of the protocol; a host calls `AnsiTerminal.NotifyResize`
+when one arrives.

@@ -65,9 +65,15 @@ public sealed class GhosttyTerminal : ITerminal
     /// <c>TERM</c>/<c>COLORTERM</c>. TrueColor, which ghostty shows, so frames never depend
     /// on the terminal the tests run in.
     /// </param>
+    /// <param name="sizeQueryInterval">
+    /// <see cref="AnsiTerminalOptions.SizeQueryInterval"/>: asks ghostty its size, as a host
+    /// without resize notifications would. Null, the default, never asks.
+    /// </param>
+    /// <param name="time">The clock behind <paramref name="sizeQueryInterval"/>.</param>
     /// <exception cref="InvalidOperationException">libghostty-vt cannot be loaded.</exception>
     public GhosttyTerminal(int width = 80, int height = 24, bool graphemeClustering = false, bool kittyKeyboard = true,
-        Styling.ColorProfile colorProfile = Styling.ColorProfile.TrueColor)
+        Styling.ColorProfile colorProfile = Styling.ColorProfile.TrueColor,
+        TimeSpan? sizeQueryInterval = null, TimeProvider? time = null)
     {
         _size = new Size(width, height);
         _screen = new GhosttyScreen(width, height);
@@ -79,6 +85,8 @@ public sealed class GhosttyTerminal : ITerminal
             Input = _inputReader,
             GetSize = () => _size,
             ColorProfile = colorProfile,
+            SizeQueryInterval = sizeQueryInterval,
+            TimeProvider = time,
         })
         {
             KittyKeyboard = kittyKeyboard,
@@ -304,6 +312,16 @@ public sealed class GhosttyTerminal : ITerminal
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _injected.OnNext(new KeyInputEvent(key));
+    }
+
+    /// <summary>
+    /// Resizes the ghostty grid and tells nobody, as a client's window changing behind a
+    /// transport that does not carry resizes: the host's size stays what it was.
+    /// </summary>
+    public void ResizeScreenOnly(int newWidth, int newHeight)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _screen.Resize(newWidth, newHeight);
     }
 
     /// <summary>

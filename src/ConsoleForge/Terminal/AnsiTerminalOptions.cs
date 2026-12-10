@@ -67,4 +67,34 @@ public sealed class AnsiTerminalOptions
     /// every terminal shows.
     /// </summary>
     public Styling.ColorProfile? ColorProfile { get; init; }
+
+    /// <summary>
+    /// How often to ask the remote terminal its size (<c>CSI 18 t</c>), for a transport that
+    /// cannot report a resize itself — a raw socket relayed by <c>socat</c>, say. Null, the
+    /// default, never asks: a host that hears of resizes (an SSH window-change request)
+    /// calls <see cref="AnsiTerminal.NotifyResize"/> instead.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// While in raw mode the terminal asks once at once and then every interval, and also
+    /// sets mode 2048, under which a terminal that supports it reports every resize without
+    /// being asked. Once the terminal has answered, <see cref="AnsiTerminal.Width"/> and
+    /// <see cref="AnsiTerminal.Height"/> are its answer rather than <see cref="GetSize"/>, and
+    /// an answer that differs from the size being drawn at raises a resize, as
+    /// <see cref="AnsiTerminal.NotifyResize"/> would. The replies never reach the model.
+    /// </para>
+    /// <para>
+    /// A terminal that does not answer (some disable window reports) keeps the size
+    /// <see cref="GetSize"/> gives. Each query is six bytes and each answer about a dozen;
+    /// half a second is a reasonable interval.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">Not positive, when the terminal is created.</exception>
+    public TimeSpan? SizeQueryInterval { get; init; }
+
+    /// <summary>
+    /// The clock behind <see cref="SizeQueryInterval"/>. Defaults to
+    /// <see cref="System.TimeProvider.System"/>; tests pass a fake.
+    /// </summary>
+    public TimeProvider? TimeProvider { get; init; }
 }

@@ -150,6 +150,18 @@ which would have needed an SSH library: a first handshake line carries `TERM`,
 does not pass on a window resize. The server could ask with `CSI 18 t` and read the
 `CSI 8 ; rows ; cols t` reply, or the handshake could grow an out-of-band resize message.
 
+**Fixed in 0.6.1:** the asking, in the framework rather than the sample, so any host on a
+transport without resize messages can use it. `AnsiTerminalOptions.SizeQueryInterval`
+has the terminal send `CSI 18 t` at once and then every interval while in raw mode, on
+`AnsiTerminalOptions.TimeProvider`; `InputDecoder` reads the `CSI 8 ; rows ; cols t`
+answer, and the terminal keeps it from the model, takes it as its size over `GetSize`,
+and raises a resize when it differs. It also sets mode 2048, whose
+`CSI 48 ; rows ; cols ; ypx ; xpx t` reports decode the same way: libghostty-vt 1.0.2
+pushes those on resize but does not answer `CSI 18 t` at all, so the ghostty test covers
+the push and a pipe test the poll. The sample asks every 500 ms. The handshake keeps its
+size, as the size to draw the first frame at. Not tried against a real terminal through
+`socat`.
+
 ### 21. Synchronized output
 
 A large frame reaches the terminal in several writes, and under tmux or SSH the screen
@@ -443,3 +455,4 @@ What each gap turned out to be, and what shipped.
 | 0.6.0 | An app on host streams took its colour profile from this server's `COLORTERM` and `TERM` (item 20), so a server started from a truecolor terminal sent 24-bit colour to clients that could not show it. The terminal now states its profile (`ITerminal.ColorProfile`, set through `AnsiTerminalOptions.ColorProfile`, 16 colours when the host gives none), and `ColorProfiles.FromEnvironment` maps a client's reported variables. `samples/ConsoleForge.SocketServer` serves the Gallery over TCP with it. |
 | 0.6.0 | ConsoleForge targeted `net8.0`, out of support since November 2026 (item 33). It targets `net10.0` now; the generator stays `netstandard2.0`. |
 | 0.6.1 | An app on host streams outlived its client (item 34): input stopped, `App.Run` never returned, and a server leaked one app per disconnect. End of input or a failed write completes `ITerminal.Input`, the model gets `InputClosedMsg`, and the app ends once its commands have run, or after `App.InputClosedGrace`. |
+| 0.6.1 | A client's window resize never reached an app served over a raw socket (item 20). `AnsiTerminalOptions.SizeQueryInterval` asks the terminal its size with `CSI 18 t` and sets mode 2048; a differing answer is a resize. |

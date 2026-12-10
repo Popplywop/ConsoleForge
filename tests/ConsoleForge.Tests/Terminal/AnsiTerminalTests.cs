@@ -4,6 +4,7 @@ using System.Text;
 using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Terminal;
+using Microsoft.Extensions.Time.Testing;
 
 // note: not ConsoleForge.Tests.Terminal — that would shadow the
 // ConsoleForge.Terminal namespace for sibling tests using Terminal.* refs
@@ -107,7 +108,7 @@ public class AnsiTerminalTests
         public Size Size { get; set; } = new(80, 24);
         public AnsiTerminal Terminal { get; }
 
-        public PipeHost()
+        public PipeHost(TimeSpan? sizeQueryInterval = null, TimeProvider? time = null)
         {
             _reader = new AnonymousPipeClientStream(PipeDirection.In, _writer.ClientSafePipeHandle);
             Terminal = new AnsiTerminal(new AnsiTerminalOptions
@@ -115,6 +116,8 @@ public class AnsiTerminalTests
                 Output  = Output,
                 Input   = _reader,
                 GetSize = () => Size,
+                SizeQueryInterval = sizeQueryInterval,
+                TimeProvider = time,
             });
             Terminal.Input.Subscribe(_events.Add);
             Terminal.EnterRawMode();
@@ -236,6 +239,85 @@ public class AnsiTerminalTests
         host.Terminal.Flush();
 
         Assert.Equal(new UTF8Encoding(false).GetBytes("\x1b[1;1H┌─ é 😀"), host.Output.ToArray());
+    }
+
+    // ── Size queries (item 20) ────────────────────────────────────────────────
+
+    private static int Count(string haystack, string needle)
+    {
+        int n = 0;
+        for (int i = haystack.IndexOf(needle, StringComparison.Ordinal); i >= 0;
+             i = haystack.IndexOf(needle, i + needle.Length, StringComparison.Ordinal))
+            n++;
+        return n;
+    }
+
+    private static string Sent(PipeHost host) => Encoding.UTF8.GetString(host.Output.ToArray());
+
+    [Fact]
+    public void SizeQueries_AreOffByDefault()
+    {
+        using var host = new PipeHost();
+        Assert.DoesNotContain(AnsiTerminal.SizeQuery, Sent(host));
+        Assert.DoesNotContain(AnsiTerminal.ResizeReportsOn, Sent(host));
+    }
+
+    [Fact]
+    public void SizeQueries_AskAtOnce_ThenEveryInterval_UntilRawModeEnds()
+    {
+        var time = new FakeTimeProvider();
+        using var host = new PipeHost(TimeSpan.FromMilliseconds(500), time);
+        Assert.Contains(AnsiTerminal.ResizeReportsOn, Sent(host));
+        Assert.Equal(1, Count(Sent(host), AnsiTerminal.SizeQuery));
+
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(3, Count(Sent(host), AnsiTerminal.SizeQuery));
+
+        host.Terminal.ExitRawMode();
+        Assert.Contains(AnsiTerminal.ResizeReportsOff, Sent(host));
+        time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(3, Count(Sent(host), AnsiTerminal.SizeQuery));
+    }
+
+    [Fact]
+    public void SizeReport_ThatDiffers_IsAResize_AndBecomesTheSize()
+    {
+        using var host = new PipeHost(TimeSpan.FromMilliseconds(500), new FakeTimeProvider());
+        TerminalResizedEventArgs? raised = null;
+        using var resized = new ManualResetEventSlim();
+        host.Terminal.Resized += (_, e) => { raised = e; resized.Set(); };
+
+        host.Send("\x1b[8;50;132t");
+
+        Assert.Equal(new ResizeInputEvent(132, 50), host.Next());
+        // Raised on the input thread just after the event is posted.
+        Assert.True(resized.Wait(Patience, TestContext.Current.CancellationToken), "Resized was not raised");
+        Assert.NotNull(raised);
+        Assert.Equal((132, 50), (raised.Width, raised.Height));
+        // The host's GetSize still says 80x24: the terminal's own answer wins.
+        Assert.Equal((132, 50), (host.Terminal.Width, host.Terminal.Height));
+    }
+
+    [Fact]
+    public void SizeReport_ThatMatches_ChangesNothing()
+    {
+        using var host = new PipeHost(TimeSpan.FromMilliseconds(500), new FakeTimeProvider());
+
+        // The same size as GetSize, then the same again under mode 2048, then a key: only the key comes out.
+        host.Send("\x1b[8;24;80t\x1b[48;24;80;480;640tq");
+
+        Assert.Equal(new KeyMsg(ConsoleKey.Q, 'q'), Assert.IsType<KeyInputEvent>(host.Next()).Key);
+    }
+
+    [Fact]
+    public void SizeQueryInterval_MustBePositive()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output = new MemoryStream(), Input = new MemoryStream(), GetSize = () => new Size(80, 24),
+            SizeQueryInterval = TimeSpan.Zero,
+        }));
     }
 
     // ── Closing (item 34) ─────────────────────────────────────────────────────
