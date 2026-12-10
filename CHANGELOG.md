@@ -9,6 +9,16 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `StyledText`, an immutable run of `StyledSpan(string, Style)`, and `TextBlock.Styled`
+  (or `new TextBlock(StyledText)`) to draw it: a sentence with one bold word, or a log
+  line with a coloured level, is one widget that wraps as one text. Spans inherit what
+  their style leaves unset from the block's `Style`, then the theme; `'\n'` in any span
+  breaks the line; a grapheme cluster straddling two spans takes the first one's style.
+  A string converts to an unstyled span, so `StyledText.Of("Saved ", new("3", bold),
+  " files")` reads as the sentence it draws.
+
 ## [0.6.1]
 
 ### Added
