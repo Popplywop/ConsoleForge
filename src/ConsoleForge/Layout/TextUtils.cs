@@ -14,9 +14,10 @@ namespace ConsoleForge.Layout;
 /// as a terminal with grapheme clustering (mode 2027, Ghostty's default) draws it: a
 /// cluster is one cell, 1 or 2 columns wide, never split by truncation or wrapping. A ZWJ
 /// sequence, an emoji with a skin-tone modifier and a flag are each 2 columns, not the
-/// sum of their parts. Segmentation is .NET's, which follows Unicode 15.0 and so lacks the
-/// Indic conjunct rule (GB9c): a conjunct such as क्षि measures as two clusters where
-/// newer terminals draw one.
+/// sum of their parts. Segmentation is .NET's, corrected where it differs from ghostty's
+/// (Unicode 18, tailored): a virama joins the consonant after it, so a conjunct such as
+/// क्षि is one cluster, and a skin-tone modifier joins only an emoji that takes one, so
+/// a🏽 is two.
 /// <para>
 /// <b>Performance</b> — All methods use <see cref="Ascii"/>.<c>IsValid</c> (SIMD-vectorized in
 /// .NET 8) as the primary fast-path gate. For pure-ASCII strings (the common case for
@@ -53,7 +54,14 @@ public static class TextUtils
     // Kept out of line so the single-char path above inlines into the walkers.
     private static int NextMultiCharCluster(ReadOnlySpan<char> text, out int width)
     {
-        int length = StringInfo.GetNextTextElementLength(text);
+        // .NET's segmentation, then ghostty's two differences from it: a stray emoji
+        // modifier splits off, and a virama joins the consonant after it.
+        int length = GraphemeTailoring.SplitAtStrayModifier(text[..StringInfo.GetNextTextElementLength(text)]);
+        while (length < text.Length && GraphemeTailoring.JoinsNext(text[..length], text[length..]))
+        {
+            var rest = text[length..];
+            length += GraphemeTailoring.SplitAtStrayModifier(rest[..StringInfo.GetNextTextElementLength(rest)]);
+        }
         width = ClusterWidth(text[..length]);
         return length;
     }
@@ -78,7 +86,8 @@ public static class TextUtils
         char first = text[0];
         if (char.IsSurrogate(first)) return false;
         if (text.Length == 1) return true; // a border glyph, a lone CJK character
-        if (first == '\r' || IsPrepend(first)) return false;
+        // CR and a Prepend join what follows; so may a virama, when a consonant follows.
+        if (first == '\r' || IsPrepend(first) || GraphemeTailoring.IsLinker(first)) return false;
         char next = text[1];
         return next < 0x300 || NeverExtends(next);
     }

@@ -370,6 +370,29 @@ and it joins an emoji modifier to any base, where ghostty joins it only to an em
 than measured; that is the trade mode 2027 makes, and the only mode ConsoleForge's model
 targets.
 
+**Both gaps fixed in 0.6.1**, over .NET's segmentation rather than in place of it.
+`GraphemeTailoring` corrects `StringInfo`'s cluster at exactly the two places it differs
+from libghostty-vt, whose uucode segments by Unicode 18 and tailors one rule on purpose:
+a skin-tone modifier is split off unless the code point before it is an
+`Emoji_Modifier_Base` (uucode follows UTS #51, not UAX #29's Extend), and a cluster ending
+`InCB=Linker InCB=Extend*` is joined to a following `InCB=Consonant` cluster (GB9c in its
+Unicode 18 form, which no longer needs a consonant before the virama). Modifiers count as
+InCB=Extend in the data but not to uucode, so one between virama and consonant breaks the
+conjunct. Tables come from the uucode 0.2.0 UCD via `tools/unicode/grapheme-tailoring.py`.
+`VirtualScreen` had its own `StringInfo` call deciding what joins a cell; it now asks
+`TextUtils.NextCluster`, so the test terminal and the measurement share one rule. The
+width corpus gained 21 cases (conjunct chains, a lone virama, ZWJ/ZWNJ/mark/modifier after
+a virama, Bengali, Myanmar, a GCB=Other linker, modifiers after a letter, an indicator, a
+non-base pictograph, a mark, another modifier); 16 of them failed against the old rule, and
+`width/devanagari-conjunct` left the allowlist. Tier 3, `TextWidth` and `RenderTwenty*`,
+before in a worktree at the parent commit, then after, back to back: allocations
+byte-identical. The first version put CJK through a binary search (a range check for the
+lone-virama fast path spanned it) and cost `VisualWidth_NonAscii` +28%; with the linkers
+spelled out it is 382 → 424 ns, inside this machine's cross-run noise, which moved the
+ASCII-only `RenderTwentyWidgets_Cold`, unreachable by the change, by +16%.
+`VisualWidth_Clusters` 564 → 669 ns and the new `VisualWidth_Indic` 654 → 874 ns are the
+real price of the extra checks on multi-char clusters.
+
 ### Platform
 
 ### 33. Target .NET 10
@@ -456,3 +479,4 @@ What each gap turned out to be, and what shipped.
 | 0.6.0 | ConsoleForge targeted `net8.0`, out of support since November 2026 (item 33). It targets `net10.0` now; the generator stays `netstandard2.0`. |
 | 0.6.1 | An app on host streams outlived its client (item 34): input stopped, `App.Run` never returned, and a server leaked one app per disconnect. End of input or a failed write completes `ITerminal.Input`, the model gets `InputClosedMsg`, and the app ends once its commands have run, or after `App.InputClosedGrace`. |
 | 0.6.1 | A client's window resize never reached an app served over a raw socket (item 20). `AnsiTerminalOptions.SizeQueryInterval` asks the terminal its size with `CSI 18 t` and sets mode 2048; a differing answer is a resize. |
+| 0.6.1 | Two .NET segmentation gaps left text measured unlike ghostty draws it (item 32): an Indic conjunct (क्षि, 3 columns against 2) and a skin-tone modifier on a non-emoji (a🏽, 2 against 3). `GraphemeTailoring` corrects `StringInfo`'s clusters at both, from Unicode 18 tables. |
