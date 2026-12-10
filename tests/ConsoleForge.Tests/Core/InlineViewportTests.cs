@@ -44,7 +44,7 @@ public class InlineViewportTests
     private static string[] Rows(VirtualTerminal terminal) => [.. terminal.Lines.Select(l => l.TrimEnd())];
 
     private static async Task<VirtualTerminal> RunAndQuit(
-        VirtualTerminal terminal, Viewport viewport, Model? model = null, Func<VirtualTerminal, Task>? whileRunning = null)
+        VirtualTerminal terminal, Viewport viewport, IModel? model = null, Func<VirtualTerminal, Task>? whileRunning = null)
     {
         int baseline = terminal.FramesFlushed;
         var run = App.Run(model ?? new Model(), terminal, Theme.Dark, viewport: viewport);
@@ -143,6 +143,108 @@ public class InlineViewportTests
         await RunAndQuit(new VirtualTerminal(W, 8), Viewport.Inline(3), new Model(Seen: seen));
 
         Assert.Equal(new WindowResizeMsg(W, 3), seen.OfType<WindowResizeMsg>().First());
+    }
+
+    /// <summary>As many rows as <see cref="Count"/>; N adds one, D drops one, Q quits.</summary>
+    private sealed record Growing(int Count = 1, bool Measurable = true, bool OneBlock = false) : IModel
+    {
+        public ICmd? Init() => null;
+
+        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        {
+            KeyMsg { Key: ConsoleKey.Q } => (this, Cmd.Quit()),
+            KeyMsg { Key: ConsoleKey.N } => (this with { Count = Count + 1 }, null),
+            KeyMsg { Key: ConsoleKey.D } => (this with { Count = Count - 1 }, null),
+            _ => (this, null),
+        };
+
+        public IWidget View()
+        {
+            if (OneBlock)
+                return new TextBlock(string.Join("\n", Enumerable.Range(0, Count).Select(i => $"row {i}")));
+            var rows = new Container(Axis.Vertical,
+                [.. Enumerable.Range(0, Count).Select(i => (IWidget)new TextBlock($"row {i}"))]);
+            return Measurable ? rows : new Unmeasured("first");
+        }
+    }
+
+    /// <summary>Writes one line at its top without being <see cref="IMeasurable"/>.</summary>
+    private sealed record Unmeasured(string Text) : IWidget
+    {
+        public SizeConstraint Width => SizeConstraint.Flex(1);
+        public SizeConstraint Height => SizeConstraint.Flex(1);
+        public Style Style => Style.Default;
+        public void Render(IRenderContext ctx) => ctx.Write(ctx.Region.Col, ctx.Region.Row, Text, Style.Default);
+    }
+
+    private static async Task Press(VirtualTerminal terminal, ConsoleKey key)
+    {
+        int frames = terminal.FramesFlushed;
+        terminal.EnqueueKey(new KeyMsg(key, char.ToLowerInvariant((char)key)));
+        await terminal.WaitForFrames(frames + 1);
+    }
+
+    [Fact]
+    public async Task Sized_to_content_it_grows_and_shrinks_with_the_view()
+    {
+        var terminal = new VirtualTerminal(W, 8);
+        terminal.Write("$ demo\r\n");
+
+        await RunAndQuit(terminal, Viewport.Inline(), new Growing(), async t =>
+        {
+            Assert.Equal(["$ demo", "row 0", "", "", "", "", "", ""], Rows(t));
+
+            await Press(t, ConsoleKey.N);
+            await Press(t, ConsoleKey.N);
+            Assert.Equal(["$ demo", "row 0", "row 1", "row 2", "", "", "", ""], Rows(t));
+
+            await Press(t, ConsoleKey.D);
+            Assert.Equal(["$ demo", "row 0", "row 1", "", "", "", "", ""], Rows(t));
+        });
+
+        Assert.Equal((3, 0), terminal.Snapshot().Cursor);
+    }
+
+    [Fact]
+    public async Task Growing_at_the_bottom_scrolls_the_screen()
+    {
+        var terminal = new VirtualTerminal(W, 4);
+        terminal.Write("a\r\nb\r\nc\r\n");
+
+        await RunAndQuit(terminal, Viewport.Inline(), new Growing(), async t =>
+        {
+            Assert.Equal(["a", "b", "c", "row 0"], Rows(t));
+            await Press(t, ConsoleKey.N);
+            Assert.Equal(["b", "c", "row 0", "row 1"], Rows(t));
+        });
+
+        Assert.Equal(["c", "row 0", "row 1", ""], Rows(terminal));
+    }
+
+    [Fact]
+    public async Task Sized_to_content_it_stops_at_the_terminals_height()
+    {
+        var terminal = new VirtualTerminal(W, 4);
+
+        await RunAndQuit(terminal, Viewport.Inline(), new Growing(Count: 10, OneBlock: true), t =>
+        {
+            Assert.Equal("row 0|row 1|row 2|row 3", string.Join("|", Rows(t)));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task A_root_that_cannot_measure_itself_takes_the_terminals_height()
+    {
+        var terminal = new VirtualTerminal(W, 5);
+        terminal.Write("$ demo\r\n");
+
+        await RunAndQuit(terminal, Viewport.Inline(), new Growing(Measurable: false), t =>
+        {
+            // Five rows from the prompt's next line: the screen scrolled one to fit them.
+            Assert.Equal("first||||", string.Join("|", Rows(t)));
+            return Task.CompletedTask;
+        });
     }
 
     [Fact]

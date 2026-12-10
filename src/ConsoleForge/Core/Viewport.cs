@@ -14,9 +14,9 @@ namespace ConsoleForge.Core;
 /// </para>
 /// <para>
 /// Inline, the model's <see cref="WindowResizeMsg"/> carries the terminal's width and the
-/// viewport's height. Mouse tracking is not available, since mouse reports give screen
-/// rows and the viewport does not know which screen row it starts on, and pixel images
-/// (<c>ImageWidget</c>) are not drawn.
+/// viewport's height — for one sized to content, the most it can grow to. Mouse tracking
+/// is not available, since mouse reports give screen rows and the viewport does not know
+/// which screen row it starts on, and pixel images (<c>ImageWidget</c>) are not drawn.
 /// </para>
 /// </remarks>
 public sealed record Viewport
@@ -33,7 +33,10 @@ public sealed record Viewport
 
     /// <summary>A viewport under the shell prompt instead of the alternate screen.</summary>
     /// <param name="height">
-    /// Rows to draw, capped at the terminal's height. Null takes the terminal's height.
+    /// Rows to draw, capped at the terminal's height. Null sizes the viewport to its
+    /// content: each frame is as tall as the root widget measures
+    /// (<see cref="Layout.IMeasurable"/>), up to the terminal's height, growing and
+    /// shrinking with it. A root that cannot measure itself takes the terminal's height.
     /// </param>
     /// <param name="clearOnExit">
     /// Erase the viewport when the app ends, instead of leaving its last frame in place —
@@ -50,13 +53,16 @@ public sealed record Viewport
     /// <summary>True for a viewport made by <see cref="Inline"/>.</summary>
     public bool IsInline { get; }
 
-    /// <summary>The inline viewport's rows, or null to take the terminal's height. Null for <see cref="FullScreen"/>.</summary>
+    /// <summary>The inline viewport's rows, or null to size it to content. Null for <see cref="FullScreen"/>.</summary>
     public int? Height { get; }
 
     /// <summary>Whether an inline viewport is erased when the app ends.</summary>
     public bool ClearOnExit { get; }
 
-    /// <summary>The rows this viewport draws on a terminal <paramref name="terminalHeight"/> rows tall.</summary>
+    /// <summary>
+    /// The rows this viewport may draw on a terminal <paramref name="terminalHeight"/> rows
+    /// tall; one sized to content may use fewer.
+    /// </summary>
     internal int RowsOn(int terminalHeight) =>
         IsInline && Height is { } rows ? Math.Min(rows, terminalHeight) : terminalHeight;
 }

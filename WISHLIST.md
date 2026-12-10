@@ -67,8 +67,8 @@ origin, and on exit leaves the last frame in place rather than restoring the scr
 **Partly landed (Unreleased):** `App.Run(model, viewport: Viewport.Inline(height))` draws a
 fixed-height viewport under the prompt, rows addressed relative to the cursor so it needs
 no cursor-position query; the last frame stays in scrollback, or `clearOnExit` erases it.
-Still open: sizing to content (`Inline()` with no height takes the terminal's height for
-now), and a resize that reflows rows already drawn.
+`Inline()` with no height sizes each frame to the root's measured height. Still open: a
+resize that reflows rows already drawn.
 
 ### 15. Print permanent lines above an inline UI
 
@@ -409,6 +409,15 @@ spelled out it is 382 → 424 ns, inside this machine's cross-run noise, which m
 ASCII-only `RenderTwentyWidgets_Cold`, unreachable by the change, by +16%.
 `VisualWidth_Clusters` 564 → 669 ns and the new `VisualWidth_Indic` 654 → 874 ns are the
 real price of the extra checks on multi-char clusters.
+
+### 35. `Auto` children that overflow a `Container` collapse to one
+
+Ten one-row `TextBlock`s in a vertical `Container` offered four rows lay out as nine
+regions of height 0 and the last one at height 4, so only `row 9` is drawn. Expected: the
+first four rows, the rest clipped — what a single ten-line `TextBlock` does. Found while
+testing an inline viewport sized to content, which reaches it whenever the view is taller
+than the terminal; full screen reaches it the same way. The fix belongs in
+`LayoutSolver`'s `Auto` pass.
 
 ### Platform
 

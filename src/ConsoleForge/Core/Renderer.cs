@@ -86,11 +86,34 @@ internal sealed class Renderer
     // The viewport row the cursor is on, between frames.
     private int _cursorRow;
 
+    // Inline and sized to content: each frame is as tall as the root measures.
+    private bool _sizeToContent;
+
     /// <summary>
     /// Draw from here on into an inline viewport starting on the cursor's line, instead of
     /// addressing the screen from its top-left. Call before the first frame.
     /// </summary>
-    public void UseInlineViewport() => _inline = true;
+    /// <param name="sizeToContent">
+    /// Size each frame to the root's measured height, up to the height the frame is
+    /// rendered at, instead of filling that height.
+    /// </param>
+    public void UseInlineViewport(bool sizeToContent = false)
+    {
+        _inline = true;
+        _sizeToContent = sizeToContent;
+    }
+
+    /// <summary>
+    /// The rows a frame of <paramref name="root"/> takes when offered
+    /// <paramref name="height"/>: all of them, unless the inline viewport sizes to content
+    /// and the root can measure itself.
+    /// </summary>
+    private int FrameHeight(IWidget root, int width, int height)
+    {
+        if (!_sizeToContent || root is not IMeasurable measurable) return height;
+        // At least one row: a viewport of none has nowhere to leave the cursor.
+        return Math.Clamp(measurable.Measure(width, height).Height, 1, Math.Max(1, height));
+    }
 
     /// <summary>
     /// Sequences that end the inline viewport: the cursor to the start of the line under
@@ -212,6 +235,7 @@ internal sealed class Renderer
         _lastTheme  = theme;
 
         var root   = model.View();
+        height     = FrameHeight(root, width, height);
         var layout = LayoutEngine.ResolveInto(NextLayoutBuffer(), root, width, height);
         var rootRegion = layout.GetRegion(root) ?? new Region(0, 0, width, height);
 
@@ -249,6 +273,7 @@ internal sealed class Renderer
         _lastTheme  = theme;
         _isDirty    = false;
 
+        height         = FrameHeight(root, width, height);
         var layout     = LayoutEngine.ResolveInto(NextLayoutBuffer(), root, width, height);
         var rootRegion = layout.GetRegion(root) ?? new Region(0, 0, width, height);
 

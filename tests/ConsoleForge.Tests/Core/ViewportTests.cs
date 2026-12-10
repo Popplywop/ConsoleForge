@@ -18,7 +18,7 @@ public class ViewportTests
         Assert.Equal(expected, Viewport.Inline(height).RowsOn(terminalHeight));
 
     [Fact]
-    public void Inline_without_a_height_takes_the_terminals() =>
+    public void Inline_without_a_height_may_grow_to_the_terminals() =>
         Assert.Equal(24, Viewport.Inline().RowsOn(24));
 
     [Theory]

@@ -90,4 +90,55 @@ public sealed class InlineViewportGhosttyTests
         Assert.Equal(["$ pick", "", "", "", "", ""], Rows(terminal));
         Assert.Equal((1, 0), terminal.Screen.Cursor);
     }
+
+    /// <summary>As many rows as <see cref="Count"/>; N adds one, D drops one, Q quits.</summary>
+    private sealed record Growing(int Count = 1) : IModel
+    {
+        public ICmd? Init() => null;
+
+        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        {
+            KeyMsg { Key: ConsoleKey.Q } => (this, Cmd.Quit()),
+            KeyMsg { Key: ConsoleKey.N } => (this with { Count = Count + 1 }, null),
+            KeyMsg { Key: ConsoleKey.D } => (this with { Count = Count - 1 }, null),
+            _ => (this, null),
+        };
+
+        public IWidget View() => new Container(Axis.Vertical,
+            [.. Enumerable.Range(0, Count).Select(i => (IWidget)new TextBlock($"row {i}"))]);
+    }
+
+    private static async Task Press(GhosttyTerminal terminal, ConsoleKey key)
+    {
+        var frames = terminal.FramesFlushed;
+        terminal.EnqueueKey(new KeyMsg(key, char.ToLowerInvariant((char)key)));
+        await terminal.WaitForFrames(frames + 1);
+    }
+
+    [GhosttyFact]
+    public async Task Sized_to_content_it_grows_past_the_bottom_and_shrinks_back()
+    {
+        var terminal = new GhosttyTerminal(W, 4);
+        terminal.Write("a\r\nb\r\nc\r\n");
+        terminal.Flush();
+
+        var baseline = terminal.FramesFlushed;
+        var run = App.Run(new Growing(), terminal, Theme.Dark, viewport: Viewport.Inline());
+        await terminal.WaitForFrames(baseline + 1);
+        Assert.Equal(["a", "b", "c", "row 0"], Rows(terminal));
+
+        await Press(terminal, ConsoleKey.N);
+        await Press(terminal, ConsoleKey.N);
+        Assert.Equal(["c", "row 0", "row 1", "row 2"], Rows(terminal));
+
+        await Press(terminal, ConsoleKey.D);
+        Assert.Equal(["c", "row 0", "row 1", ""], Rows(terminal));
+
+        terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
+        await run;
+        terminal.Dispose();
+
+        Assert.Equal(["c", "row 0", "row 1", ""], Rows(terminal));
+        Assert.Equal((3, 0), terminal.Screen.Cursor);
+    }
 }

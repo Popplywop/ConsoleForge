@@ -15,8 +15,10 @@ marked **Breaking**.
   rows under the shell prompt instead of on the alternate screen, and leaves its last
   frame in scrollback with the cursor on the line below, or erases it with
   `Viewport.Inline(clearOnExit: true)`. The viewport starts on the cursor's line and
-  scrolls the screen up when there is not enough room below it. The model's
-  `WindowResizeMsg` carries the viewport's height. Mouse tracking is refused and pixel
+  scrolls the screen up when there is not enough room below it. With no height,
+  `Viewport.Inline()` sizes each frame to the root widget's measured height, up to the
+  terminal's, growing and shrinking with the view. The model's `WindowResizeMsg` carries
+  the viewport's height, or for one sized to content the most it can grow to. Mouse tracking is refused and pixel
   images are not drawn inline.
 - `StyledText`, an immutable run of `StyledSpan(string, Style)`, and `TextBlock.Styled`
   (or `new TextBlock(StyledText)`) to draw it: a sentence with one bold word, or a log

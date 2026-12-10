@@ -144,7 +144,7 @@ public sealed class App
         try
         {
             _terminal.EnterRawMode();
-            if (_viewport.IsInline) _renderer.UseInlineViewport();
+            if (_viewport.IsInline) _renderer.UseInlineViewport(sizeToContent: _viewport.Height is null);
             else _terminal.EnterAlternateScreen();
             // Hide cursor once for the whole session — shown again in finally
             _terminal.SetCursorVisible(false);
