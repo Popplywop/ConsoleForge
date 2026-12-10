@@ -187,6 +187,18 @@ an interrupt. A failed write on `Output` should end the app the same way. The co
 unaffected: stdin closing there already means the session is gone. Then drop the
 sample's workaround.
 
+**Fixed in 0.6.1:** end of input, a failed read and a failed write all take one path. A
+write that fails stops the stream reader, and the input loop, on finding the reader
+closed while not disposed, completes `ITerminal.Input`; `App` turns completion (or an
+error) into `InputClosedMsg`. There was no interrupt message to copy, so the default is
+"deliver, then quit": the model sees the message and its command runs, but the app ends
+whatever `Update` returns — once the queue is empty with no command awaited and no
+debounce window open, or after `App.InputClosedGrace` (5 s, on the app's `TimeProvider`).
+Frames and subscriptions stop at the message: nobody sees the one, and the other would
+post forever. Output after the failure is dropped by a guard stream rather than thrown into
+`Renderer.Flush`; the Tier 1 synchronized-flush budget caught a closure per write in its
+first version. The sample's `Session` and `Connection` wrappers are gone.
+
 ### Styling
 
 ### 22. Styled spans inside one block of text
@@ -430,3 +442,4 @@ What each gap turned out to be, and what shipped.
 | 0.6.0 | A frame reached the terminal in several writes, so over SSH or under tmux the screen could show half of one (item 21). `AnsiTerminal` asks for synchronized output (mode 2026) with `DECRQM` on entering raw mode and, once the terminal says it can, `Renderer.Flush` holds each frame between `?2026h` and `?2026l`. The cursor's show and hide had bypassed the output buffer and reached the terminal ahead of the frame; they now go through it, inside the held frame. Checked against libghostty-vt, which answers `?2026;2$y`. |
 | 0.6.0 | An app on host streams took its colour profile from this server's `COLORTERM` and `TERM` (item 20), so a server started from a truecolor terminal sent 24-bit colour to clients that could not show it. The terminal now states its profile (`ITerminal.ColorProfile`, set through `AnsiTerminalOptions.ColorProfile`, 16 colours when the host gives none), and `ColorProfiles.FromEnvironment` maps a client's reported variables. `samples/ConsoleForge.SocketServer` serves the Gallery over TCP with it. |
 | 0.6.0 | ConsoleForge targeted `net8.0`, out of support since November 2026 (item 33). It targets `net10.0` now; the generator stays `netstandard2.0`. |
+| 0.6.1 | An app on host streams outlived its client (item 34): input stopped, `App.Run` never returned, and a server leaked one app per disconnect. End of input or a failed write completes `ITerminal.Input`, the model gets `InputClosedMsg`, and the app ends once its commands have run, or after `App.InputClosedGrace`. |

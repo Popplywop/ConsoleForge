@@ -25,7 +25,9 @@ public sealed class AnsiTerminalOptions
 {
     /// <summary>
     /// Receives everything the terminal draws: UTF-8 text and escape sequences, written
-    /// when the terminal flushes.
+    /// when the terminal flushes. A write that throws <see cref="IOException"/>,
+    /// <see cref="ObjectDisposedException"/> or <see cref="NotSupportedException"/> means the client has gone: the terminal ends
+    /// input, as end of stream on <see cref="Input"/> does, and drops every later write.
     /// </summary>
     public required Stream Output { get; init; }
 
@@ -33,7 +35,9 @@ public sealed class AnsiTerminalOptions
     /// What the user's terminal sends: key presses, mouse reports, pastes and replies to
     /// queries, as UTF-8 bytes. Read on a background thread from
     /// <see cref="AnsiTerminal.EnterRawMode"/> until <see cref="AnsiTerminal.ExitRawMode"/>
-    /// or <see cref="AnsiTerminal.Dispose"/>. A read returning 0 (end of stream) ends input.
+    /// or <see cref="AnsiTerminal.Dispose"/>. A read returning 0 (end of stream), or
+    /// throwing, ends input: <see cref="AnsiTerminal.Input"/> completes, and an app running
+    /// on the terminal gets <see cref="Core.InputClosedMsg"/> and ends.
     /// </summary>
     public required Stream Input { get; init; }
 

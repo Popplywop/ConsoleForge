@@ -11,7 +11,8 @@ namespace ConsoleForge.Core;
 /// Main event loop for a ConsoleForge application.
 /// <para>
 /// Call <see cref="Run"/> to start the application. The method blocks
-/// until the model issues <see cref="QuitMsg"/> or the user force-quits.
+/// until the model issues <see cref="QuitMsg"/>, the user force-quits, or a terminal on
+/// host streams loses its client (see <see cref="InputClosedMsg"/>).
 /// The terminal is guaranteed to be restored (raw mode exited, alternate screen
 /// exited) even if an unhandled exception occurs.
 /// </para>
@@ -34,7 +35,9 @@ public sealed class App
     private TimeProvider _time = TimeProvider.System;
 
     /// <summary>
-    /// Run the application asynchronously. Returns when the model produces a <see cref="QuitMsg"/>.
+    /// Run the application asynchronously. Returns when the model produces a <see cref="QuitMsg"/>,
+    /// or once the terminal's input has completed and the model's last commands have run
+    /// (<see cref="InputClosedMsg"/>).
     /// </summary>
     /// <param name="model">Initial model. <c>Init()</c> is called before the loop starts.</param>
     /// <param name="terminal">
@@ -83,9 +86,23 @@ public sealed class App
         _channel.Writer.TryWrite(new RedrawMsg());
     }
 
+    /// <summary>
+    /// How long an app whose terminal has gone (<see cref="InputClosedMsg"/>) waits for the
+    /// commands still running before <see cref="Run"/> returns anyway.
+    /// </summary>
+    public static readonly TimeSpan InputClosedGrace = TimeSpan.FromSeconds(5);
+
     // ── Internal ──────────────────────────────────────────────────────
 
     private volatile bool _quitting;
+
+    // Set when the terminal's input completes: nobody is watching any more, so nothing is
+    // drawn, and the loop ends as soon as no command is left running.
+    private volatile bool _inputClosed;
+
+    // Commands awaited off the loop thread. Read with the channel empty to decide whether
+    // anything can still arrive after the terminal has gone.
+    private int _commandsRunning;
     private readonly object _renderLock = new();
     private readonly CancellationTokenSource _cts = new();
 
@@ -120,8 +137,8 @@ public sealed class App
             _terminal.Resized += (_, e) =>
                 _channel.Writer.TryWrite(new WindowResizeMsg(e.Width, e.Height));
 
-            // Subscribe to input stream
-            _terminal.Input.Subscribe(ev =>
+            // Subscribe to input stream. Completion, or an error, means the terminal has gone.
+            _terminal.Input.Subscribe(onNext: ev =>
             {
                 if (ev is KeyInputEvent k)
                     _channel.Writer.TryWrite(k.Key);
@@ -133,7 +150,9 @@ public sealed class App
                     _channel.Writer.TryWrite(new PasteMsg(p.Text));
                 else if (ev is KittyGraphicsReplyEvent { ImageId: { } imageId } reply)
                     _channel.Writer.TryWrite(new GraphicsReplyMsg(imageId, reply.Message));
-            });
+            },
+            onError: _ => _channel.Writer.TryWrite(new InputClosedMsg()),
+            onCompleted: () => _channel.Writer.TryWrite(new InputClosedMsg()));
 
             // Init model
             var initCmd = model.Init();
@@ -155,12 +174,13 @@ public sealed class App
             // a single message and draws immediately; when it falls behind, the queue
             // batches and the intermediate frames are skipped instead of queueing up.
             IModel currentModel = model;
+            CancellationTokenSource? closedDeadline = null;
             while (true)
             {
                 IMsg msg;
                 try
                 {
-                    msg = await _channel.Reader.ReadAsync(_cts.Token);
+                    msg = await _channel.Reader.ReadAsync(closedDeadline?.Token ?? _cts.Token);
                 }
                 catch (OperationCanceledException)
                 {
@@ -172,6 +192,12 @@ public sealed class App
                     while (true)
                     {
                         if (msg is QuitMsg) goto quit;
+
+                        if (msg is InputClosedMsg)
+                        {
+                            if (_inputClosed) goto next; // completion and a failed write can both report it
+                            closedDeadline = BeginInputClosed();
+                        }
 
                         // A run of resizes is drawn once, at its end — but before anything
                         // else, so every other message still sees the resize it followed.
@@ -202,10 +228,15 @@ public sealed class App
                             }
                         }
 
+                    next:
                         // Take whatever else is already waiting — including messages
                         // the handlers above just queued — so the burst costs one frame.
                         if (!_channel.Reader.TryRead(out msg!)) break;
                     }
+
+                    // The terminal has gone and the queue is empty: if nothing is running
+                    // that could still post a message, there is nothing left to wait for.
+                    if (_inputClosed && NothingRunning()) goto quit;
 
                     if (!DrawPendingResize(currentModel))
                         DrawPendingFrame(frameMs);
@@ -226,6 +257,7 @@ public sealed class App
             _quitting = true;
             _cts.Cancel();
             timer.Dispose();
+            closedDeadline?.Dispose();
         }
         finally
         {
@@ -260,13 +292,57 @@ public sealed class App
         }
     }
 
+    /// <summary>
+    /// The terminal has gone. Stop drawing and stop subscriptions, which would otherwise
+    /// post forever, and start the grace period. The message itself still goes to
+    /// <c>Update</c>, and its command still runs.
+    /// </summary>
+    private CancellationTokenSource BeginInputClosed()
+    {
+        _inputClosed = true;
+        StopAllSubscriptions();
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        _ = CancelAfter(deadline);
+        return deadline;
+
+        // Not CancelAfter on the source: that uses the system clock, and tests drive time.
+        async Task CancelAfter(CancellationTokenSource cts)
+        {
+            try
+            {
+                await Task.Delay(InputClosedGrace, _time, cts.Token);
+                cts.Cancel();
+            }
+            catch (OperationCanceledException) { }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private bool NothingRunning()
+    {
+        if (Volatile.Read(ref _commandsRunning) > 0) return false;
+        lock (_rateLimitLock) return _pendingDebounces.Count == 0;
+    }
+
+    /// <summary>
+    /// After the terminal has gone, wake the loop when the last piece of work finishes:
+    /// with the queue empty, it would otherwise wait for a message that never comes.
+    /// </summary>
+    private void WakeIfDrained()
+    {
+        if (_inputClosed && NothingRunning())
+            _channel.Writer.TryWrite(new WorkDrainedMsg());
+    }
+
+    private bool Drawing => !_quitting && !_inputClosed;
+
     private void RenderFrame()
     {
-        if (_terminal is null || _quitting) return;
+        if (_terminal is null || !Drawing) return;
 
         lock (_renderLock)
         {
-            if (_terminal is null || _quitting) return;
+            if (_terminal is null || !Drawing) return;
 
             // Read the model under the lock, not before waiting for it. The FPS timer used
             // to capture it first: by the time it held the lock a newer model could be
@@ -300,7 +376,7 @@ public sealed class App
     /// </summary>
     private void DrawPendingFrame(int frameMs)
     {
-        if (_terminal is null || _quitting) return;
+        if (_terminal is null || !Drawing) return;
 
         var elapsedMs = (Stopwatch.GetTimestamp() - _lastFrameTimestamp) * 1000.0 / Stopwatch.Frequency;
         if (elapsedMs < frameMs) return;
@@ -362,7 +438,7 @@ public sealed class App
         {
             // Invalidate the previous buffer: the terminal reflowed or cleared what it held.
             _renderer.Invalidate();
-            if (!_quitting && _terminal is not null)
+            if (Drawing && _terminal is not null)
             {
                 var root = model.View();
                 _renderer.Render(root, _terminal.Width, _terminal.Height, _theme, ColorProfile);
@@ -416,6 +492,7 @@ public sealed class App
             case RateLimitDispatchMsg rl: HandleRateLimit(rl); return true;
             case PreloadMsg p: HandlePreload(p); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
+            case WorkDrainedMsg: return true;
             default: return false;
         }
     }
@@ -426,7 +503,7 @@ public sealed class App
         // written, and the frame state it updates is the renderer's.
         lock (_renderLock)
         {
-            if (_terminal is null || _quitting) return;
+            if (_terminal is null || !Drawing) return;
             _renderer.Preload(p.Payload, _terminal);
         }
     }
@@ -503,6 +580,7 @@ public sealed class App
 
         // Slow path: await the already-started task — do NOT re-invoke the cmd
         // (that would execute its side effects twice).
+        Interlocked.Increment(ref _commandsRunning);
         _ = Task.Run(async () =>
         {
             try
@@ -517,11 +595,18 @@ public sealed class App
             {
                 _channel.Writer.TryWrite(new CmdErrorMsg(ex));
             }
+            finally
+            {
+                // After the write: the loop must see the message before it sees the count fall.
+                Interlocked.Decrement(ref _commandsRunning);
+                WakeIfDrained();
+            }
         }, _cts.Token);
     }
 
     private void ReconcileSubscriptions(IModel model)
     {
+        if (_inputClosed) return; // stopped for good once the terminal has gone
         if (model is not IHasSubscriptions hasSubs) return;
 
         var desired = hasSubs.Subscriptions();
@@ -623,10 +708,21 @@ public sealed class App
                     }
 
                     _pendingDebounces.Remove(m.Key);
+                    // Still running until its message is posted: a loop that drained the
+                    // queue in between would otherwise see no work and quit without it.
+                    Interlocked.Increment(ref _commandsRunning);
                 }
 
-                _channel.Writer.TryWrite(m.Fn(_time.GetUtcNow()));
-                cts.Dispose();
+                try
+                {
+                    _channel.Writer.TryWrite(m.Fn(_time.GetUtcNow()));
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _commandsRunning);
+                    cts.Dispose();
+                    WakeIfDrained();
+                }
             }
             catch (OperationCanceledException)
             {

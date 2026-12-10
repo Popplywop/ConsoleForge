@@ -108,11 +108,15 @@ public sealed class AnsiTerminal : ITerminal
         ArgumentNullException.ThrowIfNull(options.Input);
         ArgumentNullException.ThrowIfNull(options.GetSize);
 
-        _out = CreateWriter(options.Output);
+        _streamInput = new StreamInputReader(options.Input);
+        // A write that fails means the client has gone as surely as end of input does, and
+        // ends the app the same way: stopping the reader closes Input. The guard also drops
+        // every later write, so the frames and teardown still on their way cannot throw.
+        var input = _streamInput;
+        _out = CreateWriter(new HostOutputStream(options.Output, input.Stop));
         _getSize = options.GetSize;
         _ownsRawMode = options.OwnsRawMode;
         ColorProfile = options.ColorProfile ?? Styling.ColorProfile.Ansi;
-        _streamInput = new StreamInputReader(options.Input);
     }
 
     private static TextWriter CreateWriter(Stream output) =>
@@ -479,7 +483,17 @@ public sealed class AnsiTerminal : ITerminal
             int pending = decoder.PendingTimeoutMs;
             int n = reader.Read(chars, pending > 0 ? pending : IdlePollMs);
 
-            if (n == StdinReader.Closed) break;
+            if (n == StdinReader.Closed)
+            {
+                // On host streams the client has gone: end of input, a failed read, or a
+                // failed write (which stops the reader). Completing Input tells App, which
+                // lets the model finish up and then quits. Not on the console, where stdin
+                // closing means the session is already gone, and not when Dispose stopped
+                // the reader, which completes Input itself.
+                if (_streamInput is not null && !_disposed)
+                    _inputSubject.OnCompleted();
+                break;
+            }
             if (n == 0)
             {
                 // Quiet for the whole timeout: a held ESC is the Escape key after all.

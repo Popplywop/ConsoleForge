@@ -9,6 +9,18 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- An app on an `AnsiTerminal` over host streams kept running after its client
+  disconnected: input stopped, but `App.Run` never returned, so a host serving many
+  connections leaked one app per disconnect. End of input, a failed read or a failed write
+  now completes `ITerminal.Input`, and `App` sends the model the new `InputClosedMsg`,
+  stops drawing and stops subscriptions, then returns once no command or debounce window
+  is left running, or after `App.InputClosedGrace` (5 seconds) at most — so a model can
+  save its state on the way out. Writes after the failure are dropped rather than thrown
+  into the frame path. The console terminal is unchanged. `samples/ConsoleForge.SocketServer`
+  drops the stream wrapper and model wrapper it used to work around this.
+
 ## [0.6.0]
 
 ### Added

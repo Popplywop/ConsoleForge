@@ -14,7 +14,8 @@ samples/ConsoleForge.SocketServer/connect.sh 9000
 ```
 
 Press `q` in the Gallery to end the session. Closing the client instead ends the app on
-the server too.
+the server too: the terminal sees its input end, and `App.Run` returns after the model
+has had `InputClosedMsg`.
 
 **Loopback only.** The server listens on `127.0.0.1` and nothing else: there is no
 authentication and no encryption, and anyone who can connect gets an app. Serving real

@@ -238,6 +238,93 @@ public class AnsiTerminalTests
         Assert.Equal(new UTF8Encoding(false).GetBytes("\x1b[1;1H┌─ é 😀"), host.Output.ToArray());
     }
 
+    // ── Closing (item 34) ─────────────────────────────────────────────────────
+
+    /// <summary>An output stream that can be made to fail, as a socket does once its client has gone.</summary>
+    private sealed class FailingOutput : Stream
+    {
+        public volatile bool Broken;
+        public int Writes;
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Writes++;
+            if (Broken) throw new IOException("Broken pipe");
+        }
+
+        public override void Flush() { if (Broken) throw new IOException("Broken pipe"); }
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    private static Task Completion(IObservable<InputEvent> input)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        input.Subscribe(_ => { }, _ => done.TrySetResult(), () => done.TrySetResult());
+        return done.Task;
+    }
+
+    [Fact]
+    public async Task HostInput_EndOfStream_CompletesInput()
+    {
+        using var writer = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var reader = new AnonymousPipeClientStream(PipeDirection.In, writer.ClientSafePipeHandle);
+        using var terminal = new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output = new MemoryStream(), Input = reader, GetSize = () => new Size(80, 24),
+        });
+        var closed = Completion(terminal.Input);
+        terminal.EnterRawMode();
+
+        writer.Dispose(); // the client hangs up
+
+        await closed.WaitAsync(Patience, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task HostOutput_AFailedWrite_CompletesInput_AndLaterWritesAreDropped()
+    {
+        using var writer = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var reader = new AnonymousPipeClientStream(PipeDirection.In, writer.ClientSafePipeHandle);
+        var output = new FailingOutput();
+        using var terminal = new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output = output, Input = reader, GetSize = () => new Size(80, 24),
+        });
+        var closed = Completion(terminal.Input);
+        terminal.EnterRawMode();
+
+        output.Broken = true;
+        terminal.Write("frame");
+        terminal.Flush(); // must not throw: the client has gone, not the app
+
+        await closed.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        int writes = output.Writes;
+        terminal.Write("another frame");
+        terminal.Flush();
+        terminal.Dispose();
+        Assert.Equal(writes, output.Writes);
+    }
+
+    [Fact]
+    public void Dispose_DoesNotReportTheInputAsClosedTwice()
+    {
+        using var host = new PipeHost();
+        int completions = 0;
+        host.Terminal.Input.Subscribe(_ => { }, () => Interlocked.Increment(ref completions));
+
+        host.Terminal.Dispose();
+
+        Assert.Equal(1, completions);
+    }
+
     // ── Synchronized output (mode 2026) ───────────────────────────────────────
 
     private const string SyncQuery = "\x1b[?2026$p";
