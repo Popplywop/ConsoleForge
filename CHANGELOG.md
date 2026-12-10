@@ -48,6 +48,10 @@ marked **Breaking**.
 - `AnsiTerminal.Dispose` wrote `?1049l` even when the alternate screen was never entered,
   which on the main screen restores the saved cursor, moving it to the top-left when none
   was saved. `ExitAlternateScreen` now does nothing off the alternate screen.
+- A `Container` holding more than it had room for scaled each child down in proportion,
+  rounding small children to nothing: ten one-row `TextBlock`s in four rows drew only the
+  tenth, at height 4. Space now goes to children in order and the rest are clipped, so the
+  first four rows show, as they would from one ten-line `TextBlock`.
 
 ## [0.6.1]
 

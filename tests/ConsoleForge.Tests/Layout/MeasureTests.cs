@@ -228,6 +228,31 @@ public class MeasureTests
     }
 
     [Fact]
+    public void MoreMeasuredContentThanFits_ShowsTheFirstRows_AndClipsTheRest()
+    {
+        // Proportional scaling rounded every one-row child down to nothing and handed all
+        // the rows to the last one, so only "line 9" showed. Running out of rows should
+        // look like a long TextBlock does: the top of the content, cut at the bottom.
+        var children = Enumerable.Range(0, 10)
+            .Select(i => (IWidget)new TextBlock($"line {i}"))
+            .ToArray();
+        var root = new Container(Axis.Vertical, children);
+
+        var layout = LayoutEngine.Resolve(root, 80, 4);
+        for (int i = 0; i < 4; i++)
+        {
+            var region = layout.GetRegion(children[i])!.Value;
+            Assert.Equal((i, 1), (region.Row, region.Height));
+        }
+        for (int i = 4; i < 10; i++)
+            Assert.Equal(0, layout.GetRegion(children[i])?.Height ?? 0);
+
+        var lines = TestHelpers.StripAnsi(ViewDescriptor.From(root, width: 20, height: 4).Content);
+        for (int i = 0; i < 4; i++) Assert.Contains($"line {i}", lines);
+        Assert.DoesNotContain("line 9", lines);
+    }
+
+    [Fact]
     public void ImpossibleFixedLayout_StillThrows()
     {
         // No Auto involved, so this is a layout that genuinely cannot be satisfied.

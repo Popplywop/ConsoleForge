@@ -417,15 +417,6 @@ ASCII-only `RenderTwentyWidgets_Cold`, unreachable by the change, by +16%.
 `VisualWidth_Clusters` 564 → 669 ns and the new `VisualWidth_Indic` 654 → 874 ns are the
 real price of the extra checks on multi-char clusters.
 
-### 35. `Auto` children that overflow a `Container` collapse to one
-
-Ten one-row `TextBlock`s in a vertical `Container` offered four rows lay out as nine
-regions of height 0 and the last one at height 4, so only `row 9` is drawn. Expected: the
-first four rows, the rest clipped — what a single ten-line `TextBlock` does. Found while
-testing an inline viewport sized to content, which reaches it whenever the view is taller
-than the terminal; full screen reaches it the same way. The fix belongs in
-`LayoutSolver`'s `Auto` pass.
-
 ### Platform
 
 ### 33. Target .NET 10
@@ -515,3 +506,4 @@ What each gap turned out to be, and what shipped.
 | 0.6.1 | Two .NET segmentation gaps left text measured unlike ghostty draws it (item 32): an Indic conjunct (क्षि, 3 columns against 2) and a skin-tone modifier on a non-emoji (a🏽, 2 against 3). `GraphemeTailoring` corrects `StringInfo`'s clusters at both, from Unicode 18 tables. |
 | Unreleased | A sentence with one bold word took a horizontal `Container` of `TextBlock`s, which wrapped each piece on its own (item 22). `TextBlock.Styled` takes a `StyledText` of styled spans and wraps it as one text, writing each line as runs of its spans; `List.StyledItems` and `Table.StyledRows` draw them per row, and `TextBlock.Wrap = false` cuts lines with an ellipsis. |
 | Unreleased | A ConsoleForge program could only be a full-screen app (items 14, 15). `Viewport.Inline` draws a few rows under the prompt, sized to content or fixed, leaves the last frame in scrollback, and survives resizes on terminals that re-wrap rows and ones that cut them; `Cmd.Println` prints permanent lines above it. |
+| Unreleased | A container with more `Auto` children than rows collapsed every child but the last to height 0, so ten one-row `TextBlock`s in four rows showed only the tenth (item 35). `LayoutSolver` now gives space out in order and clips what is left, as a single long `TextBlock` does. |
