@@ -12,6 +12,7 @@ Built for developers who want the predictability of Bubble Tea in C#: no mutable
 
 - **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy. `View` is pure.
 - **16 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar
+- **Inline mode** — `Viewport.Inline()` draws a few rows under the shell prompt instead of taking the screen, sized to content, and `Cmd.Println` prints permanent lines above them.
 - **6 named themes** — Dark, Light, Dracula, Nord, Monokai, Tokyo Night. Switch at runtime with one message.
 - **Mouse support** — SGR 1006 extended mouse tracking. Click-to-focus, scroll wheel, button/motion events.
 - **Keyboard input decoded by the framework** — modified keys (Ctrl+PageUp, Shift+F5, …), the Kitty keyboard protocol where the terminal offers it (instant Escape, Ctrl+Enter, Shift+Enter, Ctrl+I distinct from Tab), and opt-in bracketed paste. Replies the terminal sends to queries never reach your model as keystrokes.
@@ -248,6 +249,27 @@ await App.Run(model, enableBracketedPaste: true);
 // In Update — one message for the whole paste, so a pasted newline cannot press Enter:
 case PasteMsg paste => (this with { Input = Input.Insert(paste.Text) }, null),
 ```
+
+## Inline Mode
+
+By default an app takes the whole terminal on the alternate screen. A CLI that shows a
+progress view, a prompt or a picker can instead draw a few rows under the shell prompt:
+
+```csharp
+await App.Run(model, viewport: Viewport.Inline());          // as tall as the view measures
+await App.Run(model, viewport: Viewport.Inline(height: 3)); // always three rows
+await App.Run(model, viewport: Viewport.Inline(clearOnExit: true)); // leave nothing behind
+```
+
+The last frame stays in the terminal's scrollback when the app ends. `Cmd.Println` prints
+permanent lines above the viewport, which stays below them:
+
+```csharp
+return (this with { Done = Done + 1 }, Cmd.Println($"✓ {step}"));
+```
+
+Inline, mouse tracking is unavailable and images are not drawn. `Cmd.Println` does nothing on
+the alternate screen, so the same model can run either way.
 
 ## Running Over SSH or a Pseudo-Terminal
 
@@ -507,6 +529,7 @@ Cmd.Tick(TimeSpan, ts => new TickMsg(ts))     // delayed single fire
 Cmd.Debounce(key, TimeSpan, ts => msg)        // debounced by key (last wins)
 Cmd.Throttle(key, TimeSpan, ts => msg)        // throttled by key (first wins)
 Cmd.Preload(KittyProtocol.CreatePayload(png, caps)) // upload an image ahead of its first frame
+Cmd.Println("✓ built")                        // a permanent line above an inline viewport
 ```
 
 `Debounce` and `Throttle` are keyed because `Update` builds a new command on every
@@ -553,6 +576,7 @@ prefix (`"page/spinner"`).
 | [`ConsoleForge.TodoApp`](samples/ConsoleForge.TodoApp/) | Todo list — browse, add, toggle, delete |
 | [`ConsoleForge.SysMonitor`](samples/ConsoleForge.SysMonitor/) | Live system stats via async subscriptions |
 | [`ConsoleForge.SocketServer`](samples/ConsoleForge.SocketServer/) | The Gallery served over TCP, one app per connection, in each client's own colours |
+| [`ConsoleForge.InlineBuild`](samples/ConsoleForge.InlineBuild/) | A pretend build drawn inline under the prompt, printing each finished step above it |
 
 ```bash
 dotnet run --project samples/ConsoleForge.Gallery

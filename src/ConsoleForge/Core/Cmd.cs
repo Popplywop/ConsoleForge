@@ -78,6 +78,32 @@ public static class Cmd
         () => Task.FromResult<IMsg>(new PreloadMsg(payload));
 
     /// <summary>
+    /// Print <paramref name="text"/> as permanent lines above an inline viewport
+    /// (<see cref="Viewport.Inline"/>): they scroll up with the terminal's output and stay
+    /// in its scrollback, while the viewport stays below them. Each <c>'\n'</c> starts a
+    /// new line, and a line wider than the terminal wraps as the terminal wraps it.
+    /// </summary>
+    /// <remarks>
+    /// Written with the next frame, so the lines and the viewport under them appear
+    /// together. Control characters other than <c>'\n'</c> are dropped, and a tab is a
+    /// space. Does nothing on the alternate screen (<see cref="Viewport.FullScreen"/>),
+    /// so a model can print in either mode. Produces no message.
+    /// </remarks>
+    /// <param name="text">The text to print.</param>
+    public static ICmd Println(string text) => Println(Styling.StyledText.Of(text));
+
+    /// <summary>
+    /// <see cref="Println(string)"/> for text whose spans each have a style. A span's style
+    /// is used as it is, without the theme: the lines outlive the app and its theme.
+    /// </summary>
+    /// <param name="text">The text to print.</param>
+    public static ICmd Println(Styling.StyledText text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return () => Task.FromResult<IMsg>(new PrintAboveMsg(text));
+    }
+
+    /// <summary>
     /// Run commands serially: each waits for the previous to complete.
     /// Null commands filtered out.
     /// </summary>

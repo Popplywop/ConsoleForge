@@ -11,6 +11,24 @@ marked **Breaking**.
 
 ### Added
 
+- Inline mode: `App.Run(model, viewport: Viewport.Inline(height))` draws the app in a few
+  rows under the shell prompt instead of on the alternate screen, and leaves its last
+  frame in scrollback with the cursor on the line below, or erases it with
+  `Viewport.Inline(clearOnExit: true)`. The viewport starts on the cursor's line and
+  scrolls the screen up when there is not enough room below it. With no height,
+  `Viewport.Inline()` sizes each frame to the root widget's measured height, up to the
+  terminal's, growing and shrinking with the view. The model's `WindowResizeMsg` carries
+  the viewport's height, or for one sized to content the most it can grow to. Between
+  frames the cursor waits at the viewport's top-left, so after a window resize the app
+  erases from there and redraws, on terminals that re-wrap rows (ghostty, kitty) and ones
+  that cut them (xterm) alike; with a visible text cursor, a narrowing on a re-wrapping
+  terminal can leave stale rows above the redrawn frame. `samples/ConsoleForge.InlineBuild`
+  shows it.
+- `Cmd.Println(string)` and `Cmd.Println(StyledText)` print permanent lines above an
+  inline viewport: they are written with the next frame, which redraws the viewport below
+  them, and stay in the terminal's scrollback. Control characters other than `'\n'` are
+  dropped. A no-op on the alternate screen. Mouse tracking is refused and pixel
+  images are not drawn inline.
 - `StyledText`, an immutable run of `StyledSpan(string, Style)`, and `TextBlock.Styled`
   (or `new TextBlock(StyledText)`) to draw it: a sentence with one bold word, or a log
   line with a coloured level, is one widget that wraps as one text. Spans inherit what
@@ -24,6 +42,12 @@ marked **Breaking**.
 - `TextBlock.Wrap` (default `true`) and `TextBlock.Ellipsis` (default `"…"`). With `Wrap`
   off, each line stays on one row and one too wide is cut, ending in the ellipsis in the
   style of the span it cuts; `Measure` reports the lines' own widths, up to the offer.
+
+### Fixed
+
+- `AnsiTerminal.Dispose` wrote `?1049l` even when the alternate screen was never entered,
+  which on the main screen restores the saved cursor, moving it to the top-left when none
+  was saved. `ExitAlternateScreen` now does nothing off the alternate screen.
 
 ## [0.6.1]
 

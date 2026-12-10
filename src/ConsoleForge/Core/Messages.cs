@@ -100,6 +100,10 @@ internal sealed record BatchDispatchMsg(IReadOnlyList<ICmd> Cmds) : IMsg;
 /// the terminal and the frame state that records what it holds.</summary>
 internal sealed record PreloadMsg(Layout.IRawEscapePayload Payload) : IMsg;
 
+/// <summary>Carries a <see cref="Cmd.Println(Styling.StyledText)"/> to the event loop,
+/// which writes it above the inline viewport with the next frame.</summary>
+internal sealed record PrintAboveMsg(Styling.StyledText Text) : IMsg;
+
 /// <summary>
 /// A Kitty graphics error reply from the terminal, for the event loop. Never reaches the
 /// model: the loop handles it (see <c>App.HandleGraphicsReply</c>).

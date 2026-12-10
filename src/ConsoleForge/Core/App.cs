@@ -33,6 +33,10 @@ public sealed class App
     private readonly Channel<IMsg> _channel = Channel.CreateUnbounded<IMsg>();
     private readonly Renderer _renderer = new();
     private TimeProvider _time = TimeProvider.System;
+    private Viewport _viewport = Viewport.FullScreen;
+
+    /// <summary>The rows the app draws on a terminal <paramref name="terminalHeight"/> rows tall.</summary>
+    private int ViewHeight(int terminalHeight) => _viewport.RowsOn(terminalHeight);
 
     /// <summary>
     /// Run the application asynchronously. Returns when the model produces a <see cref="QuitMsg"/>,
@@ -59,6 +63,14 @@ public sealed class App
     /// character, so a pasted line break cannot press Enter. Off by default because the
     /// model must handle <see cref="PasteMsg"/> for pasting to keep working.
     /// </param>
+    /// <param name="viewport">
+    /// Where to draw. Defaults to <see cref="Viewport.FullScreen"/>, the alternate screen;
+    /// <see cref="Viewport.Inline"/> draws a few rows under the shell prompt instead.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="enableMouse"/> with an inline <paramref name="viewport"/>, which
+    /// cannot map mouse reports to its rows.
+    /// </exception>
     public static Task Run(
         IModel model,
         ITerminal? terminal = null,
@@ -66,10 +78,18 @@ public sealed class App
         int targetFps = 30,
         bool enableMouse = false,
         TimeProvider? timeProvider = null,
-        bool enableBracketedPaste = false)
+        bool enableBracketedPaste = false,
+        Viewport? viewport = null)
     {
+        viewport ??= Viewport.FullScreen;
+        if (viewport.IsInline && enableMouse)
+            throw new ArgumentException(
+                "Mouse tracking is not available in an inline viewport: mouse reports give screen rows, and the viewport does not know which screen row it starts on.",
+                nameof(enableMouse));
+
         var program = new App
         {
+            _viewport = viewport,
             _theme = theme ?? Theme.Default,
             _enableMouse = enableMouse,
             _enableBracketedPaste = enableBracketedPaste,
@@ -124,18 +144,19 @@ public sealed class App
         try
         {
             _terminal.EnterRawMode();
-            _terminal.EnterAlternateScreen();
+            if (_viewport.IsInline) _renderer.UseInlineViewport(sizeToContent: _viewport.Height is null);
+            else _terminal.EnterAlternateScreen();
             // Hide cursor once for the whole session — shown again in finally
             _terminal.SetCursorVisible(false);
             if (_enableMouse) _terminal.EnableMouse();
             if (_enableBracketedPaste) _terminal.EnableBracketedPaste();
 
             // Send initial resize
-            _channel.Writer.TryWrite(new WindowResizeMsg(_terminal.Width, _terminal.Height));
+            _channel.Writer.TryWrite(new WindowResizeMsg(_terminal.Width, ViewHeight(_terminal.Height)));
 
             // Subscribe to resize events
             _terminal.Resized += (_, e) =>
-                _channel.Writer.TryWrite(new WindowResizeMsg(e.Width, e.Height));
+                _channel.Writer.TryWrite(new WindowResizeMsg(e.Width, ViewHeight(e.Height)));
 
             // Subscribe to input stream. Completion, or an error, means the terminal has gone.
             _terminal.Input.Subscribe(onNext: ev =>
@@ -143,7 +164,7 @@ public sealed class App
                 if (ev is KeyInputEvent k)
                     _channel.Writer.TryWrite(k.Key);
                 else if (ev is ResizeInputEvent r)
-                    _channel.Writer.TryWrite(new WindowResizeMsg(r.Width, r.Height));
+                    _channel.Writer.TryWrite(new WindowResizeMsg(r.Width, ViewHeight(r.Height)));
                 else if (ev is MouseInputEvent m)
                     _channel.Writer.TryWrite(m.Mouse);
                 else if (ev is PasteInputEvent p)
@@ -276,10 +297,36 @@ public sealed class App
                 // cells, so exiting the alternate screen need not take them with it, and
                 // under tmux they were passed through to the outer terminal, which tmux
                 // will never repaint over. Left behind, they outlive the process.
-                var rawCleanup = _renderer.BuildRawCleanup();
+                // Inline, no raw region was ever drawn (see Viewport).
+                var rawCleanup = _viewport.IsInline ? null : _renderer.BuildRawCleanup();
                 if (rawCleanup is not null)
                 {
                     try { _terminal.Write(rawCleanup); _terminal.Flush(); }
+                    catch { /* teardown is best-effort; never mask the original failure */ }
+                }
+
+                // Leave the last frame where it is, or erase it, with the cursor where the
+                // shell's next output belongs. Under the lock: a frame still being written
+                // would move the cursor after this placed it.
+                string? endInline;
+                lock (_renderLock)
+                {
+                    // Lines printed in the app's last moments, Println then Quit, have no
+                    // frame left to carry them: draw one more.
+                    if (_renderer.HasPendingPrint && Volatile.Read(ref _currentModel) is { } last)
+                    {
+                        try
+                        {
+                            _renderer.Render(last.View(), _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile);
+                            _renderer.Flush(_terminal);
+                        }
+                        catch { /* teardown is best-effort; never mask the original failure */ }
+                    }
+                    endInline = _renderer.EndInlineViewport(_viewport.ClearOnExit);
+                }
+                if (endInline is not null)
+                {
+                    try { _terminal.Write(endInline); _terminal.Flush(); }
                     catch { /* teardown is best-effort; never mask the original failure */ }
                 }
 
@@ -352,7 +399,8 @@ public sealed class App
             var model = Volatile.Read(ref _currentModel);
             if (model is null) return;
 
-            if (_renderer.RenderIfDirty(model, _terminal.Width, _terminal.Height, _theme, ColorProfile, _terminal))
+            NoteTerminalSize();
+            if (_renderer.RenderIfDirty(model, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile, _terminal))
             {
                 _lastFrameTimestamp = Stopwatch.GetTimestamp();
                 ReportRegions();
@@ -424,6 +472,23 @@ public sealed class App
 
     private bool _resizePending;
 
+    // The terminal size the last inline frame was drawn for. Touched only under the render lock.
+    private (int Width, int Height) _inlineTerminalSize;
+
+    /// <summary>
+    /// Before an inline frame: if the terminal changed size since the last one, have the
+    /// renderer start the viewport afresh. Checked here rather than on the resize message,
+    /// since the frame timer can draw at the new size before that message is handled.
+    /// </summary>
+    private void NoteTerminalSize()
+    {
+        if (!_viewport.IsInline || _terminal is null) return;
+        var size = (_terminal.Width, _terminal.Height);
+        if (size == _inlineTerminalSize) return;
+        _inlineTerminalSize = size;
+        _renderer.InlineResized();
+    }
+
     /// <summary>
     /// The full redraw a resize needs, once for however many resizes arrived in a row.
     /// Returns false when there was none to do.
@@ -441,7 +506,8 @@ public sealed class App
             if (Drawing && _terminal is not null)
             {
                 var root = model.View();
-                _renderer.Render(root, _terminal.Width, _terminal.Height, _theme, ColorProfile);
+                NoteTerminalSize();
+                _renderer.Render(root, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile);
                 _renderer.Flush(_terminal);
                 _lastFrameTimestamp = Stopwatch.GetTimestamp();
                 ReportRegions();
@@ -491,9 +557,21 @@ public sealed class App
             case BatchDispatchMsg bd: foreach (var c in bd.Cmds) DispatchCmd(c); return true;
             case RateLimitDispatchMsg rl: HandleRateLimit(rl); return true;
             case PreloadMsg p: HandlePreload(p); return true;
+            case PrintAboveMsg p: HandlePrintAbove(p); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
             case WorkDrainedMsg: return true;
             default: return false;
+        }
+    }
+
+    private void HandlePrintAbove(PrintAboveMsg p)
+    {
+        // Queued on the renderer, which writes it with the next frame: written alone, the
+        // viewport would be erased and the lines shown before a frame put it back.
+        lock (_renderLock)
+        {
+            if (!_viewport.IsInline || !Drawing) return;
+            _renderer.PrintAbove(p.Text, ColorProfile);
         }
     }
 

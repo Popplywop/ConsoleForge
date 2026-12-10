@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Terminal;
@@ -72,6 +73,196 @@ internal sealed class Renderer
         return root is not null && layout is not null;
     }
 
+    // ── Inline viewport ──────────────────────────────────────────────────────
+    //
+    // An inline viewport does not know which screen row it starts on, so rows are reached
+    // by moving relative to the cursor, and the renderer keeps track of where that is.
+
+    private bool _inline;
+
+    // Rows the viewport holds on screen; 0 before its first frame.
+    private int _inlineRows;
+
+    // The viewport row the cursor is on, between frames.
+    private int _cursorRow;
+
+    // Inline and sized to content: each frame is as tall as the root measures.
+    private bool _sizeToContent;
+
+    // Set by a terminal resize: the next frame erases the viewport and starts it afresh.
+    private bool _inlineReset;
+
+    // Lines Cmd.Println asked for, written above the viewport by the next frame.
+    private StringBuilder? _printAbove;
+
+    /// <summary>True while printed lines wait for a frame to write them.</summary>
+    public bool HasPendingPrint => _printAbove is { Length: > 0 };
+
+    /// <summary>
+    /// Queue <paramref name="text"/> to be printed above an inline viewport by the next
+    /// frame, which erases the viewport, writes the lines where it was and draws it afresh
+    /// below them. Does nothing unless drawing inline.
+    /// </summary>
+    public void PrintAbove(StyledText text, ColorProfile colorProfile)
+    {
+        if (!_inline) return;
+        var sb = _printAbove ??= new StringBuilder();
+        foreach (var span in text.Spans)
+        {
+            var lines = span.Text.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (i > 0) sb.Append("\r\n");
+                var clean = Printable(lines[i]);
+                if (clean.Length > 0) sb.Append(span.Style.RenderCell(clean, colorProfile));
+            }
+        }
+        sb.Append("\r\n");
+        Invalidate();
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> without control characters, a tab made a space: anything
+    /// else would move the cursor the renderer is keeping track of.
+    /// </summary>
+    private static string Printable(string text)
+    {
+        int i = 0;
+        while (i < text.Length && !IsControl(text[i])) i++;
+        if (i == text.Length) return text;
+
+        var sb = new StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            if (c == '\t') sb.Append(' ');
+            else if (!IsControl(c)) sb.Append(c);
+        }
+        return sb.ToString();
+
+        static bool IsControl(char c) => c < ' ' || c is >= '\x7F' and <= '\x9F';
+    }
+
+    /// <summary>
+    /// The terminal changed size: erase the viewport and draw the next frame afresh from
+    /// its first row. Between frames the cursor waits at the viewport's top-left, where a
+    /// terminal that re-wraps the rows it holds also keeps it, so the erase starts there
+    /// either way. A visible cursor waits elsewhere, so the erase starts as many rows above
+    /// it as it was on, which is exact only where the rows above it did not re-wrap.
+    /// </summary>
+    public void InlineResized()
+    {
+        _inlineReset = true;
+        Invalidate(); // the erase takes every cell the diff would otherwise skip
+    }
+
+    /// <summary>
+    /// Draw from here on into an inline viewport starting on the cursor's line, instead of
+    /// addressing the screen from its top-left. Call before the first frame.
+    /// </summary>
+    /// <param name="sizeToContent">
+    /// Size each frame to the root's measured height, up to the height the frame is
+    /// rendered at, instead of filling that height.
+    /// </param>
+    public void UseInlineViewport(bool sizeToContent = false)
+    {
+        _inline = true;
+        _sizeToContent = sizeToContent;
+    }
+
+    /// <summary>
+    /// The rows a frame of <paramref name="root"/> takes when offered
+    /// <paramref name="height"/>: all of them, unless the inline viewport sizes to content
+    /// and the root can measure itself.
+    /// </summary>
+    private int FrameHeight(IWidget root, int width, int height)
+    {
+        if (!_sizeToContent || root is not IMeasurable measurable) return height;
+        // At least one row: a viewport of none has nowhere to leave the cursor.
+        return Math.Clamp(measurable.Measure(width, height).Height, 1, Math.Max(1, height));
+    }
+
+    /// <summary>
+    /// Sequences that end the inline viewport: the cursor to the start of the line under
+    /// the last frame, or with <paramref name="clear"/> the viewport erased and the cursor
+    /// at its first row. Null when there is no inline frame on screen.
+    /// </summary>
+    public string? EndInlineViewport(bool clear)
+    {
+        if (!_inline || _inlineRows == 0) return null;
+
+        var sb = new StringBuilder();
+        if (clear)
+        {
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, 0, 0);
+            sb.Append("\x1b[J");
+        }
+        else
+        {
+            // A line feed, not a cursor-down: on the screen's last row it has to scroll.
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, _inlineRows - 1, 0);
+            sb.Append("\r\n");
+        }
+        _inlineRows = 0;
+        return sb.ToString();
+    }
+
+    /// <summary>The frame's bytes: addressed from the screen's top-left, or inline.</summary>
+    private string Frame(RenderContext ctx, int height)
+    {
+        if (!_inline) return ctx.ToAnsiFrame();
+
+        var sb = new StringBuilder();
+        if ((_inlineReset || HasPendingPrint) && _inlineRows > 0)
+        {
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, 0, 0);
+            sb.Append("\x1b[J");
+            _inlineRows = 0;
+        }
+        _inlineReset = false;
+
+        // Printed lines go where the viewport began, each ending in a line feed that
+        // scrolls the screen at its bottom; the viewport is then made again under them.
+        if (HasPendingPrint)
+        {
+            sb.Append('\r').Append(_printAbove);
+            _printAbove!.Clear();
+        }
+
+        if (_inlineRows == 0)
+        {
+            // Make room: line feeds scroll the screen up when the cursor is too near the
+            // bottom for the viewport to fit, then the cursor returns to the first row.
+            sb.Append('\r');
+            sb.Append('\n', height - 1);
+            if (height > 1) sb.Append("\x1b[").Append(height - 1).Append('A');
+            _cursorRow = 0;
+        }
+        else if (height > _inlineRows)
+        {
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, _inlineRows - 1, 0);
+            for (int r = _inlineRows; r < height; r++) sb.Append("\r\n");
+            _cursorRow = height - 1;
+        }
+        else if (height < _inlineRows)
+        {
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, height, 0);
+            sb.Append("\x1b[J");
+        }
+        _inlineRows = height;
+
+        sb.Append(ctx.ToRelativeAnsiFrame(ref _cursorRow));
+
+        // Flush cannot place a visible cursor by screen position here; the move is part
+        // of the frame instead. A hidden one waits at the top-left, the one cell a resize
+        // that re-wraps rows cannot move off the viewport's first line.
+        if (ctx.Cursor is { Visible: true } cursor)
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, cursor.Row, cursor.Col);
+        else
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, 0, 0);
+
+        return sb.ToString();
+    }
+
     /// <summary>Mark dirty: next <see cref="RenderIfDirty"/> will re-render.</summary>
     public void MarkDirty() => _isDirty = true;
 
@@ -129,6 +320,7 @@ internal sealed class Renderer
         _lastTheme  = theme;
 
         var root   = model.View();
+        height     = FrameHeight(root, width, height);
         var layout = LayoutEngine.ResolveInto(NextLayoutBuffer(), root, width, height);
         var rootRegion = layout.GetRegion(root) ?? new Region(0, 0, width, height);
 
@@ -141,7 +333,7 @@ internal sealed class Renderer
 
         _lastView   = new ViewDescriptor
         {
-            Content    = _ctx.ToAnsiFrame(),
+            Content    = Frame(_ctx, height),
             Cursor     = _ctx.Cursor ?? new(Visible: false),
             RootWidget = root
         };
@@ -166,6 +358,7 @@ internal sealed class Renderer
         _lastTheme  = theme;
         _isDirty    = false;
 
+        height         = FrameHeight(root, width, height);
         var layout     = LayoutEngine.ResolveInto(NextLayoutBuffer(), root, width, height);
         var rootRegion = layout.GetRegion(root) ?? new Region(0, 0, width, height);
 
@@ -178,7 +371,7 @@ internal sealed class Renderer
 
         var view = new ViewDescriptor
         {
-            Content    = _ctx.ToAnsiFrame(),
+            Content    = Frame(_ctx, height),
             Cursor     = _ctx.Cursor ?? new(Visible: false),
             RootWidget = root
         };
@@ -210,7 +403,7 @@ internal sealed class Renderer
             terminal.SetCursorVisible(false);
             terminal.Write(view.Content);
 
-            if (view.Cursor.Visible)
+            if (view.Cursor.Visible && !_inline) // inline, the frame placed it
                 terminal.SetCursorPosition(view.Cursor.Col, view.Cursor.Row);
             terminal.SetCursorVisible(view.Cursor.Visible);
         }

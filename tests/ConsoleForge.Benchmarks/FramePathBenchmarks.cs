@@ -31,6 +31,7 @@ public class FramePathBenchmarks
     private IWidget _tree = null!;
     private RenderContext _ctx = null!;
     private Renderer _renderer = null!;
+    private Renderer _inlineRenderer = null!;
 
     // Renderer.Flush into a real AnsiTerminal discarding its bytes: once with a terminal
     // that never answered the synchronized-output query, once with one that said it
@@ -56,6 +57,10 @@ public class FramePathBenchmarks
 
         _renderer = new Renderer();
         _renderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor);
+
+        _inlineRenderer = new Renderer();
+        _inlineRenderer.UseInlineViewport();
+        _inlineRenderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor);
 
         _flushRenderer = new Renderer();
         _flushRenderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor);
@@ -95,6 +100,11 @@ public class FramePathBenchmarks
     [Benchmark]
     public string Frame_ViaRenderer()
         => _renderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor).Content;
+
+    /// <summary>The same, into an inline viewport: rows reached by relative cursor moves.</summary>
+    [Benchmark]
+    public string Frame_ViaRendererInline()
+        => _inlineRenderer.Render(_tree, W, H, Theme.Default, ColorProfile.TrueColor).Content;
 
     /// <summary>A steady frame rendered and flushed to a terminal without mode 2026.</summary>
     [Benchmark]

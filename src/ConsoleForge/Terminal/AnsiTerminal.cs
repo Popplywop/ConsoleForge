@@ -314,6 +314,10 @@ public sealed class AnsiTerminal : ITerminal
     /// <inheritdoc/>
     public void ExitAlternateScreen()
     {
+        // Off the alternate screen, ?1049l still restores the saved cursor — to the
+        // top-left when none was saved — which would move an inline app's cursor off the
+        // line under its last frame as the app ends. Dispose calls this regardless.
+        if (!_onAlternateScreen) return;
         PopKeyboardFlags();
         _out.Write("\x1b[?1049l");
         _onAlternateScreen = false;
