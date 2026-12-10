@@ -385,6 +385,7 @@ public sealed class App
             var model = Volatile.Read(ref _currentModel);
             if (model is null) return;
 
+            NoteTerminalSize();
             if (_renderer.RenderIfDirty(model, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile, _terminal))
             {
                 _lastFrameTimestamp = Stopwatch.GetTimestamp();
@@ -457,6 +458,23 @@ public sealed class App
 
     private bool _resizePending;
 
+    // The terminal size the last inline frame was drawn for. Touched only under the render lock.
+    private (int Width, int Height) _inlineTerminalSize;
+
+    /// <summary>
+    /// Before an inline frame: if the terminal changed size since the last one, have the
+    /// renderer start the viewport afresh. Checked here rather than on the resize message,
+    /// since the frame timer can draw at the new size before that message is handled.
+    /// </summary>
+    private void NoteTerminalSize()
+    {
+        if (!_viewport.IsInline || _terminal is null) return;
+        var size = (_terminal.Width, _terminal.Height);
+        if (size == _inlineTerminalSize) return;
+        _inlineTerminalSize = size;
+        _renderer.InlineResized();
+    }
+
     /// <summary>
     /// The full redraw a resize needs, once for however many resizes arrived in a row.
     /// Returns false when there was none to do.
@@ -474,6 +492,7 @@ public sealed class App
             if (Drawing && _terminal is not null)
             {
                 var root = model.View();
+                NoteTerminalSize();
                 _renderer.Render(root, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile);
                 _renderer.Flush(_terminal);
                 _lastFrameTimestamp = Stopwatch.GetTimestamp();

@@ -18,7 +18,11 @@ marked **Breaking**.
   scrolls the screen up when there is not enough room below it. With no height,
   `Viewport.Inline()` sizes each frame to the root widget's measured height, up to the
   terminal's, growing and shrinking with the view. The model's `WindowResizeMsg` carries
-  the viewport's height, or for one sized to content the most it can grow to. Mouse tracking is refused and pixel
+  the viewport's height, or for one sized to content the most it can grow to. Between
+  frames the cursor waits at the viewport's top-left, so after a window resize the app
+  erases from there and redraws, on terminals that re-wrap rows (ghostty, kitty) and ones
+  that cut them (xterm) alike; with a visible text cursor, a narrowing on a re-wrapping
+  terminal can leave stale rows above the redrawn frame. Mouse tracking is refused and pixel
   images are not drawn inline.
 - `StyledText`, an immutable run of `StyledSpan(string, Style)`, and `TextBlock.Styled`
   (or `new TextBlock(StyledText)`) to draw it: a sentence with one bold word, or a log

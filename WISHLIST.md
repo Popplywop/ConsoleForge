@@ -67,8 +67,10 @@ origin, and on exit leaves the last frame in place rather than restoring the scr
 **Partly landed (Unreleased):** `App.Run(model, viewport: Viewport.Inline(height))` draws a
 fixed-height viewport under the prompt, rows addressed relative to the cursor so it needs
 no cursor-position query; the last frame stays in scrollback, or `clearOnExit` erases it.
-`Inline()` with no height sizes each frame to the root's measured height. Still open: a
-resize that reflows rows already drawn.
+`Inline()` with no height sizes each frame to the root's measured height. A resize erases
+the viewport from its top-left, where the cursor waits between frames, and redraws. Still
+open: with a visible text cursor the frame's top is found by assuming rows did not re-wrap,
+so narrowing on ghostty or kitty can leave stale rows above the frame.
 
 ### 15. Print permanent lines above an inline UI
 

@@ -89,6 +89,22 @@ internal sealed class Renderer
     // Inline and sized to content: each frame is as tall as the root measures.
     private bool _sizeToContent;
 
+    // Set by a terminal resize: the next frame erases the viewport and starts it afresh.
+    private bool _inlineReset;
+
+    /// <summary>
+    /// The terminal changed size: erase the viewport and draw the next frame afresh from
+    /// its first row. Between frames the cursor waits at the viewport's top-left, where a
+    /// terminal that re-wraps the rows it holds also keeps it, so the erase starts there
+    /// either way. A visible cursor waits elsewhere, so the erase starts as many rows above
+    /// it as it was on, which is exact only where the rows above it did not re-wrap.
+    /// </summary>
+    public void InlineResized()
+    {
+        _inlineReset = true;
+        Invalidate(); // the erase takes every cell the diff would otherwise skip
+    }
+
     /// <summary>
     /// Draw from here on into an inline viewport starting on the cursor's line, instead of
     /// addressing the screen from its top-left. Call before the first frame.
@@ -146,6 +162,14 @@ internal sealed class Renderer
         if (!_inline) return ctx.ToAnsiFrame();
 
         var sb = new StringBuilder();
+        if (_inlineReset && _inlineRows > 0)
+        {
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, 0, 0);
+            sb.Append("\x1b[J");
+            _inlineRows = 0;
+        }
+        _inlineReset = false;
+
         if (_inlineRows == 0)
         {
             // Make room: line feeds scroll the screen up when the cursor is too near the
@@ -171,9 +195,12 @@ internal sealed class Renderer
         sb.Append(ctx.ToRelativeAnsiFrame(ref _cursorRow));
 
         // Flush cannot place a visible cursor by screen position here; the move is part
-        // of the frame instead.
+        // of the frame instead. A hidden one waits at the top-left, the one cell a resize
+        // that re-wraps rows cannot move off the viewport's first line.
         if (ctx.Cursor is { Visible: true } cursor)
             RenderContext.AppendRelativeMove(sb, ref _cursorRow, cursor.Row, cursor.Col);
+        else
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, 0, 0);
 
         return sb.ToString();
     }

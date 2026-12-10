@@ -141,4 +141,80 @@ public sealed class InlineViewportGhosttyTests
         Assert.Equal(["c", "row 0", "row 1", ""], Rows(terminal));
         Assert.Equal((3, 0), terminal.Screen.Cursor);
     }
+
+    /// <summary>Three full-width rows, so narrowing re-wraps every one; N counts, Q quits.</summary>
+    private sealed record Wide(int N = 0, bool WithInput = false) : IModel
+    {
+        public ICmd? Init() => null;
+
+        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        {
+            KeyMsg { Key: ConsoleKey.Q } => (this, Cmd.Quit()),
+            KeyMsg { Key: ConsoleKey.N } => (this with { N = N + 1 }, null),
+            _ => (this, null),
+        };
+
+        public IWidget View() => new Container(Axis.Vertical,
+        [
+            new TextBlock("first row of the frame") { Height = SizeConstraint.Fixed(1), Wrap = false },
+            WithInput
+                ? new TextInput { Value = "typed", CursorPosition = 5, HasFocus = true, Height = SizeConstraint.Fixed(1) }
+                : new TextBlock("second row") { Height = SizeConstraint.Fixed(1) },
+            new TextBlock($"count {N}") { Height = SizeConstraint.Fixed(1) },
+        ]);
+    }
+
+    private static async Task Resize(GhosttyTerminal terminal, int width, int height)
+    {
+        var frames = terminal.FramesFlushed;
+        terminal.SimulateResize(width, height);
+        await terminal.WaitForFrames(frames + 1);
+    }
+
+    [GhosttyFact]
+    public async Task Narrowing_redraws_the_frame_once_where_the_rows_re_wrapped()
+    {
+        var terminal = new GhosttyTerminal(W, 10);
+        terminal.Write("$ demo\r\n");
+        terminal.Flush();
+
+        var baseline = terminal.FramesFlushed;
+        var run = App.Run(new Wide(), terminal, Theme.Dark, viewport: Viewport.Inline(3));
+        await terminal.WaitForFrames(baseline + 1);
+
+        await Resize(terminal, 12, 10);
+        Assert.Equal("$ demo|first row o…|second row|count 0||||||", string.Join("|", Rows(terminal)));
+
+        await Resize(terminal, W, 10);
+        Assert.Equal("$ demo|first row of the frame|second row|count 0||||||", string.Join("|", Rows(terminal)));
+
+        terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
+        await run;
+        terminal.Dispose();
+        Assert.Equal((4, 0), terminal.Screen.Cursor);
+    }
+
+    [GhosttyFact]
+    public async Task With_a_visible_cursor_narrowing_never_erases_the_prompt()
+    {
+        // The accepted cost of a visible cursor: rows above it re-wrapped, so the erase
+        // starts below the frame's true top and stale rows stay above the new frame. What
+        // it must not do is reach above the frame into the user's own output.
+        var terminal = new GhosttyTerminal(W, 10);
+        terminal.Write("$ demo\r\n");
+        terminal.Flush();
+
+        var baseline = terminal.FramesFlushed;
+        var run = App.Run(new Wide(WithInput: true), terminal, Theme.Dark, viewport: Viewport.Inline(3));
+        await terminal.WaitForFrames(baseline + 1);
+
+        await Resize(terminal, 12, 10);
+        var rows = Rows(terminal);
+        Assert.Equal("$ demo", rows[0]);
+        Assert.Equal("count 0", rows.Last(r => r.Length > 0));
+
+        terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
+        await run;
+        terminal.Dispose();
+    }
 }

@@ -18,6 +18,13 @@ namespace ConsoleForge.Core;
 /// is not available, since mouse reports give screen rows and the viewport does not know
 /// which screen row it starts on, and pixel images (<c>ImageWidget</c>) are not drawn.
 /// </para>
+/// <para>
+/// After a window resize the viewport is erased and redrawn. Between frames the cursor
+/// waits at its top-left, which stays on the viewport's first line whether the terminal
+/// re-wraps the rows it holds or cuts them off. A visible text cursor waits elsewhere: then
+/// the frame's top is taken to be as many rows up as the cursor was, so narrowing a
+/// terminal that re-wraps rows can leave stale rows above the redrawn frame.
+/// </para>
 /// </remarks>
 public sealed record Viewport
 {

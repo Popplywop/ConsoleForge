@@ -247,6 +247,47 @@ public class InlineViewportTests
         });
     }
 
+    private static async Task Resize(VirtualTerminal terminal, int width, int height)
+    {
+        int frames = terminal.FramesFlushed;
+        terminal.SimulateResize(width, height);
+        await terminal.WaitForFrames(frames + 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task On_a_terminal_that_cuts_rows_a_resize_redraws_in_place(bool withInput)
+    {
+        // VirtualScreen cuts rows off when it narrows, as xterm does: no rows re-wrap, so
+        // the frame's top is exactly where the renderer left it, cursor visible or not.
+        var terminal = new VirtualTerminal(W, 8);
+        terminal.Write("$ demo\r\n");
+
+        await RunAndQuit(terminal, Viewport.Inline(3), new Model(WithInput: withInput), async t =>
+        {
+            await Resize(t, 6, 8);
+            var middle = withInput ? "ab" : "middle";
+            Assert.Equal($"$ demo|top|{middle}|count||||", string.Join("|", Rows(t)));
+
+            await Resize(t, W, 8);
+            Assert.Equal($"$ demo|top|{middle}|count 0||||", string.Join("|", Rows(t)));
+        });
+    }
+
+    [Fact]
+    public async Task A_shorter_terminal_caps_a_fixed_viewport()
+    {
+        var terminal = new VirtualTerminal(W, 8);
+        terminal.Write("$ demo\r\n");
+
+        await RunAndQuit(terminal, Viewport.Inline(3), new Growing(Count: 3, OneBlock: true), async t =>
+        {
+            await Resize(t, W, 2);
+            Assert.Equal("row 0|row 1", string.Join("|", Rows(t)));
+        });
+    }
+
     [Fact]
     public void Mouse_tracking_is_refused()
     {
