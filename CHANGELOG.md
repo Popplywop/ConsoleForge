@@ -21,6 +21,13 @@ marked **Breaking**.
   `samples/ConsoleForge.SocketServer` uses it, so resizing the client's window now resizes
   the app.
 
+### Changed
+
+- The Gallery's status line is a `HelpBar` over the bindings each state handles, in place
+  of hand-written text that had drifted (content pages promised Esc quits), and its text
+  area and list scroll by the height their `RegionChangedMsg` reports instead of a fixed
+  12 and 8. Typing `t` into its text fields types a `t`; it used to change the theme.
+
 ### Fixed
 
 - Two grapheme clusters measured differently from how ghostty draws them, so the rest

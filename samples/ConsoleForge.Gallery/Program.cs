@@ -100,51 +100,42 @@ record GalleryModel(
 
     // ── KeyMaps: declarative input bindings per context ────────────────────────
 
-    static readonly KeyMap GlobalKeys = new KeyMap()
-        .On(ConsoleKey.Tab, () => new ToggleFocusMsg())
-        .On(KeyPattern.Plain(ConsoleKey.T), () => new CycleThemeMsg())
+    static readonly KeyMap SidebarKeys = new KeyMap()
+        .On(GalleryKeys.Up, () => new NavUpMsg())
+        .On(GalleryKeys.Down, () => new NavDownMsg())
+        .On(GalleryKeys.Select, () => new NavSelectMsg())
+        .On(GalleryKeys.Quit, () => new QuitMsg());
+
+    static readonly KeyMap TableKeys = new KeyMap()
+        .On(GalleryKeys.Up, () => new NavUpMsg())
+        .On(GalleryKeys.Down, () => new NavDownMsg());
+
+    static readonly KeyMap TabsKeys = new KeyMap()
+        .On(GalleryKeys.PreviousTab, () => new NavUpMsg())
+        .On(GalleryKeys.NextTab, () => new NavDownMsg());
+
+    static readonly KeyMap ModalClosedKeys = new KeyMap()
+        .On(GalleryKeys.OpenModal, () => new OpenModalMsg());
+
+    static readonly KeyMap ModalOpenKeys = new KeyMap()
+        .On(GalleryKeys.Confirm, () => new ModalConfirmMsg())
+        .On(GalleryKeys.Cancel, () => new ModalCancelMsg())
+        .On(GalleryKeys.CloseModal, () => new DismissModalMsg());
+
+    /// <summary>Whether keys are going to a text field, which needs every letter, T included.</summary>
+    private bool TypingText => FocusIndex == 1 && ActivePage is Page.TextInput or Page.TextArea;
+
+    /// <summary>Tab, theme and the wheel, in whichever form this state has them.</summary>
+    private KeyMap GlobalKeys() => new KeyMap()
+        .On(FocusIndex == 0 ? GalleryKeys.FocusContent : GalleryKeys.FocusSidebar, () => new ToggleFocusMsg())
+        .On(GalleryKeys.Theme with { Enabled = !TypingText }, () => new CycleThemeMsg())
         .OnScroll(m => m.Button == MouseButton.ScrollUp
             ? new NavUpMsg() : new NavDownMsg());
 
-    static readonly KeyMap SidebarKeys = new KeyMap()
-        .On(ConsoleKey.UpArrow, () => new NavUpMsg())
-        .On(ConsoleKey.DownArrow, () => new NavDownMsg())
-        .On(ConsoleKey.Enter, () => new NavSelectMsg())
-        .On(KeyPattern.Plain(ConsoleKey.Q), () => new QuitMsg())
-        .On(ConsoleKey.Escape, () => new QuitMsg());
-
-    static readonly KeyMap ListKeys = new KeyMap()
-        .On(ConsoleKey.UpArrow, () => new NavUpMsg())
-        .On(ConsoleKey.DownArrow, () => new NavDownMsg())
-        .On(ConsoleKey.Enter, () => new NavSelectMsg());
-
-    static readonly KeyMap TableKeys = new KeyMap()
-        .On(ConsoleKey.UpArrow, () => new NavUpMsg())
-        .On(ConsoleKey.DownArrow, () => new NavDownMsg());
-
-    static readonly KeyMap ProgressBarKeys = new KeyMap()
-        .On(ConsoleKey.LeftArrow, () => new AdjustLeftMsg())
-        .On(ConsoleKey.RightArrow, () => new AdjustRightMsg());
-
-    static readonly KeyMap CheckboxKeys = new KeyMap()
-        .On(ConsoleKey.UpArrow, () => new NavUpMsg())
-        .On(ConsoleKey.DownArrow, () => new NavDownMsg())
-        .On(ConsoleKey.Spacebar, () => new ToggleCheckboxMsg())
-        .On(ConsoleKey.Enter, () => new ToggleCheckboxMsg());
-
-    static readonly KeyMap TabsKeys = new KeyMap()
-        .On(ConsoleKey.LeftArrow, () => new NavUpMsg())
-        .On(ConsoleKey.RightArrow, () => new NavDownMsg());
-
-    static readonly KeyMap ModalClosedKeys = new KeyMap()
-        .On(ConsoleKey.Enter, () => new OpenModalMsg());
-
-    static readonly KeyMap ModalOpenKeys = new KeyMap()
-        .On(ConsoleKey.Escape, () => new DismissModalMsg())
-        .On(ConsoleKey.Y, () => new ModalConfirmMsg())
-        .On(ConsoleKey.N, () => new ModalCancelMsg());
-
-    /// <summary>Select the right KeyMap for the current context.</summary>
+    /// <summary>
+    /// The keys this state handles here. List, ProgressBar and Checkbox handle their own
+    /// in their component, so they appear only in <see cref="HelpBindings"/>.
+    /// </summary>
     private KeyMap ActiveKeyMap()
     {
         if (ModalOpen && ActivePage == Page.Modal) return ModalOpenKeys;
@@ -153,18 +144,30 @@ record GalleryModel(
             ? SidebarKeys
             : ActivePage switch
             {
-                // These pages have their own KeyMaps inside their component
-                // — GlobalKeys.Merge handles Tab/T/scroll; the component handles the rest
-                Page.List => new KeyMap(), // ListPageComponent has Keys
-                Page.ProgressBar => new KeyMap(), // ProgressBarComponent has Keys
-                Page.Checkbox => new KeyMap(), // CheckboxComponent has Keys
                 Page.Table => TableKeys,
                 Page.Tabs => TabsKeys,
                 Page.Modal => ModalClosedKeys,
                 _ => new KeyMap(),
             };
 
-        return GlobalKeys.Merge(contextMap);
+        // Page keys first, so the help bar lists them before the global ones.
+        return contextMap.Merge(GlobalKeys());
+    }
+
+    /// <summary>What the help bar lists: every binding this state answers to, and nothing else.</summary>
+    internal IReadOnlyList<KeyBinding> HelpBindings()
+    {
+        if (ModalOpen && ActivePage == Page.Modal) return ModalOpenKeys.Bindings;
+
+        IReadOnlyList<KeyBinding> page = FocusIndex == 0 ? [] : ActivePage switch
+        {
+            Page.List => ListPageComponent.Keys.Bindings,
+            Page.ProgressBar => ProgressBarComponent.Keys.Bindings,
+            Page.Checkbox => CheckboxComponent.Keys.Bindings,
+            Page.TextInput or Page.TextArea => [GalleryKeys.Type],
+            _ => [],
+        };
+        return [.. page, .. ActiveKeyMap().Bindings, GalleryKeys.Wheel];
     }
 
     // ── Update ────────────────────────────────────────────────────────────────
@@ -284,6 +287,20 @@ record GalleryModel(
                 when ActivePage != Page.TextInput && ActivePage != Page.TextArea:
                 return Update(new CycleThemeMsg());
 
+            // ── Layout ────────────────────────────────────────────────────
+            // How many rows a scrolling widget shows, whichever pane has focus: the page
+            // is laid out, and reports, while the sidebar is still focused.
+            case RegionChangedMsg { FocusKey: ListPageComponent.ListKey }:
+                {
+                    var (next, cmd) = Component.Delegate(ListPage, msg);
+                    return (next is { } n ? this with { ListPage = n } : this, cmd);
+                }
+            case RegionChangedMsg { FocusKey: TextAreaComponent.TextAreaKey }:
+                {
+                    var (next, cmd) = Component.Delegate(TextAreaPage, msg);
+                    return (next is { } n ? this with { TextAreaPage = n } : this, cmd);
+                }
+
             // ── Tick ──────────────────────────────────────────────────────
             case TickMsg:
                 return (this with
@@ -363,26 +380,19 @@ record GalleryModel(
     {
         get
         {
-            var hint = FocusIndex == 0
-                ? " ↑3↓ Navigate   Scroll Navigate   Enter Select   Tab Focus content   T Theme   Q/Esc Quit"
-                : ActivePage switch
-                {
-                    Page.TextInput => " Tab Focus sidebar   T Theme   Esc Quit   (keys → inputs)",
-                    Page.ProgressBar => " ←→/Scroll Adjust value   T Theme   Tab Focus sidebar   Esc Quit",
-                    Page.Table => " ↑↓/Scroll Select row   T Theme   Tab Focus sidebar   Esc Quit",
-                    Page.List => " ↑↓/Scroll Navigate   Enter Select   T Theme   Tab Focus sidebar   Esc Quit",
-                    Page.Checkbox => " ↑↓/Scroll Move focus   Space/Enter Toggle   T Theme   Tab Focus sidebar   Esc Quit",
-                    Page.Tabs => " ←→/Scroll Switch tab   T Theme   Tab Focus sidebar   Esc Quit",
-                    Page.TextArea => " Type to edit   Scroll Scroll text   Tab Focus sidebar   Esc Quit",
-                    Page.Modal => " Enter Open modal   T Theme   Tab Focus sidebar   Esc Quit",
-                    _ => " T Theme   Tab Focus sidebar   Esc Quit",
-                };
+            // Read from the bindings themselves, so it lists what the keys really do here.
+            var help = new HelpBar(HelpBindings())
+            {
+                Style = Muted,
+                KeyStyle = Muted.Bold(true),
+                DescriptionStyle = Muted,
+            };
 
             var themeName = AllThemes[ThemeIndex].Name;
             return new Container(Axis.Horizontal,
                 height: SizeConstraint.Fixed(1),
                 children: [
-                    new TextBlock(hint, style: Muted),
+                    help,
                 new Container(Axis.Vertical,
                     width: SizeConstraint.Fixed(themeName.Length + 3),
                     children: [

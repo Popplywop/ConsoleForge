@@ -7,9 +7,9 @@ namespace ConsoleForge.Gallery;
 /// <summary>ProgressBar page component.</summary>
 sealed record ProgressBarComponent(double Value = 42) : IComponent
 {
-    static readonly KeyMap Keys = new KeyMap()
-        .On(ConsoleKey.LeftArrow,  () => new AdjustLeftMsg())
-        .On(ConsoleKey.RightArrow, () => new AdjustRightMsg());
+    internal static readonly KeyMap Keys = new KeyMap()
+        .On(GalleryKeys.Less, () => new AdjustLeftMsg())
+        .On(GalleryKeys.More, () => new AdjustRightMsg());
 
     public ICmd? Init() => null;
 

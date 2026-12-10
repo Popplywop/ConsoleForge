@@ -44,9 +44,12 @@ Items 14–31 came from a survey of what Bubble Tea, `bubbles`, Lip Gloss and ra
 beyond widgets. Each is taken as a goal, not a mechanism: state stays in the model,
 effects go out as a `Cmd`, and what the terminal tells us comes back as a message.
 
-Follow-ups noticed while closing the last batch, not yet items: the Gallery still
-hard-codes `viewportHeight: 12` and hand-writes its help line, both of which
-`RegionChangedMsg` and `HelpBar` now cover.
+Follow-ups noticed while closing the last batch, done in 0.6.1: the Gallery's text area and
+list scroll by the height their `RegionChangedMsg` reports instead of a hard-coded 12 and 8,
+and its status line is a `HelpBar` over the bindings each state really handles. The
+hand-written line had drifted twice over: content pages promised "Esc Quit", which only the
+sidebar does, and the theme key it advertised on the text pages swallowed every typed `t`.
+Its `Enabled` is now off while a text field has focus.
 
 ### Runtime and terminal control
 
