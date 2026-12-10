@@ -268,7 +268,9 @@ permanent lines above the viewport, which stays below them:
 return (this with { Done = Done + 1 }, Cmd.Println($"✓ {step}"));
 ```
 
-Inline, mouse tracking is unavailable and images are not drawn. `Cmd.Println` does nothing on
+Inline, mouse tracking is unavailable and a Kitty graphics image is not drawn, since both
+need the viewport's screen row. Images still draw in half-block cells: give `ImageWidget`
+RGBA data and capabilities without Kitty, such as `null`, when running inline. `Cmd.Println` does nothing on
 the alternate screen, so the same model can run either way.
 
 ## Running Over SSH or a Pseudo-Terminal

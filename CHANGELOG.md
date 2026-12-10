@@ -27,8 +27,9 @@ marked **Breaking**.
 - `Cmd.Println(string)` and `Cmd.Println(StyledText)` print permanent lines above an
   inline viewport: they are written with the next frame, which redraws the viewport below
   them, and stay in the terminal's scrollback. Control characters other than `'\n'` are
-  dropped. A no-op on the alternate screen. Mouse tracking is refused and pixel
-  images are not drawn inline.
+  dropped. A no-op on the alternate screen. Mouse tracking is refused and Kitty
+  graphics images are not drawn inline; an `ImageWidget` given capabilities without Kitty
+  draws its RGBA image in half-block cells there.
 - `StyledText`, an immutable run of `StyledSpan(string, Style)`, and `TextBlock.Styled`
   (or `new TextBlock(StyledText)`) to draw it: a sentence with one bold word, or a log
   line with a coloured level, is one widget that wraps as one text. Spans inherit what
@@ -48,6 +49,10 @@ marked **Breaking**.
 - `AnsiTerminal.Dispose` wrote `?1049l` even when the alternate screen was never entered,
   which on the main screen restores the saved cursor, moving it to the top-left when none
   was saved. `ExitAlternateScreen` now does nothing off the alternate screen.
+- A `Container` holding more than it had room for scaled each child down in proportion,
+  rounding small children to nothing: ten one-row `TextBlock`s in four rows drew only the
+  tenth, at height 4. Space now goes to children in order and the rest are clipped, so the
+  first four rows show, as they would from one ten-line `TextBlock`.
 
 ## [0.6.1]
 

@@ -129,17 +129,15 @@ internal static class LayoutSolver
                 $"Fixed children ({total}px) collectively exceed available space ({available}px) " +
                 $"in a {axis} container with no flex children.");
 
-        int lastNonZero = -1;
-        for (int i = children.Count - 1; i >= 0; i--)
-            if (sizes[i] > 0) { lastNonZero = i; break; }
-
+        // Hand out space in order until it runs out, and clip whatever is left: the same
+        // thing a single long TextBlock does. Scaling every child proportionally rounded
+        // small children down to nothing — ten one-row blocks in four rows all became zero
+        // except the last, which took every row.
         int remainder = available;
         for (int i = 0; i < children.Count; i++)
         {
-            if (sizes[i] <= 0) { sizes[i] = 0; continue; }
-            int clamped = i != lastNonZero ? sizes[i] * available / total : remainder;
-            sizes[i]    = Math.Max(0, clamped);
-            remainder  -= sizes[i];
+            sizes[i]   = Math.Clamp(sizes[i], 0, remainder);
+            remainder -= sizes[i];
         }
     }
 
