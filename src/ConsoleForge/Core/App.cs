@@ -309,7 +309,21 @@ public sealed class App
                 // shell's next output belongs. Under the lock: a frame still being written
                 // would move the cursor after this placed it.
                 string? endInline;
-                lock (_renderLock) endInline = _renderer.EndInlineViewport(_viewport.ClearOnExit);
+                lock (_renderLock)
+                {
+                    // Lines printed in the app's last moments, Println then Quit, have no
+                    // frame left to carry them: draw one more.
+                    if (_renderer.HasPendingPrint && Volatile.Read(ref _currentModel) is { } last)
+                    {
+                        try
+                        {
+                            _renderer.Render(last.View(), _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile);
+                            _renderer.Flush(_terminal);
+                        }
+                        catch { /* teardown is best-effort; never mask the original failure */ }
+                    }
+                    endInline = _renderer.EndInlineViewport(_viewport.ClearOnExit);
+                }
                 if (endInline is not null)
                 {
                     try { _terminal.Write(endInline); _terminal.Flush(); }
@@ -543,9 +557,21 @@ public sealed class App
             case BatchDispatchMsg bd: foreach (var c in bd.Cmds) DispatchCmd(c); return true;
             case RateLimitDispatchMsg rl: HandleRateLimit(rl); return true;
             case PreloadMsg p: HandlePreload(p); return true;
+            case PrintAboveMsg p: HandlePrintAbove(p); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
             case WorkDrainedMsg: return true;
             default: return false;
+        }
+    }
+
+    private void HandlePrintAbove(PrintAboveMsg p)
+    {
+        // Queued on the renderer, which writes it with the next frame: written alone, the
+        // viewport would be erased and the lines shown before a frame put it back.
+        lock (_renderLock)
+        {
+            if (!_viewport.IsInline || !Drawing) return;
+            _renderer.PrintAbove(p.Text, ColorProfile);
         }
     }
 

@@ -64,13 +64,14 @@ makes the alt screen opt-in; ratatui has `Viewport::Inline(height)`.
 renderer addresses rows relative to where the viewport starts instead of the screen
 origin, and on exit leaves the last frame in place rather than restoring the screen.
 
-**Partly landed (Unreleased):** `App.Run(model, viewport: Viewport.Inline(height))` draws a
-fixed-height viewport under the prompt, rows addressed relative to the cursor so it needs
-no cursor-position query; the last frame stays in scrollback, or `clearOnExit` erases it.
-`Inline()` with no height sizes each frame to the root's measured height. A resize erases
-the viewport from its top-left, where the cursor waits between frames, and redraws. Still
-open: with a visible text cursor the frame's top is found by assuming rows did not re-wrap,
-so narrowing on ghostty or kitty can leave stale rows above the frame.
+**Landed (Unreleased):** `App.Run(model, viewport: Viewport.Inline(height))` draws under
+the prompt, rows addressed relative to the cursor so it needs no cursor-position query; the
+last frame stays in scrollback, or `clearOnExit` erases it. `Inline()` with no height sizes
+each frame to the root's measured height. A resize erases the viewport from its top-left,
+where the cursor waits between frames, and redraws. Not done: with a visible text cursor
+the frame's top is found by assuming rows did not re-wrap, so narrowing on ghostty or kitty
+can leave stale rows above the frame; mouse and pixel images are unavailable inline.
+`samples/ConsoleForge.InlineBuild` shows it.
 
 ### 15. Print permanent lines above an inline UI
 
@@ -81,6 +82,10 @@ scroll away above the live area and stay in the terminal's history — Bubble Te
 **Proposal:** `Cmd.Println(string)` (and a styled-span overload once item 22 lands). The
 renderer scrolls the inline region down, writes the line above it, and repaints. A
 no-op, or documented as unsupported, on the alternate screen.
+
+**Landed (Unreleased):** `Cmd.Println(string)` and `Cmd.Println(StyledText)`. The lines are
+written with the next frame: it erases the viewport, writes them where it began, and draws
+the viewport afresh below, so the two appear together. A no-op on the alternate screen.
 
 ### 16. Hand the terminal to another process
 
@@ -240,9 +245,9 @@ render.
 `'\n'` for line breaks, and `TextBlock.Styled`. It wraps and measures as its `PlainText`
 would, by the same rule (`TextUtils.WrapRanges` is pinned to `WrapToWidth`), and a span
 inherits what it leaves unset from the block's style. `List.StyledItems` and
-`Table.StyledRows` draw styled items and cells under the row's style, and `TextBlock.Wrap =
-false` cuts each line with an ellipsis instead of wrapping. Still open: the styled
-`Cmd.Println` overload, which waits on item 15 and that on inline mode (item 14).
+`Table.StyledRows` draw styled items and cells under the row's style, `TextBlock.Wrap =
+false` cuts each line with an ellipsis instead of wrapping, and `Cmd.Println(StyledText)`
+prints styled lines above an inline viewport (item 15).
 
 ### 23. Adaptive colours for light and dark terminals
 
@@ -509,3 +514,4 @@ What each gap turned out to be, and what shipped.
 | 0.6.1 | A client's window resize never reached an app served over a raw socket (item 20). `AnsiTerminalOptions.SizeQueryInterval` asks the terminal its size with `CSI 18 t` and sets mode 2048; a differing answer is a resize. |
 | 0.6.1 | Two .NET segmentation gaps left text measured unlike ghostty draws it (item 32): an Indic conjunct (क्षि, 3 columns against 2) and a skin-tone modifier on a non-emoji (a🏽, 2 against 3). `GraphemeTailoring` corrects `StringInfo`'s clusters at both, from Unicode 18 tables. |
 | Unreleased | A sentence with one bold word took a horizontal `Container` of `TextBlock`s, which wrapped each piece on its own (item 22). `TextBlock.Styled` takes a `StyledText` of styled spans and wraps it as one text, writing each line as runs of its spans; `List.StyledItems` and `Table.StyledRows` draw them per row, and `TextBlock.Wrap = false` cuts lines with an ellipsis. |
+| Unreleased | A ConsoleForge program could only be a full-screen app (items 14, 15). `Viewport.Inline` draws a few rows under the prompt, sized to content or fixed, leaves the last frame in scrollback, and survives resizes on terminals that re-wrap rows and ones that cut them; `Cmd.Println` prints permanent lines above it. |

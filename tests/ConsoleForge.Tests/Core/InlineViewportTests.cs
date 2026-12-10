@@ -247,11 +247,18 @@ public class InlineViewportTests
         });
     }
 
-    private static async Task Resize(VirtualTerminal terminal, int width, int height)
+    /// <summary>
+    /// Resize, then wait for the screen to read <paramref name="expected"/>. Not for a frame
+    /// count: one resize can draw twice (the frame timer at the new size, then the resize's
+    /// own redraw), so a count can be met by a frame left over from the resize before.
+    /// </summary>
+    private static async Task Resize(VirtualTerminal terminal, int width, int height, string expected)
     {
-        int frames = terminal.FramesFlushed;
         terminal.SimulateResize(width, height);
-        await terminal.WaitForFrames(frames + 1);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (string.Join("|", Rows(terminal)) != expected && DateTime.UtcNow < deadline)
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        Assert.Equal(expected, string.Join("|", Rows(terminal)));
     }
 
     [Theory]
@@ -266,12 +273,9 @@ public class InlineViewportTests
 
         await RunAndQuit(terminal, Viewport.Inline(3), new Model(WithInput: withInput), async t =>
         {
-            await Resize(t, 6, 8);
             var middle = withInput ? "ab" : "middle";
-            Assert.Equal($"$ demo|top|{middle}|count||||", string.Join("|", Rows(t)));
-
-            await Resize(t, W, 8);
-            Assert.Equal($"$ demo|top|{middle}|count 0||||", string.Join("|", Rows(t)));
+            await Resize(t, 6, 8, $"$ demo|top|{middle}|count||||");
+            await Resize(t, W, 8, $"$ demo|top|{middle}|count 0||||");
         });
     }
 
@@ -283,8 +287,7 @@ public class InlineViewportTests
 
         await RunAndQuit(terminal, Viewport.Inline(3), new Growing(Count: 3, OneBlock: true), async t =>
         {
-            await Resize(t, W, 2);
-            Assert.Equal("row 0|row 1", string.Join("|", Rows(t)));
+            await Resize(t, W, 2, "row 0|row 1");
         });
     }
 

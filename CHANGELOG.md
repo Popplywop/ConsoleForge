@@ -22,7 +22,12 @@ marked **Breaking**.
   frames the cursor waits at the viewport's top-left, so after a window resize the app
   erases from there and redraws, on terminals that re-wrap rows (ghostty, kitty) and ones
   that cut them (xterm) alike; with a visible text cursor, a narrowing on a re-wrapping
-  terminal can leave stale rows above the redrawn frame. Mouse tracking is refused and pixel
+  terminal can leave stale rows above the redrawn frame. `samples/ConsoleForge.InlineBuild`
+  shows it.
+- `Cmd.Println(string)` and `Cmd.Println(StyledText)` print permanent lines above an
+  inline viewport: they are written with the next frame, which redraws the viewport below
+  them, and stay in the terminal's scrollback. Control characters other than `'\n'` are
+  dropped. A no-op on the alternate screen. Mouse tracking is refused and pixel
   images are not drawn inline.
 - `StyledText`, an immutable run of `StyledSpan(string, Style)`, and `TextBlock.Styled`
   (or `new TextBlock(StyledText)`) to draw it: a sentence with one bold word, or a log

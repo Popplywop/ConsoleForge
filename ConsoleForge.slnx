@@ -13,5 +13,6 @@
     <Project Path="samples/ConsoleForge.SysMonitor/ConsoleForge.SysMonitor.csproj" />
     <Project Path="samples/ConsoleForge.Gallery/ConsoleForge.Gallery.csproj" />
     <Project Path="samples/ConsoleForge.SocketServer/ConsoleForge.SocketServer.csproj" />
+    <Project Path="samples/ConsoleForge.InlineBuild/ConsoleForge.InlineBuild.csproj" />
   </Folder>
 </Solution>

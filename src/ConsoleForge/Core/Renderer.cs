@@ -92,6 +92,56 @@ internal sealed class Renderer
     // Set by a terminal resize: the next frame erases the viewport and starts it afresh.
     private bool _inlineReset;
 
+    // Lines Cmd.Println asked for, written above the viewport by the next frame.
+    private StringBuilder? _printAbove;
+
+    /// <summary>True while printed lines wait for a frame to write them.</summary>
+    public bool HasPendingPrint => _printAbove is { Length: > 0 };
+
+    /// <summary>
+    /// Queue <paramref name="text"/> to be printed above an inline viewport by the next
+    /// frame, which erases the viewport, writes the lines where it was and draws it afresh
+    /// below them. Does nothing unless drawing inline.
+    /// </summary>
+    public void PrintAbove(StyledText text, ColorProfile colorProfile)
+    {
+        if (!_inline) return;
+        var sb = _printAbove ??= new StringBuilder();
+        foreach (var span in text.Spans)
+        {
+            var lines = span.Text.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (i > 0) sb.Append("\r\n");
+                var clean = Printable(lines[i]);
+                if (clean.Length > 0) sb.Append(span.Style.RenderCell(clean, colorProfile));
+            }
+        }
+        sb.Append("\r\n");
+        Invalidate();
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> without control characters, a tab made a space: anything
+    /// else would move the cursor the renderer is keeping track of.
+    /// </summary>
+    private static string Printable(string text)
+    {
+        int i = 0;
+        while (i < text.Length && !IsControl(text[i])) i++;
+        if (i == text.Length) return text;
+
+        var sb = new StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            if (c == '\t') sb.Append(' ');
+            else if (!IsControl(c)) sb.Append(c);
+        }
+        return sb.ToString();
+
+        static bool IsControl(char c) => c < ' ' || c is >= '\x7F' and <= '\x9F';
+    }
+
     /// <summary>
     /// The terminal changed size: erase the viewport and draw the next frame afresh from
     /// its first row. Between frames the cursor waits at the viewport's top-left, where a
@@ -162,13 +212,21 @@ internal sealed class Renderer
         if (!_inline) return ctx.ToAnsiFrame();
 
         var sb = new StringBuilder();
-        if (_inlineReset && _inlineRows > 0)
+        if ((_inlineReset || HasPendingPrint) && _inlineRows > 0)
         {
             RenderContext.AppendRelativeMove(sb, ref _cursorRow, 0, 0);
             sb.Append("\x1b[J");
             _inlineRows = 0;
         }
         _inlineReset = false;
+
+        // Printed lines go where the viewport began, each ending in a line feed that
+        // scrolls the screen at its bottom; the viewport is then made again under them.
+        if (HasPendingPrint)
+        {
+            sb.Append('\r').Append(_printAbove);
+            _printAbove!.Clear();
+        }
 
         if (_inlineRows == 0)
         {

@@ -2,6 +2,7 @@ using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
+using ConsoleForge.Testing;
 
 namespace ConsoleForge.Testing.Ghostty;
 
@@ -164,11 +165,18 @@ public sealed class InlineViewportGhosttyTests
         ]);
     }
 
-    private static async Task Resize(GhosttyTerminal terminal, int width, int height)
+    /// <summary>
+    /// Resize, then wait for the screen to read <paramref name="expected"/>. Not for a frame
+    /// count: one resize can draw twice (the frame timer at the new size, then the resize's
+    /// own redraw), so a count can be met by a frame left over from the resize before.
+    /// </summary>
+    private static async Task Resize(GhosttyTerminal terminal, int width, int height, string expected)
     {
-        var frames = terminal.FramesFlushed;
         terminal.SimulateResize(width, height);
-        await terminal.WaitForFrames(frames + 1);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (string.Join("|", Rows(terminal)) != expected && DateTime.UtcNow < deadline)
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        Assert.Equal(expected, string.Join("|", Rows(terminal)));
     }
 
     [GhosttyFact]
@@ -182,11 +190,8 @@ public sealed class InlineViewportGhosttyTests
         var run = App.Run(new Wide(), terminal, Theme.Dark, viewport: Viewport.Inline(3));
         await terminal.WaitForFrames(baseline + 1);
 
-        await Resize(terminal, 12, 10);
-        Assert.Equal("$ demo|first row o…|second row|count 0||||||", string.Join("|", Rows(terminal)));
-
-        await Resize(terminal, W, 10);
-        Assert.Equal("$ demo|first row of the frame|second row|count 0||||||", string.Join("|", Rows(terminal)));
+        await Resize(terminal, 12, 10, "$ demo|first row o…|second row|count 0||||||");
+        await Resize(terminal, W, 10, "$ demo|first row of the frame|second row|count 0||||||");
 
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
         await run;
@@ -208,7 +213,10 @@ public sealed class InlineViewportGhosttyTests
         var run = App.Run(new Wide(WithInput: true), terminal, Theme.Dark, viewport: Viewport.Inline(3));
         await terminal.WaitForFrames(baseline + 1);
 
-        await Resize(terminal, 12, 10);
+        terminal.SimulateResize(12, 10);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!Rows(terminal).Contains("count 0") && DateTime.UtcNow < deadline)
+            await Task.Delay(5, TestContext.Current.CancellationToken);
         var rows = Rows(terminal);
         Assert.Equal("$ demo", rows[0]);
         Assert.Equal("count 0", rows.Last(r => r.Length > 0));
@@ -216,5 +224,49 @@ public sealed class InlineViewportGhosttyTests
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
         await run;
         terminal.Dispose();
+    }
+
+    /// <summary>P prints a numbered line, styled in part; Q quits.</summary>
+    private sealed record Printer(int N = 0) : IModel
+    {
+        public ICmd? Init() => null;
+
+        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        {
+            KeyMsg { Key: ConsoleKey.Q } => (this, Cmd.Quit()),
+            KeyMsg { Key: ConsoleKey.P } => (this with { N = N + 1 },
+                Cmd.Println(StyledText.Of(new StyledSpan("✓", Style.Default.Bold()), $" step {N}"))),
+            _ => (this, null),
+        };
+
+        public IWidget View() => new Container(Axis.Vertical,
+        [
+            new TextBlock("[viewport]") { Height = SizeConstraint.Fixed(1) },
+            new TextBlock($"done {N}") { Height = SizeConstraint.Fixed(1) },
+        ]);
+    }
+
+    [GhosttyFact]
+    public async Task Printed_lines_scroll_up_above_the_viewport()
+    {
+        var terminal = new GhosttyTerminal(W, 4);
+        terminal.Write("$ build\r\n");
+        terminal.Flush();
+
+        var baseline = terminal.FramesFlushed;
+        var run = App.Run(new Printer(), terminal, Theme.Dark, viewport: Viewport.Inline());
+        await terminal.WaitForFrames(baseline + 1);
+
+        for (int i = 0; i < 3; i++) await Press(terminal, ConsoleKey.P);
+        Assert.Equal(["✓ step 1", "✓ step 2", "[viewport]", "done 3"], Rows(terminal));
+
+        terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
+        await run;
+        terminal.Dispose();
+
+        var screen = terminal.Snapshot();
+        Assert.True(screen[0, 0].Style.Attributes.HasFlag(CellAttributes.Bold));
+        Assert.False(screen[0, 2].Style.Attributes.HasFlag(CellAttributes.Bold));
+        Assert.Equal(["✓ step 2", "[viewport]", "done 3", ""], Rows(terminal));
     }
 }
