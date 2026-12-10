@@ -342,6 +342,27 @@ public class TextUtilsTests
     [InlineData("\U0001F600\uFE0E", 2)]                             // grin takes no selectors
     // An emoji modifier asks for emoji presentation of a narrow base.
     [InlineData("\u261D\U0001F3FD", 2)]
+    // A modifier joins only an Emoji_Modifier_Base; anywhere else it is a 2-column swatch
+    // of its own (uucode's UTS #51 tailoring, where .NET's StringInfo joins any base).
+    [InlineData("a\U0001F3FD", 3)]
+    [InlineData("\U0001F1EF\U0001F3FD", 4)]                      // lone indicator, then swatch
+    [InlineData("\U0001F600\U0001F3FD", 4)]                      // grin is no modifier base
+    [InlineData("\U0001F44D\U0001F3FD\U0001F3FB", 4)]           // the second modifier is stray
+    [InlineData("\U0001F44D\u0300\U0001F3FD", 4)]               // a mark in between breaks it
+    [InlineData("\U0001F3FD\U0001F3FB", 4)]
+    [InlineData("\U0001F469\U0001F3FD\u200D\U0001F4BB", 2)]    // toned ZWJ sequence stays one
+    // GB9c as Unicode 18 has it: Linker InCB=Extend* x Consonant. .NET breaks after the virama.
+    [InlineData("\u0915\u094D\u0937\u093F", 2)]                 // kssi: one cluster
+    [InlineData("\u0915\u094D\u0937\u094D\u092E", 2)]          // a chain of conjuncts
+    [InlineData("a\u094D\u0915", 2)]                              // no consonant needed before
+    [InlineData("\u0915\u094D\u200D\u0937", 2)]                 // ZWJ is InCB=Extend
+    [InlineData("\u0915\u094D\u0300\u0937", 2)]                 // so is a combining mark
+    [InlineData("\u0915\u094D\u200C\u0937", 2)]                 // ZWNJ is not: two clusters, 1 + 1
+    [InlineData("\u0915\u094D\U0001F3FB\u0937", 4)]             // nor a modifier: 1 + 2 + 1
+    [InlineData("\u0915\u094Da", 2)]                              // only a consonant joins
+    [InlineData("\u0995\u09CD\u09B7", 2)]                        // bengali
+    [InlineData("\u1000\u1039\u1000", 2)]                        // myanmar
+    [InlineData("a\u1CF5\u0915", 3)]                              // a Linker that is GCB=Other
     // Mixed with ASCII on either side, including an ASCII base a mark attaches to.
     [InlineData("ab\U0001F44D\U0001F3FDcd", 6)]
     [InlineData("#\uFE0F\u20E3!", 3)]
@@ -368,6 +389,22 @@ public class TextUtilsTests
         Assert.Equal(Flag + " ", TextUtils.FitToWidth(Flag, 3));
         Assert.Equal("a ", TextUtils.FitToWidth("a" + Flag, 2)); // overflows by one: a blank
         Assert.Equal("\U0001F44D\U0001F3FD ", TextUtils.FitToWidth("\U0001F44D\U0001F3FD", 3));
+    }
+
+    [Fact]
+    public void A_conjunct_is_never_split_by_truncation_or_wrapping()
+    {
+        const string Kssi = "\u0915\u094D\u0937\u093F";
+        Assert.Equal("", TextUtils.TruncateToWidth(Kssi + "x", 1));
+        Assert.Equal(Kssi, TextUtils.TruncateToWidth(Kssi + "x", 2));
+        Assert.Equal([Kssi, Kssi], TextUtils.WrapToWidth(Kssi + Kssi, 2));
+    }
+
+    [Fact]
+    public void A_stray_modifier_is_a_glyph_of_its_own_to_truncation()
+    {
+        Assert.Equal("a", TextUtils.TruncateToWidth("a\U0001F3FD", 2));
+        Assert.Equal("a\U0001F3FD", TextUtils.TruncateToWidth("a\U0001F3FD", 3));
     }
 
     [Fact]

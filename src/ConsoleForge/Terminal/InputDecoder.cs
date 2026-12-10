@@ -270,8 +270,29 @@ internal sealed class InputDecoder
             case 'A' or 'B' or 'C' or 'D' or 'H' or 'F' or 'E' or 'P' or 'Q' or 'R' or 'S' or 'Z':
                 DecodeLetterKey(fin, fields, output);
                 return;
-            // 'I' / 'O' are focus reports, 't' window reports: not requested, dropped.
+            case 't':
+                if (TryParseSizeReport(fields, out var size)) output.Add(size);
+                return;
+            // 'I' / 'O' are focus reports: not requested, dropped.
         }
+    }
+
+    /// <summary>
+    /// The text area's size in cells: <c>CSI 8 ; rows ; cols t</c>, the answer to
+    /// <c>CSI 18 t</c>, or <c>CSI 48 ; rows ; cols ; ypx ; xpx t</c>, the report a terminal
+    /// sends by itself on every resize while mode 2048 is set. Other window reports
+    /// (title, position, pixel size) are dropped.
+    /// </summary>
+    private static bool TryParseSizeReport(string[] fields, [NotNullWhen(true)] out WindowSizeReportEvent? report)
+    {
+        report = null;
+        if (fields.Length < 3 || fields[0] is not ("8" or "48")) return false;
+        if (!int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out int rows)
+            || !int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out int cols)
+            || rows < 1 || cols < 1)
+            return false;
+        report = new WindowSizeReportEvent(cols, rows);
+        return true;
     }
 
     private static bool TryParseModeReport(string p, [NotNullWhen(true)] out ModeReportEvent? report)
@@ -740,3 +761,10 @@ internal sealed record DeviceAttributesEvent(string Attributes) : InputEvent;
 /// reset). The answer to a DECRQM query; never delivered to the model.
 /// </summary>
 internal sealed record ModeReportEvent(int Mode, int Value) : InputEvent;
+
+/// <summary>
+/// The terminal's text area is <see cref="Width"/> × <see cref="Height"/> cells, as it
+/// reported in answer to <c>CSI 18 t</c> or, under mode 2048, on its own. Never delivered
+/// to the model: the terminal turns a change into a resize.
+/// </summary>
+internal sealed record WindowSizeReportEvent(int Width, int Height) : InputEvent;

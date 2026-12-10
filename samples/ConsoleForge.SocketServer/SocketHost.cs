@@ -50,87 +50,21 @@ public static class SocketHost
             return;
         }
 
-        var connection = new Connection(network);
-        using var stop = cancellationToken.Register(connection.HangUp);
+        // Closing the socket ends the terminal's input, which ends the app.
+        using var stop = cancellationToken.Register(client.Close);
         using var terminal = new AnsiTerminal(new AnsiTerminalOptions
         {
-            Output = connection,
-            Input = connection,
+            Output = network,
+            Input = network,
             GetSize = () => new Size(hello.Columns, hello.Rows),
             // The client's TERM and COLORTERM, never this server's.
             ColorProfile = ColorProfiles.FromEnvironment(hello.Term, hello.ColorTerm),
+            // socat carries bytes, not window sizes: ask the client's terminal instead.
+            SizeQueryInterval = TimeSpan.FromMilliseconds(500),
         });
 
-        await App.Run(new Session(newModel(), connection.Gone), terminal, theme, enableMouse: true);
-    }
-
-    /// <summary>
-    /// Wraps the app's model to quit it when the client goes: an app on host streams
-    /// otherwise keeps running after its input ends, drawing to nobody.
-    /// </summary>
-    private sealed record Session(IModel Inner, Task Gone) : IModel
-    {
-        public ICmd? Init() => Cmd.Batch(Inner.Init(), Cmd.Run(async _ =>
-        {
-            await Gone;
-            return (IMsg)new QuitMsg();
-        }));
-
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
-        {
-            var (next, cmd) = Inner.Update(msg);
-            return (this with { Inner = next }, cmd);
-        }
-
-        public IWidget View() => Inner.View();
-    }
-
-    /// <summary>
-    /// The socket as the terminal sees it. Notices the client leaving, whether by a read
-    /// reaching the end or a write failing, and from then on drops writes, so the app's
-    /// last frame and the terminal's teardown do not throw into it.
-    /// </summary>
-    private sealed class Connection(NetworkStream network) : Stream
-    {
-        private readonly TaskCompletionSource _gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Gone => _gone.Task;
-
-        public void HangUp()
-        {
-            _gone.TrySetResult();
-            network.Socket.Close();
-        }
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            try
-            {
-                int n = network.Read(buffer, offset, count);
-                if (n == 0) _gone.TrySetResult();
-                return n;
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException)
-            {
-                _gone.TrySetResult();
-                return 0;
-            }
-        }
-
-        public override void Write(byte[] buffer, int offset, int count)
-        {
-            if (_gone.Task.IsCompleted) return;
-            try { network.Write(buffer, offset, count); }
-            catch (Exception e) when (e is IOException or ObjectDisposedException) { _gone.TrySetResult(); }
-        }
-
-        public override void Flush() { }
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
+        // No need to watch for the client leaving: the terminal sees its input end, or a
+        // write fail, and the app gets InputClosedMsg and ends.
+        await App.Run(newModel(), terminal, theme, enableMouse: true);
     }
 }

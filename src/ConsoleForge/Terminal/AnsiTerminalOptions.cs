@@ -25,7 +25,9 @@ public sealed class AnsiTerminalOptions
 {
     /// <summary>
     /// Receives everything the terminal draws: UTF-8 text and escape sequences, written
-    /// when the terminal flushes.
+    /// when the terminal flushes. A write that throws <see cref="IOException"/>,
+    /// <see cref="ObjectDisposedException"/> or <see cref="NotSupportedException"/> means the client has gone: the terminal ends
+    /// input, as end of stream on <see cref="Input"/> does, and drops every later write.
     /// </summary>
     public required Stream Output { get; init; }
 
@@ -33,7 +35,9 @@ public sealed class AnsiTerminalOptions
     /// What the user's terminal sends: key presses, mouse reports, pastes and replies to
     /// queries, as UTF-8 bytes. Read on a background thread from
     /// <see cref="AnsiTerminal.EnterRawMode"/> until <see cref="AnsiTerminal.ExitRawMode"/>
-    /// or <see cref="AnsiTerminal.Dispose"/>. A read returning 0 (end of stream) ends input.
+    /// or <see cref="AnsiTerminal.Dispose"/>. A read returning 0 (end of stream), or
+    /// throwing, ends input: <see cref="AnsiTerminal.Input"/> completes, and an app running
+    /// on the terminal gets <see cref="Core.InputClosedMsg"/> and ends.
     /// </summary>
     public required Stream Input { get; init; }
 
@@ -63,4 +67,34 @@ public sealed class AnsiTerminalOptions
     /// every terminal shows.
     /// </summary>
     public Styling.ColorProfile? ColorProfile { get; init; }
+
+    /// <summary>
+    /// How often to ask the remote terminal its size (<c>CSI 18 t</c>), for a transport that
+    /// cannot report a resize itself — a raw socket relayed by <c>socat</c>, say. Null, the
+    /// default, never asks: a host that hears of resizes (an SSH window-change request)
+    /// calls <see cref="AnsiTerminal.NotifyResize"/> instead.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// While in raw mode the terminal asks once at once and then every interval, and also
+    /// sets mode 2048, under which a terminal that supports it reports every resize without
+    /// being asked. Once the terminal has answered, <see cref="AnsiTerminal.Width"/> and
+    /// <see cref="AnsiTerminal.Height"/> are its answer rather than <see cref="GetSize"/>, and
+    /// an answer that differs from the size being drawn at raises a resize, as
+    /// <see cref="AnsiTerminal.NotifyResize"/> would. The replies never reach the model.
+    /// </para>
+    /// <para>
+    /// A terminal that does not answer (some disable window reports) keeps the size
+    /// <see cref="GetSize"/> gives. Each query is six bytes and each answer about a dozen;
+    /// half a second is a reasonable interval.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">Not positive, when the terminal is created.</exception>
+    public TimeSpan? SizeQueryInterval { get; init; }
+
+    /// <summary>
+    /// The clock behind <see cref="SizeQueryInterval"/>. Defaults to
+    /// <see cref="System.TimeProvider.System"/>; tests pass a fake.
+    /// </summary>
+    public TimeProvider? TimeProvider { get; init; }
 }

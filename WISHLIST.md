@@ -44,9 +44,12 @@ Items 14–31 came from a survey of what Bubble Tea, `bubbles`, Lip Gloss and ra
 beyond widgets. Each is taken as a goal, not a mechanism: state stays in the model,
 effects go out as a `Cmd`, and what the terminal tells us comes back as a message.
 
-Follow-ups noticed while closing the last batch, not yet items: the Gallery still
-hard-codes `viewportHeight: 12` and hand-writes its help line, both of which
-`RegionChangedMsg` and `HelpBar` now cover.
+Follow-ups noticed while closing the last batch, done in 0.6.1: the Gallery's text area and
+list scroll by the height their `RegionChangedMsg` reports instead of a hard-coded 12 and 8,
+and its status line is a `HelpBar` over the bindings each state really handles. The
+hand-written line had drifted twice over: content pages promised "Esc Quit", which only the
+sidebar does, and the theme key it advertised on the text pages swallowed every typed `t`.
+Its `Enabled` is now off while a text field has focus.
 
 ### Runtime and terminal control
 
@@ -150,6 +153,18 @@ which would have needed an SSH library: a first handshake line carries `TERM`,
 does not pass on a window resize. The server could ask with `CSI 18 t` and read the
 `CSI 8 ; rows ; cols t` reply, or the handshake could grow an out-of-band resize message.
 
+**Fixed in 0.6.1:** the asking, in the framework rather than the sample, so any host on a
+transport without resize messages can use it. `AnsiTerminalOptions.SizeQueryInterval`
+has the terminal send `CSI 18 t` at once and then every interval while in raw mode, on
+`AnsiTerminalOptions.TimeProvider`; `InputDecoder` reads the `CSI 8 ; rows ; cols t`
+answer, and the terminal keeps it from the model, takes it as its size over `GetSize`,
+and raises a resize when it differs. It also sets mode 2048, whose
+`CSI 48 ; rows ; cols ; ypx ; xpx t` reports decode the same way: libghostty-vt 1.0.2
+pushes those on resize but does not answer `CSI 18 t` at all, so the ghostty test covers
+the push and a pipe test the poll. The sample asks every 500 ms. The handshake keeps its
+size, as the size to draw the first frame at. Not tried against a real terminal through
+`socat`.
+
 ### 21. Synchronized output
 
 A large frame reaches the terminal in several writes, and under tmux or SSH the screen
@@ -186,6 +201,18 @@ whose default handling quits, so a model can still save state first — the same
 an interrupt. A failed write on `Output` should end the app the same way. The console is
 unaffected: stdin closing there already means the session is gone. Then drop the
 sample's workaround.
+
+**Fixed in 0.6.1:** end of input, a failed read and a failed write all take one path. A
+write that fails stops the stream reader, and the input loop, on finding the reader
+closed while not disposed, completes `ITerminal.Input`; `App` turns completion (or an
+error) into `InputClosedMsg`. There was no interrupt message to copy, so the default is
+"deliver, then quit": the model sees the message and its command runs, but the app ends
+whatever `Update` returns — once the queue is empty with no command awaited and no
+debounce window open, or after `App.InputClosedGrace` (5 s, on the app's `TimeProvider`).
+Frames and subscriptions stop at the message: nobody sees the one, and the other would
+post forever. Output after the failure is dropped by a guard stream rather than thrown into
+`Renderer.Flush`; the Tier 1 synchronized-flush budget caught a closure per write in its
+first version. The sample's `Session` and `Connection` wrappers are gone.
 
 ### Styling
 
@@ -346,6 +373,29 @@ and it joins an emoji modifier to any base, where ghostty joins it only to an em
 than measured; that is the trade mode 2027 makes, and the only mode ConsoleForge's model
 targets.
 
+**Both gaps fixed in 0.6.1**, over .NET's segmentation rather than in place of it.
+`GraphemeTailoring` corrects `StringInfo`'s cluster at exactly the two places it differs
+from libghostty-vt, whose uucode segments by Unicode 18 and tailors one rule on purpose:
+a skin-tone modifier is split off unless the code point before it is an
+`Emoji_Modifier_Base` (uucode follows UTS #51, not UAX #29's Extend), and a cluster ending
+`InCB=Linker InCB=Extend*` is joined to a following `InCB=Consonant` cluster (GB9c in its
+Unicode 18 form, which no longer needs a consonant before the virama). Modifiers count as
+InCB=Extend in the data but not to uucode, so one between virama and consonant breaks the
+conjunct. Tables come from the uucode 0.2.0 UCD via `tools/unicode/grapheme-tailoring.py`.
+`VirtualScreen` had its own `StringInfo` call deciding what joins a cell; it now asks
+`TextUtils.NextCluster`, so the test terminal and the measurement share one rule. The
+width corpus gained 21 cases (conjunct chains, a lone virama, ZWJ/ZWNJ/mark/modifier after
+a virama, Bengali, Myanmar, a GCB=Other linker, modifiers after a letter, an indicator, a
+non-base pictograph, a mark, another modifier); 16 of them failed against the old rule, and
+`width/devanagari-conjunct` left the allowlist. Tier 3, `TextWidth` and `RenderTwenty*`,
+before in a worktree at the parent commit, then after, back to back: allocations
+byte-identical. The first version put CJK through a binary search (a range check for the
+lone-virama fast path spanned it) and cost `VisualWidth_NonAscii` +28%; with the linkers
+spelled out it is 382 → 424 ns, inside this machine's cross-run noise, which moved the
+ASCII-only `RenderTwentyWidgets_Cold`, unreachable by the change, by +16%.
+`VisualWidth_Clusters` 564 → 669 ns and the new `VisualWidth_Indic` 654 → 874 ns are the
+real price of the extra checks on multi-char clusters.
+
 ### Platform
 
 ### 33. Target .NET 10
@@ -430,3 +480,6 @@ What each gap turned out to be, and what shipped.
 | 0.6.0 | A frame reached the terminal in several writes, so over SSH or under tmux the screen could show half of one (item 21). `AnsiTerminal` asks for synchronized output (mode 2026) with `DECRQM` on entering raw mode and, once the terminal says it can, `Renderer.Flush` holds each frame between `?2026h` and `?2026l`. The cursor's show and hide had bypassed the output buffer and reached the terminal ahead of the frame; they now go through it, inside the held frame. Checked against libghostty-vt, which answers `?2026;2$y`. |
 | 0.6.0 | An app on host streams took its colour profile from this server's `COLORTERM` and `TERM` (item 20), so a server started from a truecolor terminal sent 24-bit colour to clients that could not show it. The terminal now states its profile (`ITerminal.ColorProfile`, set through `AnsiTerminalOptions.ColorProfile`, 16 colours when the host gives none), and `ColorProfiles.FromEnvironment` maps a client's reported variables. `samples/ConsoleForge.SocketServer` serves the Gallery over TCP with it. |
 | 0.6.0 | ConsoleForge targeted `net8.0`, out of support since November 2026 (item 33). It targets `net10.0` now; the generator stays `netstandard2.0`. |
+| 0.6.1 | An app on host streams outlived its client (item 34): input stopped, `App.Run` never returned, and a server leaked one app per disconnect. End of input or a failed write completes `ITerminal.Input`, the model gets `InputClosedMsg`, and the app ends once its commands have run, or after `App.InputClosedGrace`. |
+| 0.6.1 | A client's window resize never reached an app served over a raw socket (item 20). `AnsiTerminalOptions.SizeQueryInterval` asks the terminal its size with `CSI 18 t` and sets mode 2048; a differing answer is a resize. |
+| 0.6.1 | Two .NET segmentation gaps left text measured unlike ghostty draws it (item 32): an Indic conjunct (क्षि, 3 columns against 2) and a skin-tone modifier on a non-emoji (a🏽, 2 against 3). `GraphemeTailoring` corrects `StringInfo`'s clusters at both, from Unicode 18 tables. |

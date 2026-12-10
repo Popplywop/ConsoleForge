@@ -157,3 +157,59 @@ internal sealed class StreamInputReader(Stream stream) : StdinReader
     /// </summary>
     internal void Stop() => _stop.Cancel();
 }
+
+/// <summary>
+/// A host's output stream as an <see cref="AnsiTerminal"/> writes to it. The first write
+/// or flush that fails calls <c>onFailed</c> once and turns every later one into a no-op,
+/// so a client that has gone cannot make a frame, or the teardown after it, throw.
+/// </summary>
+internal sealed class HostOutputStream(Stream inner, Action onFailed) : Stream
+{
+    private volatile bool _failed;
+
+    /// <summary>Whether a write has failed and output is now being dropped.</summary>
+    internal bool Failed => _failed;
+
+    // Each write spelled out rather than through a shared helper taking a lambda: a frame
+    // makes several writes, and a closure per write is an allocation on the frame path.
+    public override void Write(byte[] buffer, int offset, int count)
+    {
+        if (_failed) return;
+        try { inner.Write(buffer, offset, count); }
+        catch (Exception ex) when (IsGone(ex)) { Fail(); }
+    }
+
+    public override void Write(ReadOnlySpan<byte> buffer)
+    {
+        if (_failed) return;
+        try { inner.Write(buffer); }
+        catch (Exception ex) when (IsGone(ex)) { Fail(); }
+    }
+
+    public override void Flush()
+    {
+        if (_failed) return;
+        try { inner.Flush(); }
+        catch (Exception ex) when (IsGone(ex)) { Fail(); }
+    }
+
+    private void Fail()
+    {
+        if (_failed) return;
+        _failed = true;
+        onFailed();
+    }
+
+    // What a closed socket, pipe or channel throws. Anything else is a bug worth seeing.
+    private static bool IsGone(Exception ex) =>
+        ex is IOException or ObjectDisposedException or NotSupportedException;
+
+    public override bool CanRead => false;
+    public override bool CanSeek => false;
+    public override bool CanWrite => true;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+}

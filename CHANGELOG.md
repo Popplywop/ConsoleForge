@@ -9,6 +9,46 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `AnsiTerminalOptions.SizeQueryInterval`, for a transport that cannot report a resize (a
+  raw socket relayed by `socat`): while in raw mode the terminal asks the client's
+  terminal its size with `CSI 18 t` every interval and sets mode 2048, under which a
+  terminal that supports it pushes each resize by itself. An answer differing from the
+  current size raises a resize, and `Width`/`Height` follow the terminal's answer rather
+  than `GetSize`. Off by default; replies never reach the model.
+  `AnsiTerminalOptions.TimeProvider` is the clock behind it.
+  `samples/ConsoleForge.SocketServer` uses it, so resizing the client's window now resizes
+  the app.
+
+### Changed
+
+- The Gallery's status line is a `HelpBar` over the bindings each state handles, in place
+  of hand-written text that had drifted (content pages promised Esc quits), and its text
+  area and list scroll by the height their `RegionChangedMsg` reports instead of a fixed
+  12 and 8. Typing `t` into its text fields types a `t`; it used to change the theme.
+
+### Fixed
+
+- Two grapheme clusters measured differently from how ghostty draws them, so the rest
+  of their row sat where the frame diff did not think it was. An Indic conjunct (क्षि)
+  measured as two clusters, 3 columns, where ghostty draws one of 2: .NET's segmentation
+  lacks the Indic conjunct rule (GB9c), which Unicode 18 has as "a virama joins the
+  consonant after it". And a skin-tone modifier joined any character before it, so a🏽
+  measured 2 where ghostty draws 3: ghostty joins a modifier only to an emoji that takes
+  one. `TextUtils` now corrects .NET's clusters at both places, from tables generated
+  out of the Unicode 18 data libghostty-vt is built with
+  (`tools/unicode/grapheme-tailoring.py`).
+- An app on an `AnsiTerminal` over host streams kept running after its client
+  disconnected: input stopped, but `App.Run` never returned, so a host serving many
+  connections leaked one app per disconnect. End of input, a failed read or a failed write
+  now completes `ITerminal.Input`, and `App` sends the model the new `InputClosedMsg`,
+  stops drawing and stops subscriptions, then returns once no command or debounce window
+  is left running, or after `App.InputClosedGrace` (5 seconds) at most — so a model can
+  save its state on the way out. Writes after the failure are dropped rather than thrown
+  into the frame path. The console terminal is unchanged. `samples/ConsoleForge.SocketServer`
+  drops the stream wrapper and model wrapper it used to work around this.
+
 ## [0.6.0]
 
 ### Added

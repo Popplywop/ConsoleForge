@@ -13,7 +13,6 @@ internal static class DifferentialExpectations
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Allowlist = new Dictionary<string, string>
     {
-        ["width/devanagari-conjunct"] = ".NET segmentation: .NET 10's StringInfo, like .NET 8's, lacks the Indic conjunct rule (GB9c), so क्षि is two clusters to TextUtils (क् and षि, 3 columns) and one 2-column cluster to ghostty.",
     };
 
     /// <summary>

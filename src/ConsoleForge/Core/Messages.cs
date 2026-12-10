@@ -5,6 +5,33 @@ namespace ConsoleForge.Core;
 /// <summary>Signals the program loop to exit cleanly.</summary>
 public sealed record QuitMsg : IMsg;
 
+/// <summary>
+/// The terminal has gone: its input reached end of stream, or a write to it failed — an
+/// SSH client disconnected, a socket closed. Sent once, by a terminal on host streams
+/// (<see cref="Terminal.AnsiTerminal(Terminal.AnsiTerminalOptions)"/>); the console never
+/// sends it.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The app is ending, whatever <c>Update</c> returns. It stops drawing, since nobody can see
+/// a frame, and stops subscriptions, but it still runs the command <c>Update</c> returns
+/// for this message, and the commands those messages lead to, so a model can save its
+/// state on the way out:
+/// </para>
+/// <code>
+/// case InputClosedMsg:
+///     return (this, Cmd.Run(async ct => { await SaveAsync(ct); return new SavedMsg(); }));
+/// </code>
+/// <para>
+/// <c>App.Run</c> returns once no command is left running, or at most
+/// <see cref="App.InputClosedGrace"/> after this message, whichever comes first. Returning
+/// <see cref="Cmd.Quit"/> ends it at once. A model that ignores the message needs nothing:
+/// the app still ends, which is the point — a host serving many connections must not keep
+/// one app alive per client that has left.
+/// </para>
+/// </remarks>
+public sealed record InputClosedMsg : IMsg;
+
 /// <summary>A keyboard input event.</summary>
 public sealed record KeyMsg(
     ConsoleKey Key,
@@ -80,6 +107,12 @@ internal sealed record PreloadMsg(Layout.IRawEscapePayload Payload) : IMsg;
 internal sealed record GraphicsReplyMsg(uint ImageId, string Message) : IMsg;
 
 /// <summary>Internal: aggregates results from Cmd.Sequence serial execution.</summary>
+/// <summary>
+/// Wakes the event loop after the terminal has gone, when the last running command or
+/// debounce window has finished, so it can see there is nothing left to wait for.
+/// </summary>
+internal sealed record WorkDrainedMsg : IMsg;
+
 internal sealed record SequenceMsg(IMsg[] Messages) : IMsg;
 
 /// <summary>Triggers a re-render without changing model state (e.g., theme swap).</summary>

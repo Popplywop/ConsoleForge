@@ -280,15 +280,15 @@ internal sealed class VirtualScreen
 
     /// <summary>
     /// Whether <paramref name="rune"/> extends the grapheme cluster in the last printed
-    /// cell, as a terminal with mode 2027 decides it: by .NET's segmentation, the same
-    /// one TextUtils measures with.
+    /// cell, as a terminal with mode 2027 decides it: by the cluster rule TextUtils
+    /// measures with, .NET's segmentation as tailored to ghostty's.
     /// </summary>
     private bool ContinuesCluster(Rune rune)
     {
         // Nothing below U+0300 extends a cluster (CR LF never reaches Print).
         if (_lastCell < 0 || rune.Value < 0x300) return false;
         string text = Grid[_lastCell].Text + rune.ToString();
-        return StringInfo.GetNextTextElementLength(text) == text.Length;
+        return TextUtils.NextCluster(text, out _) == text.Length;
     }
 
     /// <summary>

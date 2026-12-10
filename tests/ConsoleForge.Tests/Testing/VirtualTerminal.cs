@@ -380,6 +380,16 @@ public sealed class VirtualTerminal : ITerminal
         _input.OnNext(ev);
     }
 
+    /// <summary>
+    /// Complete the Input observable, as an <see cref="AnsiTerminal"/> on host streams does
+    /// when its client disconnects.
+    /// </summary>
+    public void CloseInput()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _input.OnCompleted();
+    }
+
     /// <summary>Enqueue a synthetic bracketed paste to be delivered to the Input observable.</summary>
     public void EnqueuePaste(string text)
     {

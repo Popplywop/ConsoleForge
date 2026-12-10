@@ -224,7 +224,8 @@ public class InputDecoderTests
     {
         Assert.Empty(Decode("\x1b[I"));      // focus in
         Assert.Empty(Decode("\x1b[?1u"));    // keyboard flags reply
-        Assert.Empty(Decode("\x1b[8;24;80t"));
+        // Decoded now, as a size report the terminal keeps from the model; never as keys.
+        Assert.DoesNotContain(Decode("\x1b[8;24;80t"), e => e is KeyInputEvent);
     }
 
     // ── Kitty keyboard protocol ────────────────────────────────────────────────
@@ -446,6 +447,35 @@ public class InputDecoderTests
         Assert.IsType<KittyGraphicsReplyEvent>(events[0]);
         Assert.IsType<DeviceAttributesEvent>(events[1]);
         Assert.Equal(2, events.Count);
+    }
+
+    // ── Window size reports ──────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("\x1b[8;40;120t")]            // answer to CSI 18 t
+    [InlineData("\x1b[48;40;120;800;1200t")]  // mode 2048 in-band resize report
+    public void SizeReport(string input)
+    {
+        Assert.Equal(new WindowSizeReportEvent(120, 40), Assert.Single(Decode(input)));
+    }
+
+    [Theory]
+    [InlineData("\x1b[4;600;800t")]  // pixel size: not cells
+    [InlineData("\x1b[8;0;80t")]     // nonsense size
+    [InlineData("\x1b[8;40t")]       // truncated
+    public void OtherWindowReports_AreDropped(string input)
+    {
+        Assert.Empty(Decode(input));
+    }
+
+    [Fact]
+    public void SizeReport_BetweenKeys_LeavesTheKeysAlone()
+    {
+        var events = Decode("a\x1b[8;24;80tb");
+        Assert.Equal(3, events.Count);
+        Assert.IsType<KeyInputEvent>(events[0]);
+        Assert.Equal(new WindowSizeReportEvent(80, 24), events[1]);
+        Assert.IsType<KeyInputEvent>(events[2]);
     }
 
     // ── DECRPM (mode report) ─────────────────────────────────────────────────

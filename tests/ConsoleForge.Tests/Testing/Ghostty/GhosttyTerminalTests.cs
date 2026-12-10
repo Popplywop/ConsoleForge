@@ -43,7 +43,7 @@ public sealed class GhosttyTerminalTests
         // Content: the TextBlock page, and the status bar on the last row.
         Assert.Contains("TextBlock Widget", terminal.ScreenContent);
         Assert.Contains("A plain TextBlock renders UTF-8 text with no styling.", terminal.ScreenContent);
-        Assert.Contains("Navigate", lines[H - 1]);
+        Assert.Contains("↑ up · ↓ down", lines[H - 1]); // the HelpBar, from the sidebar's bindings
         Assert.Contains("◆ Dark", lines[H - 1]);
     }
 

@@ -4,6 +4,7 @@ using System.Text;
 using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Terminal;
+using Microsoft.Extensions.Time.Testing;
 
 // note: not ConsoleForge.Tests.Terminal — that would shadow the
 // ConsoleForge.Terminal namespace for sibling tests using Terminal.* refs
@@ -107,7 +108,7 @@ public class AnsiTerminalTests
         public Size Size { get; set; } = new(80, 24);
         public AnsiTerminal Terminal { get; }
 
-        public PipeHost()
+        public PipeHost(TimeSpan? sizeQueryInterval = null, TimeProvider? time = null)
         {
             _reader = new AnonymousPipeClientStream(PipeDirection.In, _writer.ClientSafePipeHandle);
             Terminal = new AnsiTerminal(new AnsiTerminalOptions
@@ -115,6 +116,8 @@ public class AnsiTerminalTests
                 Output  = Output,
                 Input   = _reader,
                 GetSize = () => Size,
+                SizeQueryInterval = sizeQueryInterval,
+                TimeProvider = time,
             });
             Terminal.Input.Subscribe(_events.Add);
             Terminal.EnterRawMode();
@@ -236,6 +239,172 @@ public class AnsiTerminalTests
         host.Terminal.Flush();
 
         Assert.Equal(new UTF8Encoding(false).GetBytes("\x1b[1;1H┌─ é 😀"), host.Output.ToArray());
+    }
+
+    // ── Size queries (item 20) ────────────────────────────────────────────────
+
+    private static int Count(string haystack, string needle)
+    {
+        int n = 0;
+        for (int i = haystack.IndexOf(needle, StringComparison.Ordinal); i >= 0;
+             i = haystack.IndexOf(needle, i + needle.Length, StringComparison.Ordinal))
+            n++;
+        return n;
+    }
+
+    private static string Sent(PipeHost host) => Encoding.UTF8.GetString(host.Output.ToArray());
+
+    [Fact]
+    public void SizeQueries_AreOffByDefault()
+    {
+        using var host = new PipeHost();
+        Assert.DoesNotContain(AnsiTerminal.SizeQuery, Sent(host));
+        Assert.DoesNotContain(AnsiTerminal.ResizeReportsOn, Sent(host));
+    }
+
+    [Fact]
+    public void SizeQueries_AskAtOnce_ThenEveryInterval_UntilRawModeEnds()
+    {
+        var time = new FakeTimeProvider();
+        using var host = new PipeHost(TimeSpan.FromMilliseconds(500), time);
+        Assert.Contains(AnsiTerminal.ResizeReportsOn, Sent(host));
+        Assert.Equal(1, Count(Sent(host), AnsiTerminal.SizeQuery));
+
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(3, Count(Sent(host), AnsiTerminal.SizeQuery));
+
+        host.Terminal.ExitRawMode();
+        Assert.Contains(AnsiTerminal.ResizeReportsOff, Sent(host));
+        time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(3, Count(Sent(host), AnsiTerminal.SizeQuery));
+    }
+
+    [Fact]
+    public void SizeReport_ThatDiffers_IsAResize_AndBecomesTheSize()
+    {
+        using var host = new PipeHost(TimeSpan.FromMilliseconds(500), new FakeTimeProvider());
+        TerminalResizedEventArgs? raised = null;
+        using var resized = new ManualResetEventSlim();
+        host.Terminal.Resized += (_, e) => { raised = e; resized.Set(); };
+
+        host.Send("\x1b[8;50;132t");
+
+        Assert.Equal(new ResizeInputEvent(132, 50), host.Next());
+        // Raised on the input thread just after the event is posted.
+        Assert.True(resized.Wait(Patience, TestContext.Current.CancellationToken), "Resized was not raised");
+        Assert.NotNull(raised);
+        Assert.Equal((132, 50), (raised.Width, raised.Height));
+        // The host's GetSize still says 80x24: the terminal's own answer wins.
+        Assert.Equal((132, 50), (host.Terminal.Width, host.Terminal.Height));
+    }
+
+    [Fact]
+    public void SizeReport_ThatMatches_ChangesNothing()
+    {
+        using var host = new PipeHost(TimeSpan.FromMilliseconds(500), new FakeTimeProvider());
+
+        // The same size as GetSize, then the same again under mode 2048, then a key: only the key comes out.
+        host.Send("\x1b[8;24;80t\x1b[48;24;80;480;640tq");
+
+        Assert.Equal(new KeyMsg(ConsoleKey.Q, 'q'), Assert.IsType<KeyInputEvent>(host.Next()).Key);
+    }
+
+    [Fact]
+    public void SizeQueryInterval_MustBePositive()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output = new MemoryStream(), Input = new MemoryStream(), GetSize = () => new Size(80, 24),
+            SizeQueryInterval = TimeSpan.Zero,
+        }));
+    }
+
+    // ── Closing (item 34) ─────────────────────────────────────────────────────
+
+    /// <summary>An output stream that can be made to fail, as a socket does once its client has gone.</summary>
+    private sealed class FailingOutput : Stream
+    {
+        public volatile bool Broken;
+        public int Writes;
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Writes++;
+            if (Broken) throw new IOException("Broken pipe");
+        }
+
+        public override void Flush() { if (Broken) throw new IOException("Broken pipe"); }
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    private static Task Completion(IObservable<InputEvent> input)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        input.Subscribe(_ => { }, _ => done.TrySetResult(), () => done.TrySetResult());
+        return done.Task;
+    }
+
+    [Fact]
+    public async Task HostInput_EndOfStream_CompletesInput()
+    {
+        using var writer = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var reader = new AnonymousPipeClientStream(PipeDirection.In, writer.ClientSafePipeHandle);
+        using var terminal = new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output = new MemoryStream(), Input = reader, GetSize = () => new Size(80, 24),
+        });
+        var closed = Completion(terminal.Input);
+        terminal.EnterRawMode();
+
+        writer.Dispose(); // the client hangs up
+
+        await closed.WaitAsync(Patience, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task HostOutput_AFailedWrite_CompletesInput_AndLaterWritesAreDropped()
+    {
+        using var writer = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var reader = new AnonymousPipeClientStream(PipeDirection.In, writer.ClientSafePipeHandle);
+        var output = new FailingOutput();
+        using var terminal = new AnsiTerminal(new AnsiTerminalOptions
+        {
+            Output = output, Input = reader, GetSize = () => new Size(80, 24),
+        });
+        var closed = Completion(terminal.Input);
+        terminal.EnterRawMode();
+
+        output.Broken = true;
+        terminal.Write("frame");
+        terminal.Flush(); // must not throw: the client has gone, not the app
+
+        await closed.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        int writes = output.Writes;
+        terminal.Write("another frame");
+        terminal.Flush();
+        terminal.Dispose();
+        Assert.Equal(writes, output.Writes);
+    }
+
+    [Fact]
+    public void Dispose_DoesNotReportTheInputAsClosedTwice()
+    {
+        using var host = new PipeHost();
+        int completions = 0;
+        host.Terminal.Input.Subscribe(_ => { }, () => Interlocked.Increment(ref completions));
+
+        host.Terminal.Dispose();
+
+        Assert.Equal(1, completions);
     }
 
     // ── Synchronized output (mode 2026) ───────────────────────────────────────

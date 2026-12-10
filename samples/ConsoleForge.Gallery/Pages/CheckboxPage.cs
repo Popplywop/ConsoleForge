@@ -16,11 +16,10 @@ public sealed partial class CheckboxComponent : IComponent
     /// <summary>The actual checkbox states, with a default when null.</summary>
     public bool[] ActualStates => States ?? [false, true, false];
 
-    static readonly KeyMap Keys = new KeyMap()
-        .On(ConsoleKey.UpArrow,   () => new NavUpMsg())
-        .On(ConsoleKey.DownArrow, () => new NavDownMsg())
-        .On(ConsoleKey.Spacebar,  () => new ToggleCheckboxMsg())
-        .On(ConsoleKey.Enter,     () => new ToggleCheckboxMsg());
+    internal static readonly KeyMap Keys = new KeyMap()
+        .On(GalleryKeys.Up,     () => new NavUpMsg())
+        .On(GalleryKeys.Down,   () => new NavDownMsg())
+        .On(GalleryKeys.Toggle, () => new ToggleCheckboxMsg());
         
     public (IModel Model, ICmd? Cmd) OnToggleCheckbox()
     {
