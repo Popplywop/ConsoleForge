@@ -64,6 +64,12 @@ makes the alt screen opt-in; ratatui has `Viewport::Inline(height)`.
 renderer addresses rows relative to where the viewport starts instead of the screen
 origin, and on exit leaves the last frame in place rather than restoring the screen.
 
+**Partly landed (Unreleased):** `App.Run(model, viewport: Viewport.Inline(height))` draws a
+fixed-height viewport under the prompt, rows addressed relative to the cursor so it needs
+no cursor-position query; the last frame stays in scrollback, or `clearOnExit` erases it.
+Still open: sizing to content (`Inline()` with no height takes the terminal's height for
+now), and a resize that reflows rows already drawn.
+
 ### 15. Print permanent lines above an inline UI
 
 The partner to item 14. An inline progress view wants to emit "✓ built X" lines that

@@ -62,6 +62,7 @@ public class AnsiTerminalTests
     {
         var output = new MemoryStream();
         var terminal = Over(output);
+        terminal.EnterAlternateScreen();
 
         terminal.Dispose();
 
@@ -73,6 +74,20 @@ public class AnsiTerminalTests
         // re-hiding a cursor that was shown while still on the alt screen.
         Assert.True(cursorShow > altScreenExit,
             "Dispose must show the cursor after exiting the alternate screen");
+    }
+
+    [Fact]
+    public void Dispose_LeavesNoAlternateScreenItNeverEntered()
+    {
+        // An inline app never enters it, and ?1049l on the main screen restores the saved
+        // cursor — the top-left, when none was saved — moving the cursor off the line
+        // under the app's last frame.
+        var output = new MemoryStream();
+        var terminal = Over(output);
+
+        terminal.Dispose();
+
+        Assert.DoesNotContain("\x1b[?1049l", Text(output));
     }
 
     [Fact]

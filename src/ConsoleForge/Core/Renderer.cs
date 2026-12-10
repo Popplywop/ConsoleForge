@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Terminal;
@@ -72,6 +73,88 @@ internal sealed class Renderer
         return root is not null && layout is not null;
     }
 
+    // ── Inline viewport ──────────────────────────────────────────────────────
+    //
+    // An inline viewport does not know which screen row it starts on, so rows are reached
+    // by moving relative to the cursor, and the renderer keeps track of where that is.
+
+    private bool _inline;
+
+    // Rows the viewport holds on screen; 0 before its first frame.
+    private int _inlineRows;
+
+    // The viewport row the cursor is on, between frames.
+    private int _cursorRow;
+
+    /// <summary>
+    /// Draw from here on into an inline viewport starting on the cursor's line, instead of
+    /// addressing the screen from its top-left. Call before the first frame.
+    /// </summary>
+    public void UseInlineViewport() => _inline = true;
+
+    /// <summary>
+    /// Sequences that end the inline viewport: the cursor to the start of the line under
+    /// the last frame, or with <paramref name="clear"/> the viewport erased and the cursor
+    /// at its first row. Null when there is no inline frame on screen.
+    /// </summary>
+    public string? EndInlineViewport(bool clear)
+    {
+        if (!_inline || _inlineRows == 0) return null;
+
+        var sb = new StringBuilder();
+        if (clear)
+        {
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, 0, 0);
+            sb.Append("\x1b[J");
+        }
+        else
+        {
+            // A line feed, not a cursor-down: on the screen's last row it has to scroll.
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, _inlineRows - 1, 0);
+            sb.Append("\r\n");
+        }
+        _inlineRows = 0;
+        return sb.ToString();
+    }
+
+    /// <summary>The frame's bytes: addressed from the screen's top-left, or inline.</summary>
+    private string Frame(RenderContext ctx, int height)
+    {
+        if (!_inline) return ctx.ToAnsiFrame();
+
+        var sb = new StringBuilder();
+        if (_inlineRows == 0)
+        {
+            // Make room: line feeds scroll the screen up when the cursor is too near the
+            // bottom for the viewport to fit, then the cursor returns to the first row.
+            sb.Append('\r');
+            sb.Append('\n', height - 1);
+            if (height > 1) sb.Append("\x1b[").Append(height - 1).Append('A');
+            _cursorRow = 0;
+        }
+        else if (height > _inlineRows)
+        {
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, _inlineRows - 1, 0);
+            for (int r = _inlineRows; r < height; r++) sb.Append("\r\n");
+            _cursorRow = height - 1;
+        }
+        else if (height < _inlineRows)
+        {
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, height, 0);
+            sb.Append("\x1b[J");
+        }
+        _inlineRows = height;
+
+        sb.Append(ctx.ToRelativeAnsiFrame(ref _cursorRow));
+
+        // Flush cannot place a visible cursor by screen position here; the move is part
+        // of the frame instead.
+        if (ctx.Cursor is { Visible: true } cursor)
+            RenderContext.AppendRelativeMove(sb, ref _cursorRow, cursor.Row, cursor.Col);
+
+        return sb.ToString();
+    }
+
     /// <summary>Mark dirty: next <see cref="RenderIfDirty"/> will re-render.</summary>
     public void MarkDirty() => _isDirty = true;
 
@@ -141,7 +224,7 @@ internal sealed class Renderer
 
         _lastView   = new ViewDescriptor
         {
-            Content    = _ctx.ToAnsiFrame(),
+            Content    = Frame(_ctx, height),
             Cursor     = _ctx.Cursor ?? new(Visible: false),
             RootWidget = root
         };
@@ -178,7 +261,7 @@ internal sealed class Renderer
 
         var view = new ViewDescriptor
         {
-            Content    = _ctx.ToAnsiFrame(),
+            Content    = Frame(_ctx, height),
             Cursor     = _ctx.Cursor ?? new(Visible: false),
             RootWidget = root
         };
@@ -210,7 +293,7 @@ internal sealed class Renderer
             terminal.SetCursorVisible(false);
             terminal.Write(view.Content);
 
-            if (view.Cursor.Visible)
+            if (view.Cursor.Visible && !_inline) // inline, the frame placed it
                 terminal.SetCursorPosition(view.Cursor.Col, view.Cursor.Row);
             terminal.SetCursorVisible(view.Cursor.Visible);
         }

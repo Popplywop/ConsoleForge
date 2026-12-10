@@ -564,6 +564,21 @@ public sealed class RenderContext : IRenderContext
     /// </summary>
     public string ToAnsiFrame()
     {
+        int unused = 0;
+        return EmitFrame(relative: false, ref unused);
+    }
+
+    /// <summary>
+    /// <see cref="ToAnsiFrame()"/> for an inline viewport, which does not know the screen
+    /// row it starts on: rows are reached by moving up or down from
+    /// <paramref name="cursorRow"/>, the viewport row the cursor is on, which is updated to
+    /// where the frame leaves it. Columns stay absolute. Raw escape regions are not
+    /// emitted: their payloads place themselves by absolute position.
+    /// </summary>
+    internal string ToRelativeAnsiFrame(ref int cursorRow) => EmitFrame(relative: true, ref cursorRow);
+
+    private string EmitFrame(bool relative, ref int cursorRow)
+    {
         bool fullRedraw = _prev is null
             || _prevWidth  != Region.Width
             || _prevHeight != Region.Height;
@@ -633,7 +648,11 @@ public sealed class RenderContext : IRenderContext
 
                 // Only emit cursor move if position is not the next expected column
                 bool needsMove = (r != lastEmittedRow) || (c != lastEmittedCol);
-                if (needsMove)
+                if (needsMove && relative)
+                {
+                    AppendRelativeMove(sb, ref cursorRow, Region.Row + r, Region.Col + c);
+                }
+                else if (needsMove)
                 {
                     sb.Append("\x1b[");
                     sb.Append(Region.Row + r + 1);
@@ -658,7 +677,7 @@ public sealed class RenderContext : IRenderContext
         //    existing placements rather than replacing them, so leaving the old position
         //    alone strands a copy of the image there. All cleanups go out before any
         //    placement below, so a delete cannot land on top of a placement just made.
-        if (_prevRawRegions is not null)
+        if (!relative && _prevRawRegions is not null)
         {
             foreach (var prev in _prevRawRegions)
             {
@@ -684,7 +703,7 @@ public sealed class RenderContext : IRenderContext
         //      same id would replace the image and delete the placement just made, and
         //      the upload also deleted any older placement, so a copy that did not move
         //      needs placing too.
-        if (_rawRegions is not null)
+        if (!relative && _rawRegions is not null)
         {
             for (int i = 0; i < _rawRegions.Count; i++)
             {
@@ -754,6 +773,27 @@ public sealed class RenderContext : IRenderContext
         _cells = oldPrev ?? new string[w * h];
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Moves the cursor from viewport row <paramref name="cursorRow"/> to
+    /// (<paramref name="row"/>, <paramref name="col"/>): up or down by the difference, then
+    /// to the column. Cursor-up and -down stop at the screen's edge instead of scrolling,
+    /// so the target row must already be on screen.
+    /// </summary>
+    internal static void AppendRelativeMove(StringBuilder sb, ref int cursorRow, int row, int col)
+    {
+        int delta = row - cursorRow;
+        if (delta != 0)
+        {
+            sb.Append("\x1b[");
+            sb.Append(Math.Abs(delta));
+            sb.Append(delta < 0 ? 'A' : 'B');
+        }
+        sb.Append("\x1b[");
+        sb.Append(col + 1);
+        sb.Append('G');
+        cursorRow = row;
     }
 
     /// <inheritdoc/>
