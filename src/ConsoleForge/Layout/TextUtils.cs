@@ -266,7 +266,7 @@ public static class TextUtils
     // A plain loop, not IndexOfAnyExceptInRange: that generic API's type tests box its
     // arguments until the JIT tiers it up, which made Measure allocate 96 bytes a call in
     // a cold process.
-    private static bool IsPrintableAscii(ReadOnlySpan<char> text)
+    internal static bool IsPrintableAscii(ReadOnlySpan<char> text)
     {
         foreach (char c in text)
             if (!IsPrintableAscii(c)) return false;
@@ -434,6 +434,64 @@ public static class TextUtils
                 i   += length;
             }
             if (sb.Length > 0 || col == 0) result.Add(sb.ToString());
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Where <see cref="WrapToWidth"/> would break <paramref name="text"/>: each line as a
+    /// start index and length into <paramref name="text"/>, line breaks excluded. Styled
+    /// text wraps with it, so the lines can be drawn span by span from the original string.
+    /// </summary>
+    /// <remarks>
+    /// The same rule as <see cref="WrapToWidth"/>, which stays a separate copy because it
+    /// is the plain <c>TextBlock</c>'s per-frame path; the two are pinned together by a
+    /// property test over arbitrary strings and widths.
+    /// </remarks>
+    internal static List<(int Start, int Length)> WrapRanges(string text, int width)
+    {
+        if (width <= 0) return [];
+
+        var result = new List<(int Start, int Length)>();
+        int lineStart = 0;
+        while (true)
+        {
+            int newline = text.IndexOf('\n', lineStart);
+            int lineEnd = newline < 0 ? text.Length : newline;
+            var line = text.AsSpan(lineStart, lineEnd - lineStart);
+
+            if (line.Length == 0)
+            {
+                result.Add((lineStart, 0));
+            }
+            else if (IsPrintableAscii(line))
+            {
+                // Every char a one-column cluster: fixed-width chunks, as WrapToWidth cuts them.
+                for (int start = 0; start < line.Length; start += width)
+                    result.Add((lineStart + start, Math.Min(width, line.Length - start)));
+            }
+            else
+            {
+                // Between grapheme clusters, never inside one; for ASCII every char is a
+                // one-column cluster, which is WrapToWidth's fixed-width chunking.
+                int start = 0, col = 0;
+                for (int i = 0; i < line.Length;)
+                {
+                    int length = NextCluster(line[i..], out int cw);
+                    if (col + cw > width)
+                    {
+                        result.Add((lineStart + start, i - start));
+                        start = i;
+                        col = 0;
+                    }
+                    col += cw;
+                    i   += length;
+                }
+                if (start < line.Length || col == 0) result.Add((lineStart + start, line.Length - start));
+            }
+
+            if (newline < 0) break;
+            lineStart = newline + 1;
         }
         return result;
     }

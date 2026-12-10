@@ -68,7 +68,7 @@ sealed record HelloModel(int Count = 0) : IModel
 
 | Widget | Description |
 |--------|-------------|
-| `TextBlock` | Text display with word-wrap. Supports `\n`, padding, and alignment. |
+| `TextBlock` | Text display with word-wrap. Supports `\n`, padding, alignment, and styled spans (`StyledText`). |
 | `TextInput` | Single-line input with cursor, word jumps, and grapheme-aware editing. Delegates to `TextInputState`. |
 | `TextArea` | Multi-line editor with cursor navigation, line splitting, and scroll. Delegates to `TextAreaState`. |
 | `List` | Scrollable list with selection highlight. Virtualized — only visible rows render. Delegates to `ListState`. |
@@ -191,6 +191,14 @@ Style.Default
 ```
 
 Styles inherit from the active theme when properties are unset — set only what you need.
+
+To style part of a text, give a `TextBlock` a `StyledText` instead of a string. It wraps as
+one text, and each span inherits what its style leaves unset from the block:
+
+```csharp
+var bold = Style.Default.Bold();
+new TextBlock(StyledText.Of("Saved ", new StyledSpan("3", bold), " files"));
+```
 
 ## Mouse Support
 

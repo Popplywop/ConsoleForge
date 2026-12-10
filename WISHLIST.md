@@ -228,6 +228,12 @@ Style)`) that `TextBlock` accepts alongside `Text`, with wrapping, width measure
 truncation working over spans. Not a new widget — a data type that the existing ones
 render.
 
+**Landed (Unreleased):** `StyledText`, a flat list of `StyledSpan(string, Style)` with
+`'\n'` for line breaks, and `TextBlock.Styled`. It wraps and measures as its `PlainText`
+would, by the same rule (`TextUtils.WrapRanges` is pinned to `WrapToWidth`), and a span
+inherits what it leaves unset from the block's style. Still open: other widgets taking
+styled text (`List` items, `Table` cells, `Cmd.Println` from item 15).
+
 ### 23. Adaptive colours for light and dark terminals
 
 `Theme.Default` assumes one background. On a light terminal, colours chosen for dark
@@ -483,3 +489,4 @@ What each gap turned out to be, and what shipped.
 | 0.6.1 | An app on host streams outlived its client (item 34): input stopped, `App.Run` never returned, and a server leaked one app per disconnect. End of input or a failed write completes `ITerminal.Input`, the model gets `InputClosedMsg`, and the app ends once its commands have run, or after `App.InputClosedGrace`. |
 | 0.6.1 | A client's window resize never reached an app served over a raw socket (item 20). `AnsiTerminalOptions.SizeQueryInterval` asks the terminal its size with `CSI 18 t` and sets mode 2048; a differing answer is a resize. |
 | 0.6.1 | Two .NET segmentation gaps left text measured unlike ghostty draws it (item 32): an Indic conjunct (क्षि, 3 columns against 2) and a skin-tone modifier on a non-emoji (a🏽, 2 against 3). `GraphemeTailoring` corrects `StringInfo`'s clusters at both, from Unicode 18 tables. |
+| Unreleased | A sentence with one bold word took a horizontal `Container` of `TextBlock`s, which wrapped each piece on its own (item 22). `TextBlock.Styled` takes a `StyledText` of styled spans and wraps it as one text, writing each line as runs of its spans. |

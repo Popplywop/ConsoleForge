@@ -72,6 +72,22 @@ public class MeasureWrappedTests
     }
 
     [Fact]
+    public void WrapRanges_SliceTheSameLinesAsWrapToWidth_AcrossTheCorpus()
+    {
+        // Styled text wraps by ranges so each line can be traced back to its spans; the
+        // lines those ranges cut must be exactly the ones plain text renders.
+        foreach (var text in Corpus)
+        foreach (var width in Widths)
+        {
+            var sliced = TextUtils.WrapRanges(text, width)
+                .Select(r => text.Substring(r.Start, r.Length));
+
+            Assert.True(sliced.SequenceEqual(TextUtils.WrapToWidth(text, width)),
+                $"wrap ranges disagree for {Describe(text)} at width {width}");
+        }
+    }
+
+    [Fact]
     public void NonPositiveWidth_ProducesNoLines()
     {
         // Matches WrapToWidth, which returns an empty list rather than throwing.
