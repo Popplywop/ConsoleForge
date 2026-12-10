@@ -14,7 +14,7 @@
 
     <!-- NuGet packaging -->
     <PackageId>ConsoleForge</PackageId>
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
     <Authors>Popplywop</Authors>
     <Description>Elm-architecture TUI framework for .NET 8. Immutable model → pure update → declarative view. 14 built-in widgets, 6 themes, mouse support, Unicode-aware layout, composable IComponent sub-programs, and a double-buffered ANSI renderer with per-widget dirty tracking.</Description>
     <PackageTags>tui;terminal;console;elm;ui;widgets;ansi;bubbletea;ncurses;dotnet</PackageTags>
@@ -24,7 +24,9 @@
     <Copyright>Copyright © 2026 Popplywop</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v0.6.0: BREAKING: targets .NET 10 (net10.0) instead of .NET 8, whose support has ended. Synchronized output (mode 2026): on terminals that support it, each frame is held until complete, so a frame never shows half drawn over SSH or under tmux. A terminal on host streams draws in its client's colours: AnsiTerminalOptions.ColorProfile, ITerminal.ColorProfile and ColorProfiles.FromEnvironment, instead of this process's COLORTERM and TERM. New sample: ConsoleForge.SocketServer serves the Gallery over TCP.
+    <PackageReleaseNotes>v0.6.1: An app on a terminal over host streams ends when its client disconnects: end of input or a failed write sends the model InputClosedMsg, then the app returns once its commands have run, or after App.InputClosedGrace. New AnsiTerminalOptions.SizeQueryInterval asks the remote terminal its size (CSI 18 t, plus mode 2048 reports) for transports that cannot carry a resize. Indic conjuncts measure as one cluster, and a skin-tone modifier joins only an emoji that takes one, as Ghostty draws them.
+
+        v0.6.0: BREAKING: targets .NET 10 (net10.0) instead of .NET 8, whose support has ended. Synchronized output (mode 2026): on terminals that support it, each frame is held until complete, so a frame never shows half drawn over SSH or under tmux. A terminal on host streams draws in its client's colours: AnsiTerminalOptions.ColorProfile, ITerminal.ColorProfile and ColorProfiles.FromEnvironment, instead of this process's COLORTERM and TERM. New sample: ConsoleForge.SocketServer serves the Gallery over TCP.
 
         v0.5.1: Text is measured and drawn one grapheme cluster at a time, as Ghostty and other terminals with grapheme clustering draw it, so ZWJ sequences, skin-toned emoji, flags, keycaps and Hangul jamo no longer push the rest of their row out of place. Output is always UTF-8 (on Windows the console code page is switched to 65001 while running and restored on exit). An image shown more than once in the same frame is uploaded once and every copy is placed. New: AnsiTerminal(AnsiTerminalOptions) runs on host-supplied streams such as an SSH channel or a pseudo-terminal, and TerminalCapabilities.Detect(AnsiTerminal, fallback) probes the terminal behind them.
 

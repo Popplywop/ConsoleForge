@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.6.1]
+
 ### Added
 
 - `AnsiTerminalOptions.SizeQueryInterval`, for a transport that cannot report a resize (a
