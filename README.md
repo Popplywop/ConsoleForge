@@ -200,6 +200,10 @@ var bold = Style.Default.Bold();
 new TextBlock(StyledText.Of("Saved ", new StyledSpan("3", bold), " files"));
 ```
 
+`List.StyledItems` and `Table.StyledRows` take styled text the same way, and a span keeps the
+selected row's highlight. `TextBlock { Wrap = false }` keeps each line on one row, cutting one
+too wide with `Ellipsis` (`"…"` by default).
+
 ## Mouse Support
 
 ```csharp

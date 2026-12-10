@@ -48,6 +48,16 @@ public sealed record Table : IWidget
     /// </summary>
     public IReadOnlyList<IReadOnlyList<string>> Rows { get; init; } = [];
 
+    /// <summary>
+    /// Data rows whose cells' spans each have a style, shown in place of <see cref="Rows"/>
+    /// when set; missing cells are empty, as there. A span takes what its style leaves
+    /// unset from the cell's style — the column's over the row's — so the selected row
+    /// keeps its highlight.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<StyledText>>? StyledRows { get; init; }
+
+    private int RowCount => StyledRows?.Count ?? Rows.Count;
+
     /// <summary>Style applied to the header row. Inherits theme base style when unset.</summary>
     public Style HeaderStyle { get; init; } = Style.Default.Bold(true);
 
@@ -158,12 +168,12 @@ public sealed record Table : IWidget
             // Data rows — only render the visible window [ScrollOffset, ScrollOffset+visibleRows)
             // The offset is clamped as List's is: one past the end drew an empty table.
             var visibleRows = maxRow - renderRow; // rows remaining after header
-            var scroll      = Math.Clamp(ScrollOffset, 0, Math.Max(0, Rows.Count - visibleRows));
-            var lastRow     = Math.Min(scroll + visibleRows, Rows.Count);
+            var scroll      = Math.Clamp(ScrollOffset, 0, Math.Max(0, RowCount - visibleRows));
+            var lastRow     = Math.Min(scroll + visibleRows, RowCount);
             for (var i = scroll; i < lastRow && renderRow < maxRow; i++, renderRow++)
             {
                 var style = i == SelectedIndex ? effectiveSelected : effectiveRow;
-                RenderDataRow(ctx, region.Col, renderRow, colWidths, Rows[i], style, effectiveRow);
+                RenderDataRow(ctx, region.Col, renderRow, colWidths, i, style, effectiveRow);
             }
         }
         finally
@@ -233,8 +243,10 @@ public sealed record Table : IWidget
     }
 
     private void RenderDataRow(IRenderContext ctx, int startCol, int row,
-        Span<int> colWidths, IReadOnlyList<string> cells, Style rowStyle, Style baseRowStyle)
+        Span<int> colWidths, int rowIndex, Style rowStyle, Style baseRowStyle)
     {
+        var cells       = StyledRows is null ? Rows[rowIndex] : null;
+        var styledCells = StyledRows?[rowIndex];
         var col  = startCol;
         var padL = Math.Max(0, PaddingLeft);
         var padR = Math.Max(0, PaddingRight);
@@ -252,14 +264,25 @@ public sealed record Table : IWidget
             if (w <= 0) continue;
 
             var textW = Math.Max(0, w - padL - padR);
-            var text  = i < cells.Count ? cells[i] : "";
-            text = TextUtils.FitToWidth(text, textW);
 
             // Per-column style override (applied on top of rowStyle).
             var cellStyle = (Columns[i].Style?.Inherit(rowStyle)) ?? rowStyle;
 
             ctx.Write(col,          row, TextUtils.Spaces(padL), rowStyle);
-            ctx.Write(col + padL,   row, text,                  cellStyle);
+            if (styledCells is not null)
+            {
+                // Fill the cell first so the spans' text sits on its background, as
+                // FitToWidth's padding does for a plain cell.
+                ctx.Write(col + padL, row, TextUtils.Spaces(textW), cellStyle);
+                if (i < styledCells.Count)
+                    StyledWriter.WriteLine(ctx, col + padL, row, styledCells[i],
+                        0, styledCells[i].PlainText.Length, textW, cellStyle, out _);
+            }
+            else
+            {
+                var text = i < cells!.Count ? cells[i] : ""; // cells is set whenever styledCells is not
+                ctx.Write(col + padL, row, TextUtils.FitToWidth(text, textW), cellStyle);
+            }
             ctx.Write(col + padL + textW, row, TextUtils.Spaces(padR), rowStyle);
             col += w;
         }

@@ -4,7 +4,8 @@ using ConsoleForge.Styling;
 namespace ConsoleForge.Widgets;
 
 /// <summary>
-/// A widget that renders text, wrapping at region width: a plain string in one style
+/// A widget that renders text, wrapping at region width or, with <see cref="Wrap"/> off,
+/// cutting each line with an ellipsis: a plain string in one style
 /// (<see cref="Text"/>), or <see cref="StyledText"/> whose spans each have their own
 /// (<see cref="Styled"/>). Inherits style from the active theme's BaseStyle when widget
 /// style has no properties set.
@@ -43,6 +44,17 @@ public sealed record TextBlock : IWidget, IMeasurable
     /// takes what its style leaves unset from <see cref="Style"/>, then the theme.
     /// </summary>
     public StyledText? Styled { get; init; }
+    /// <summary>
+    /// Whether lines longer than the region wrap onto the next row. When <c>false</c>, each
+    /// line (split only at <c>'\n'</c>) stays on one row and one too wide is cut, ending
+    /// in <see cref="Ellipsis"/>. Defaults to <c>true</c>.
+    /// </summary>
+    public bool Wrap { get; init; } = true;
+    /// <summary>
+    /// Marks a line cut short when <see cref="Wrap"/> is <c>false</c>. Defaults to <c>"…"</c>;
+    /// empty cuts without a mark.
+    /// </summary>
+    public string Ellipsis { get; init; } = "…";
     /// <summary>Visual style applied to the rendered text. Inherits <see cref="Theme.BaseStyle"/> when no properties are set.</summary>
     public Style Style { get; init; } = Style.Default;
     /// <inheritdoc/>
@@ -69,6 +81,14 @@ public sealed record TextBlock : IWidget, IMeasurable
         int textHeight= Math.Max(0, region.Height - padT - padB);
         if (textWidth <= 0 || textHeight <= 0) return;
 
+        if (!Wrap)
+        {
+            // One copy of the cut-and-ellipsis rule: plain text goes through it as a
+            // single unstyled span, which inherits the block style unchanged.
+            RenderUnwrapped(ctx, Styled ?? StyledText.Of(Text), textCol, textRow, textWidth, textHeight, effectiveStyle);
+            return;
+        }
+
         if (Styled is { } styled)
         {
             RenderStyled(ctx, styled, textCol, textRow, textWidth, textHeight, effectiveStyle);
@@ -82,75 +102,48 @@ public sealed record TextBlock : IWidget, IMeasurable
     }
 
     /// <summary>
-    /// Wraps the plain text, then writes each line as runs of clusters that start in the
-    /// same span. Runs are cut at cluster boundaries, never span boundaries: a cluster that
-    /// straddles two spans is written whole, in the style of the span it starts in.
+    /// Wraps the plain text, then writes each line as runs of the spans it covers.
     /// </summary>
     private static void RenderStyled(
         IRenderContext ctx, StyledText styled, int col, int row, int width, int height, Style blockStyle)
     {
-        string plain = styled.PlainText;
-        var lines = TextUtils.WrapRanges(plain, width);
+        var lines = TextUtils.WrapRanges(styled.PlainText, width);
         int rows = Math.Min(lines.Count, height);
-        int span = 0;
+        for (int r = 0; r < rows; r++)
+        {
+            var (start, length) = lines[r];
+            StyledWriter.WriteLine(ctx, col, row + r, styled, start, start + length, width, blockStyle, out _);
+        }
+    }
+
+    /// <summary>
+    /// Writes each line as it stands, cutting one too wide for the region and ending it
+    /// with <see cref="Ellipsis"/> in the style of the span the cut falls in.
+    /// </summary>
+    private void RenderUnwrapped(
+        IRenderContext ctx, StyledText styled, int col, int row, int width, int height, Style blockStyle)
+    {
+        string plain = styled.PlainText;
+        var lines = TextUtils.WrapRanges(plain, int.MaxValue);
+        int rows = Math.Min(lines.Count, height);
+        int ellipsisWidth = TextUtils.VisualWidth(Ellipsis);
 
         for (int r = 0; r < rows; r++)
         {
             var (start, length) = lines[r];
-            if (length == 0) continue;
             int end = start + length;
-            span = styled.SpanAt(start, span);
-
-            // A line inside one span is one write, and the cluster walk below exists only
-            // to place the runs after the first, so it is skipped.
-            if (styled.SpanEnd(span) >= end)
+            if (TextUtils.VisualWidth(plain.AsSpan(start, length)) <= width)
             {
-                ctx.Write(col, row + r, plain.Substring(start, length), styled.StyleOf(span).Inherit(blockStyle));
+                StyledWriter.WriteLine(ctx, col, row + r, styled, start, end, width, blockStyle, out _);
                 continue;
             }
 
-            int x = col;
-
-            // Printable ASCII is one column per char and every char its own cluster, so
-            // runs are exactly the spans' pieces of the line and need no cluster walk.
-            if (TextUtils.IsPrintableAscii(plain.AsSpan(start, length)))
-            {
-                for (int from = start; from < end; span++)
-                {
-                    int to = Math.Min(end, styled.SpanEnd(span));
-                    if (to <= from) continue;
-                    ctx.Write(x, row + r, plain[from..to], styled.StyleOf(span).Inherit(blockStyle));
-                    x += to - from;
-                    from = to;
-                }
-                span--; // the loop steps past the span the line ends in; the next line may start in it
-                continue;
-            }
-
-            int runStart = start, runWidth = 0;
-            int runSpan = span;
-
-            for (int i = start; i < end;)
-            {
-                span = styled.SpanAt(i, span);
-                if (span != runSpan)
-                {
-                    WriteRun(runStart, i, runSpan);
-                    runStart = i;
-                    runSpan = span;
-                }
-                i += TextUtils.NextCluster(plain.AsSpan(i, end - i), out int cw);
-                runWidth += cw;
-            }
-            WriteRun(runStart, end, runSpan);
-
-            void WriteRun(int from, int to, int spanIndex)
-            {
-                if (to > from)
-                    ctx.Write(x, row + r, plain[from..to], styled.StyleOf(spanIndex).Inherit(blockStyle));
-                x += runWidth;
-                runWidth = 0;
-            }
+            int written = StyledWriter.WriteLine(
+                ctx, col, row + r, styled, start, end, Math.Max(0, width - ellipsisWidth), blockStyle, out int stop);
+            var ellipsisStyle = styled.Spans.Count == 0
+                ? blockStyle
+                : styled.StyleOf(styled.SpanAt(stop)).Inherit(blockStyle);
+            ctx.Write(col + written, row + r, TextUtils.TruncateToWidth(Ellipsis, width - written), ellipsisStyle);
         }
     }
 
@@ -173,7 +166,9 @@ public sealed record TextBlock : IWidget, IMeasurable
         // wraps to a single empty line, so a blank TextBlock is a one-row spacer rather
         // than a zero-row one. Measured without building the lines: this runs every frame
         // and Render rebuilds them anyway.
-        int lineCount = TextUtils.MeasureWrapped(Styled?.PlainText ?? Text, textWidth, out int widest);
+        // Unwrapped, each line is as wide as it is, up to the offer; Render cuts the rest.
+        int lineCount = TextUtils.MeasureWrapped(Styled?.PlainText ?? Text, Wrap ? textWidth : int.MaxValue, out int widest);
+        widest = Math.Min(widest, textWidth);
 
         return new Size(
             Math.Min(availableWidth,  widest + padH),

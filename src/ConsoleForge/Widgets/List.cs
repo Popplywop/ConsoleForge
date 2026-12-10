@@ -24,8 +24,19 @@ public sealed record List : IFocusable
     public SizeConstraint Height { get; init; } = SizeConstraint.Flex(1);
 
     // ── List-specific ────────────────────────────────────────────────────────
-    /// <summary>The display strings shown in the list.</summary>
+    /// <summary>The display strings shown in the list. Ignored when <see cref="StyledItems"/> is set.</summary>
     public IReadOnlyList<string> Items { get; init; } = [];
+    /// <summary>
+    /// Items whose spans each have a style, shown in place of <see cref="Items"/> when set.
+    /// A span takes what its style leaves unset from the row's style, so the selected row
+    /// keeps its highlight; <see cref="ListItemSelectedMsg"/> carries the item's
+    /// <see cref="StyledText.PlainText"/>.
+    /// </summary>
+    public IReadOnlyList<StyledText>? StyledItems { get; init; }
+
+    // The list on screen, whichever property holds it.
+    private int ItemCount => StyledItems?.Count ?? Items.Count;
+    private string ItemText(int index) => StyledItems is { } styled ? styled[index].PlainText : Items[index];
     /// <summary>Zero-based index of the currently highlighted item.</summary>
     public int SelectedIndex { get; init; }
     /// <summary>Visual style for unselected rows. Inherits theme base style when no properties set.</summary>
@@ -107,11 +118,11 @@ public sealed record List : IFocusable
     public (IFocusable Next, ICmd? Cmd) Update(KeyMsg key)
     {
         if (key.Key == ConsoleKey.Enter)
-            return Items.Count > 0
-                ? (this, Cmd.Msg(new ListItemSelectedMsg(SelectedIndex, Items[SelectedIndex])))
+            return ItemCount > 0
+                ? (this, Cmd.Msg(new ListItemSelectedMsg(SelectedIndex, ItemText(SelectedIndex))))
                 : (this, null);
 
-        var before = new ListState(Items.Count, SelectedIndex, ScrollOffset);
+        var before = new ListState(ItemCount, SelectedIndex, ScrollOffset);
         var after = before.HandleKey(key);
         if (ReferenceEquals(after, before)) return (this, null);
 
@@ -142,8 +153,9 @@ public sealed record List : IFocusable
 
         // Clamp as ListState does once it knows the viewport. An offset left past the end
         // — the list was filtered down under it — used to draw no rows at all.
-        int scroll = Math.Clamp(ScrollOffset, 0, Math.Max(0, Items.Count - region.Height));
-        var maxRows = Math.Min(Items.Count - scroll, region.Height);
+        int count = ItemCount;
+        int scroll = Math.Clamp(ScrollOffset, 0, Math.Max(0, count - region.Height));
+        var maxRows = Math.Min(count - scroll, region.Height);
         for (var i = 0; i < maxRows; i++)
         {
             var itemIdx = scroll + i;
@@ -153,7 +165,13 @@ public sealed record List : IFocusable
             ctx.Write(region.Col, region.Row + i, fill, rowStyle);
 
             // 2. Write the padded text on top (fit to textWidth using visual width)
-            if (textWidth > 0)
+            if (textWidth > 0 && StyledItems is { } styled)
+            {
+                var item = styled[itemIdx];
+                StyledWriter.WriteLine(ctx, region.Col + padLeft, region.Row + i, item,
+                    0, item.PlainText.Length, textWidth, rowStyle, out _);
+            }
+            else if (textWidth > 0)
             {
                 var text = TextUtils.FitToWidth(Items[itemIdx], textWidth);
                 ctx.Write(region.Col + padLeft, region.Row + i, text, rowStyle);
