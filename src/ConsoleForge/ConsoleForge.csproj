@@ -14,9 +14,9 @@
 
     <!-- NuGet packaging -->
     <PackageId>ConsoleForge</PackageId>
-    <Version>0.6.1</Version>
+    <Version>0.7.0</Version>
     <Authors>Popplywop</Authors>
-    <Description>Elm-architecture TUI framework for .NET 8. Immutable model → pure update → declarative view. 14 built-in widgets, 6 themes, mouse support, Unicode-aware layout, composable IComponent sub-programs, and a double-buffered ANSI renderer with per-widget dirty tracking.</Description>
+    <Description>Elm-architecture TUI framework for .NET 10. Immutable model → pure update → declarative view. 14 built-in widgets, 6 themes, mouse support, Unicode-aware layout, composable IComponent sub-programs, and a double-buffered ANSI renderer with per-widget dirty tracking.</Description>
     <PackageTags>tui;terminal;console;elm;ui;widgets;ansi;bubbletea;ncurses;dotnet</PackageTags>
     <PackageProjectUrl>https://github.com/Popplywop/ConsoleForge</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Popplywop/ConsoleForge</RepositoryUrl>
@@ -24,7 +24,9 @@
     <Copyright>Copyright © 2026 Popplywop</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v0.6.1: An app on a terminal over host streams ends when its client disconnects: end of input or a failed write sends the model InputClosedMsg, then the app returns once its commands have run, or after App.InputClosedGrace. New AnsiTerminalOptions.SizeQueryInterval asks the remote terminal its size (CSI 18 t, plus mode 2048 reports) for transports that cannot carry a resize. Indic conjuncts measure as one cluster, and a skin-tone modifier joins only an emoji that takes one, as Ghostty draws them.
+    <PackageReleaseNotes>v0.7.0: Inline mode: App.Run(..., viewport: Viewport.Inline()) draws the app in rows under the shell prompt instead of on the alternate screen, sized to content or fixed, and leaves its last frame in scrollback; Cmd.Println prints permanent lines above it. Styled spans: StyledText and TextBlock.Styled draw a sentence with mixed styles as one wrapping text, with List.StyledItems, Table.StyledRows and TextBlock.Wrap/Ellipsis. BREAKING: App.Run gained an optional parameter (rebuild libraries compiled against 0.6.x), and a Container with more content than room clips children in order instead of shrinking each in proportion.
+
+        v0.6.1: An app on a terminal over host streams ends when its client disconnects: end of input or a failed write sends the model InputClosedMsg, then the app returns once its commands have run, or after App.InputClosedGrace. New AnsiTerminalOptions.SizeQueryInterval asks the remote terminal its size (CSI 18 t, plus mode 2048 reports) for transports that cannot carry a resize. Indic conjuncts measure as one cluster, and a skin-tone modifier joins only an emoji that takes one, as Ghostty draws them.
 
         v0.6.0: BREAKING: targets .NET 10 (net10.0) instead of .NET 8, whose support has ended. Synchronized output (mode 2026): on terminals that support it, each frame is held until complete, so a frame never shows half drawn over SSH or under tmux. A terminal on host streams draws in its client's colours: AnsiTerminalOptions.ColorProfile, ITerminal.ColorProfile and ColorProfiles.FromEnvironment, instead of this process's COLORTERM and TERM. New sample: ConsoleForge.SocketServer serves the Gallery over TCP.
 
