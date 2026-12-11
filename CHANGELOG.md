@@ -9,6 +9,16 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.7.0]
+
+### Changed
+
+- **Breaking:** `App.Run` takes a new optional `viewport` parameter. Source that calls it
+  compiles unchanged; a library compiled against 0.6.x that calls `App.Run` must be
+  rebuilt.
+- **Breaking:** a `Container` with more content than room gives space to its children in
+  order and clips the rest, where it used to shrink every child in proportion (see Fixed).
+
 ### Added
 
 - Inline mode: `App.Run(model, viewport: Viewport.Inline(height))` draws the app in a few
