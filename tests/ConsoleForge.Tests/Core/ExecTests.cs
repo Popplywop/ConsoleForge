@@ -63,7 +63,7 @@ public class ExecTests
         ScreenSnapshot? during = null;
         bool rawDuring = true;
 
-        var run = App.RunWithProcessLauncher(new Model(results), terminal, startInfo =>
+        var run = App.RunWithJobControl(new Model(results), terminal, runProcess: startInfo =>
         {
             Assert.Equal("editor", startInfo.FileName);
             during = terminal.Snapshot();
@@ -122,7 +122,7 @@ public class ExecTests
         var results = new ConcurrentQueue<ExecResult>();
         string[]? during = null;
 
-        var run = App.RunWithProcessLauncher(new Model(results), terminal, _ =>
+        var run = App.RunWithJobControl(new Model(results), terminal, runProcess: _ =>
         {
             during = Rows(terminal);
             terminal.Write("child 1\r\nchild 2\r\n");
@@ -158,7 +158,7 @@ public class ExecTests
         var results = new ConcurrentQueue<ExecResult>();
         int started = 0;
 
-        var run = App.RunWithProcessLauncher(new Model(results, QuitOnExit: true), terminal, _ =>
+        var run = App.RunWithJobControl(new Model(results, QuitOnExit: true), terminal, runProcess: _ =>
         {
             Interlocked.Increment(ref started);
             return new ExecResult(0, null);

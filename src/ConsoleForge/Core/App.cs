@@ -99,11 +99,13 @@ public sealed class App
     }
 
     /// <summary>
-    /// <see cref="Run"/> with the process launcher behind <see cref="Cmd.Exec"/> replaced,
-    /// so a test can see the terminal as a child process would and choose how it ends.
+    /// <see cref="Run"/> with the process launcher behind <see cref="Cmd.Exec"/>, or the
+    /// process stop behind <see cref="Cmd.Suspend"/>, replaced: a test sees the terminal as
+    /// a child process or the shell would, and chooses what happens.
     /// </summary>
-    internal static Task RunWithProcessLauncher(
-        IModel model, ITerminal terminal, Func<ProcessStartInfo, ExecResult> runProcess,
+    internal static Task RunWithJobControl(
+        IModel model, ITerminal terminal,
+        Func<ProcessStartInfo, ExecResult>? runProcess = null, Func<bool>? stopProcess = null,
         Viewport? viewport = null, bool enableMouse = false, bool enableBracketedPaste = false)
     {
         var program = new App
@@ -111,12 +113,16 @@ public sealed class App
             _viewport = viewport ?? Viewport.FullScreen,
             _enableMouse = enableMouse,
             _enableBracketedPaste = enableBracketedPaste,
-            _runProcess = runProcess,
+            _runProcess = runProcess ?? RunProcess,
+            _stopProcess = stopProcess ?? StopProcess,
         };
         return program.RunInternal(model, terminal, targetFps: 30);
     }
 
     private Func<ProcessStartInfo, ExecResult> _runProcess = RunProcess;
+
+    // Returns once the process is continued; null where there is no job control.
+    private Func<bool>? _stopProcess = StopProcess;
 
     /// <summary>Update the active theme at runtime. Forces a re-render.</summary>
     public void SetTheme(Theme theme)
@@ -582,6 +588,7 @@ public sealed class App
             case PreloadMsg p: HandlePreload(p); return true;
             case PrintAboveMsg p: HandlePrintAbove(p); return true;
             case ExecMsg e: HandleExec(e); return true;
+            case SuspendMsg: HandleSuspend(); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
             case WorkDrainedMsg: return true;
             default: return false;
@@ -614,6 +621,30 @@ public sealed class App
         }
         _channel.Writer.TryWrite(e.OnExit(result));
     }
+
+    /// <summary>
+    /// Stop the process with the terminal restored, and take it back once the shell
+    /// continues it. Synchronous: the stop takes effect before the signal call returns, and
+    /// it returns only when the process runs again.
+    /// </summary>
+    private void HandleSuspend()
+    {
+        if (_stopProcess is null || !Drawing || _terminal is AnsiTerminal { IsProcessConsole: false })
+            return;
+
+        bool stopped;
+        ReleaseTerminal();
+        try { stopped = _stopProcess(); }
+        finally { RestoreTerminal(); }
+        if (stopped) _channel.Writer.TryWrite(new ResumeMsg());
+    }
+
+    private static Func<bool>? StopProcess =>
+#if WINDOWS
+        null;
+#else
+        OperatingSystem.IsWindows() ? null : JobControl.StopProcessGroup;
+#endif
 
     private static ExecResult RunProcess(ProcessStartInfo startInfo)
     {

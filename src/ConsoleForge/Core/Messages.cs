@@ -124,6 +124,15 @@ internal sealed record SequenceMsg(IMsg[] Messages) : IMsg;
 /// <summary>Triggers a re-render without changing model state (e.g., theme swap).</summary>
 public sealed record RedrawMsg : IMsg;
 
+/// <summary>
+/// The app was suspended by <see cref="Cmd.Suspend"/> and the shell has continued it
+/// (<c>fg</c>). The terminal is back and the frame redrawn; anything that went stale while
+/// the process was stopped — a clock, a connection — can be refreshed here.
+/// </summary>
+public sealed record ResumeMsg : IMsg;
+
+internal sealed record SuspendMsg : IMsg;
+
 /// <summary>Dispatched by <c>List</c> when the user presses Enter on a selected item.</summary>
 /// <param name="Index">Zero-based index of the selected item.</param>
 /// <param name="Item">The item value (string for built-in <c>List</c>).</param>

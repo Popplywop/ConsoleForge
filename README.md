@@ -533,6 +533,7 @@ Cmd.Throttle(key, TimeSpan, ts => msg)        // throttled by key (first wins)
 Cmd.Preload(KittyProtocol.CreatePayload(png, caps)) // upload an image ahead of its first frame
 Cmd.Println("✓ built")                        // a permanent line above an inline viewport
 Cmd.Exec(new ProcessStartInfo("vim", path), r => new EditedMsg(r)) // hand the terminal to a process
+Cmd.Suspend()                                 // stop like Ctrl+Z; ResumeMsg after `fg`
 ```
 
 `Cmd.Exec` leaves raw mode and the alternate screen, runs the process with the real
@@ -547,6 +548,16 @@ KeyMsg { Key: ConsoleKey.E } => (this, Cmd.Exec(
     new ProcessStartInfo(Environment.GetEnvironmentVariable("EDITOR") ?? "vi", Path),
     r => new EditedMsg(r))),
 EditedMsg { Result.Succeeded: true } => (this with { Text = File.ReadAllText(Path) }, null),
+```
+
+In raw mode Ctrl+Z arrives as a `KeyMsg`, like Ctrl+C, so an app suspends only if it maps
+the key to `Cmd.Suspend()`. The terminal is restored before the process stops; after the
+shell's `fg` it is taken back, the frame redrawn, and `ResumeMsg` sent. Unix only: on
+Windows and on host streams it does nothing.
+
+```csharp
+KeyMsg { Key: ConsoleKey.Z, Ctrl: true } => (this, Cmd.Suspend()),
+ResumeMsg => (this, RefreshClock()),
 ```
 
 `Debounce` and `Throttle` are keyed because `Update` builds a new command on every

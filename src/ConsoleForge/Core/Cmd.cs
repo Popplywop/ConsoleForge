@@ -104,6 +104,21 @@ public static class Cmd
     }
 
     /// <summary>
+    /// Suspend the app the way Ctrl+Z suspends a program in the shell: restore the
+    /// terminal, stop the process, and when the shell continues it (<c>fg</c>) take the
+    /// terminal back, redraw, and send <see cref="ResumeMsg"/>.
+    /// </summary>
+    /// <remarks>
+    /// In raw mode Ctrl+Z reaches the model as a <see cref="KeyMsg"/> with
+    /// <c>Ctrl</c> set rather than as a signal, so nothing suspends unless the model asks:
+    /// map the key to this command, as an app maps Ctrl+C to <see cref="Quit"/>.
+    /// Unix only. On Windows, which has no job control, and on a terminal over host
+    /// streams, whose client the shell cannot see, it does nothing and no
+    /// <see cref="ResumeMsg"/> follows.
+    /// </remarks>
+    public static ICmd Suspend() => static () => Task.FromResult<IMsg>(new SuspendMsg());
+
+    /// <summary>
     /// Hand the terminal to another process — <c>$EDITOR</c>, <c>less</c>, a shell — and
     /// take it back when the process exits. The app leaves raw mode and the alternate
     /// screen (or erases its inline viewport), runs the process with the real terminal,

@@ -116,6 +116,13 @@ Bubble Tea handles it with `tea.Suspend` and a `ResumeMsg`.
 raise `SIGSTOP`, and on `SIGCONT` re-enter, repaint, and dispatch `ResumeMsg`. Shares the
 teardown/restore path with item 16. Unix only; a documented no-op on Windows.
 
+**Landed:** `Cmd.Suspend()` and `ResumeMsg`, without a default binding: in raw mode Ctrl+Z
+is a `KeyMsg`, and the framework already leaves Ctrl+C to the model. `kill(0, SIGSTOP)`
+stops the process group on the loop and returns once continued, so restore follows it
+directly, with no `SIGCONT` handler. Checked on a real pty: cooked mode and the primary
+screen while stopped, raw mode back after `SIGCONT` and kept (the runtime's own `SIGCONT`
+handling does not undo it). No-op on Windows and on host streams.
+
 ### 18. Terminal focus reporting
 
 An application cannot tell whether its window has focus, so a spinner or a polling
@@ -515,3 +522,4 @@ What each gap turned out to be, and what shipped.
 | 0.7.0 | A ConsoleForge program could only be a full-screen app (items 14, 15). `Viewport.Inline` draws a few rows under the prompt, sized to content or fixed, leaves the last frame in scrollback, and survives resizes on terminals that re-wrap rows and ones that cut them; `Cmd.Println` prints permanent lines above it. |
 | 0.7.0 | A container with more `Auto` children than rows collapsed every child but the last to height 0, so ten one-row `TextBlock`s in four rows showed only the tenth (item 35). `LayoutSolver` now gives space out in order and clips what is left, as a single long `TextBlock` does. |
 | Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
+| Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |

@@ -18,6 +18,11 @@ marked **Breaking**.
   `ExecResult`, which carries the exit code or the `Error` that kept the process from
   starting. Not started on a terminal over host streams, whose client the process could
   never reach.
+- `Cmd.Suspend()` and `ResumeMsg`: suspend the app as Ctrl+Z suspends a program in the
+  shell. The terminal is restored, the process group stopped (SIGSTOP), and after `fg`
+  the terminal is taken back, the frame redrawn, and `ResumeMsg` sent. Ctrl+Z reaches the
+  model as a `KeyMsg`, so an app maps it to `Cmd.Suspend()` itself. Does nothing on
+  Windows or on host streams.
 
 ## [0.7.0]
 
