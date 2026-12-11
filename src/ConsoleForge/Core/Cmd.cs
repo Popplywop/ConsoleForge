@@ -104,6 +104,37 @@ public static class Cmd
     }
 
     /// <summary>
+    /// Hand the terminal to another process — <c>$EDITOR</c>, <c>less</c>, a shell — and
+    /// take it back when the process exits. The app leaves raw mode and the alternate
+    /// screen (or erases its inline viewport), runs the process with the real terminal,
+    /// restores everything, redraws in full, and sends
+    /// <paramref name="onExit"/>'s message.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Nothing is drawn and no message is handled while the process runs; messages that
+    /// arrive meanwhile wait in the queue. The process's standard streams must not be
+    /// redirected — it needs the terminal itself — and it is not started through the
+    /// shell, so to run a command line pass the shell as <c>FileName</c>.
+    /// </para>
+    /// <para>
+    /// The process runs on this process's own console. A terminal on host streams (see
+    /// <c>AnsiTerminalOptions</c>) is somebody else's, so there the process is not started
+    /// and <see cref="ExecResult.Error"/> says why. Inline, the viewport is erased first,
+    /// the process writes where it stood, and a fresh viewport is drawn under whatever it
+    /// printed.
+    /// </para>
+    /// </remarks>
+    /// <param name="startInfo">The process to run.</param>
+    /// <param name="onExit">Maps how the process ended to the message <c>Update</c> receives.</param>
+    public static ICmd Exec(System.Diagnostics.ProcessStartInfo startInfo, Func<ExecResult, IMsg> onExit)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+        ArgumentNullException.ThrowIfNull(onExit);
+        return () => Task.FromResult<IMsg>(new ExecMsg(startInfo, onExit));
+    }
+
+    /// <summary>
     /// Run commands serially: each waits for the previous to complete.
     /// Null commands filtered out.
     /// </summary>

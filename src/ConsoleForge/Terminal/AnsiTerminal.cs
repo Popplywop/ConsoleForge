@@ -60,6 +60,12 @@ public sealed class AnsiTerminal : ITerminal
 
     // Null on the console, where each raw-mode session opens the platform's stdin reader.
     private readonly StreamInputReader? _streamInput;
+
+    /// <summary>
+    /// Whether this terminal is the process's own console, which a child process inherits.
+    /// Not on host streams: those belong to a client the child could never reach.
+    /// </summary>
+    internal bool IsProcessConsole => _streamInput is null;
     private Thread? _inputThread;
 
     /// <summary>The current input thread, for tests that check it ends.</summary>

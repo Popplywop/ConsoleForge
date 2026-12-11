@@ -102,6 +102,8 @@ internal sealed record PreloadMsg(Layout.IRawEscapePayload Payload) : IMsg;
 
 /// <summary>Carries a <see cref="Cmd.Println(Styling.StyledText)"/> to the event loop,
 /// which writes it above the inline viewport with the next frame.</summary>
+internal sealed record ExecMsg(System.Diagnostics.ProcessStartInfo StartInfo, Func<ExecResult, IMsg> OnExit) : IMsg;
+
 internal sealed record PrintAboveMsg(Styling.StyledText Text) : IMsg;
 
 /// <summary>
