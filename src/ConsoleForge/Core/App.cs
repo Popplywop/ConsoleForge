@@ -98,6 +98,32 @@ public sealed class App
         return program.RunInternal(model, terminal, targetFps);
     }
 
+    /// <summary>
+    /// <see cref="Run"/> with the process launcher behind <see cref="Cmd.Exec"/>, or the
+    /// process stop behind <see cref="Cmd.Suspend"/>, replaced: a test sees the terminal as
+    /// a child process or the shell would, and chooses what happens.
+    /// </summary>
+    internal static Task RunWithJobControl(
+        IModel model, ITerminal terminal,
+        Func<ProcessStartInfo, ExecResult>? runProcess = null, Func<bool>? stopProcess = null,
+        Viewport? viewport = null, bool enableMouse = false, bool enableBracketedPaste = false)
+    {
+        var program = new App
+        {
+            _viewport = viewport ?? Viewport.FullScreen,
+            _enableMouse = enableMouse,
+            _enableBracketedPaste = enableBracketedPaste,
+            _runProcess = runProcess ?? RunProcess,
+            _stopProcess = stopProcess ?? StopProcess,
+        };
+        return program.RunInternal(model, terminal, targetFps: 30);
+    }
+
+    private Func<ProcessStartInfo, ExecResult> _runProcess = RunProcess;
+
+    // Returns once the process is continued; null where there is no job control.
+    private Func<bool>? _stopProcess = StopProcess;
+
     /// <summary>Update the active theme at runtime. Forces a re-render.</summary>
     public void SetTheme(Theme theme)
     {
@@ -381,7 +407,10 @@ public sealed class App
             _channel.Writer.TryWrite(new WorkDrainedMsg());
     }
 
-    private bool Drawing => !_quitting && !_inputClosed;
+    // Set while a process run by Cmd.Exec has the terminal.
+    private volatile bool _released;
+
+    private bool Drawing => !_quitting && !_inputClosed && !_released;
 
     private void RenderFrame()
     {
@@ -558,10 +587,122 @@ public sealed class App
             case RateLimitDispatchMsg rl: HandleRateLimit(rl); return true;
             case PreloadMsg p: HandlePreload(p); return true;
             case PrintAboveMsg p: HandlePrintAbove(p); return true;
+            case ExecMsg e: HandleExec(e); return true;
+            case SuspendMsg: HandleSuspend(); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
             case WorkDrainedMsg: return true;
             default: return false;
         }
+    }
+
+    /// <summary>
+    /// Run a process with the terminal, on the loop: nothing is drawn and no message is
+    /// handled until it exits, so the model cannot change under a screen nobody sees.
+    /// </summary>
+    private void HandleExec(ExecMsg e)
+    {
+        ExecResult result;
+        if (!Drawing)
+        {
+            // The terminal has gone, or is about to: nothing to hand over or take back.
+            result = new ExecResult(null, new InvalidOperationException(
+                "The app is ending; no process was started."));
+        }
+        else if (_terminal is AnsiTerminal { IsProcessConsole: false })
+        {
+            result = new ExecResult(null, new NotSupportedException(
+                "A terminal on host streams belongs to its client, which a child process cannot reach."));
+        }
+        else
+        {
+            ReleaseTerminal();
+            try { result = _runProcess(e.StartInfo); }
+            finally { RestoreTerminal(); }
+        }
+        _channel.Writer.TryWrite(e.OnExit(result));
+    }
+
+    /// <summary>
+    /// Stop the process with the terminal restored, and take it back once the shell
+    /// continues it. Synchronous: the stop takes effect before the signal call returns, and
+    /// it returns only when the process runs again.
+    /// </summary>
+    private void HandleSuspend()
+    {
+        if (_stopProcess is null || !Drawing || _terminal is AnsiTerminal { IsProcessConsole: false })
+            return;
+
+        bool stopped;
+        ReleaseTerminal();
+        try { stopped = _stopProcess(); }
+        finally { RestoreTerminal(); }
+        if (stopped) _channel.Writer.TryWrite(new ResumeMsg());
+    }
+
+    private static Func<bool>? StopProcess =>
+#if WINDOWS
+        null;
+#else
+        OperatingSystem.IsWindows() ? null : JobControl.StopProcessGroup;
+#endif
+
+    private static ExecResult RunProcess(ProcessStartInfo startInfo)
+    {
+        try
+        {
+            using var process = Process.Start(startInfo)
+                ?? throw new InvalidOperationException($"'{startInfo.FileName}' did not start a process.");
+            process.WaitForExit();
+            return new ExecResult(process.ExitCode, null);
+        }
+        catch (Exception ex)
+        {
+            return new ExecResult(null, ex);
+        }
+    }
+
+    /// <summary>Put the terminal back the way the app found it, for a child process.</summary>
+    private void ReleaseTerminal()
+    {
+        var terminal = _terminal!; // HandleExec runs only once RunInternal has set it
+        lock (_renderLock)
+        {
+            // Under the lock, so a frame being written finishes first and no other starts.
+            _released = true;
+
+            // Pixel graphics are not cells: the alternate screen leaving does not take them.
+            var rawCleanup = _viewport.IsInline ? null : _renderer.BuildRawCleanup();
+            if (rawCleanup is not null) terminal.Write(rawCleanup);
+            // Inline, the child writes where the viewport stood; a new one goes under it.
+            if (_renderer.EndInlineViewport(clear: true) is { } endInline) terminal.Write(endInline);
+            terminal.Flush();
+
+            if (_enableMouse) terminal.DisableMouse();
+            if (_enableBracketedPaste) terminal.DisableBracketedPaste();
+            terminal.SetCursorVisible(true);
+            if (!_viewport.IsInline) terminal.ExitAlternateScreen();
+            terminal.ExitRawMode();
+        }
+    }
+
+    /// <summary>Take the terminal back from a child process and redraw everything.</summary>
+    private void RestoreTerminal()
+    {
+        var terminal = _terminal!; // HandleExec runs only once RunInternal has set it
+        lock (_renderLock)
+        {
+            terminal.EnterRawMode();
+            if (!_viewport.IsInline) terminal.EnterAlternateScreen();
+            terminal.SetCursorVisible(false);
+            if (_enableMouse) terminal.EnableMouse();
+            if (_enableBracketedPaste) terminal.EnableBracketedPaste();
+
+            // The child drew over everything the frame diff thinks is on screen.
+            _renderer.Invalidate();
+            _released = false;
+        }
+        // The window may have been resized while the child had it, with nobody listening.
+        _channel.Writer.TryWrite(new WindowResizeMsg(terminal.Width, ViewHeight(terminal.Height)));
     }
 
     private void HandlePrintAbove(PrintAboveMsg p)

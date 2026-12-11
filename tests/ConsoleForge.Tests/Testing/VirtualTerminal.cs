@@ -148,6 +148,9 @@ public sealed class VirtualTerminal : ITerminal
     }
 
     // ── ITerminal: Input mode ─────────────────────────────────────────
+    /// <summary>True between <see cref="EnterRawMode"/> and <see cref="ExitRawMode"/>.</summary>
+    public bool InRawMode => _rawMode;
+
     /// <summary>Records that raw mode has been entered. Checked by <see cref="ExitedCleanly"/>.</summary>
     public void EnterRawMode()
     {
