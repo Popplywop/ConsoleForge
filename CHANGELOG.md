@@ -30,6 +30,16 @@ marked **Breaking**.
   the rest of that row one column off, when the character appeared beneath the widget's
   edge. It could also keep a blank beside the widget after the wide character it had
   covered was gone. Both needed a theme without a background, such as `Theme.Default`.
+- The app hung when a scrollable `Container` held an `Auto`-sized `BorderBox` or `ZStack`
+  around something that fills the space it is given, such as a `List`: the box measured
+  half a billion cells long. Along a scrolling axis a flex child now measures as nothing,
+  or as its `Min` size, so such a box is only as long as its border; give the child a
+  `Fixed` or `Min` size to show it.
+- A focused `TextInput` or `TextArea` scrolled out of view still showed its cursor, on top
+  of another widget or at a wrong place on the screen. `IRenderContext.SetCursorDescriptor`
+  now ignores a visible cursor outside the context's region or the part of it in view.
+- An unchanged widget in a scrollable `Container` that grew or shrank kept showing only the
+  rows that were in view before, or left rows behind past the container's new edge.
 
 ## [0.7.0]
 

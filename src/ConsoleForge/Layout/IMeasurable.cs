@@ -27,6 +27,11 @@ public readonly record struct Size(int Width, int Height);
 /// available size is the only bound the solver can offer for content that could otherwise
 /// grow without limit.
 /// </para>
+/// <para>
+/// Nor should they report the whole offer just because it is there. Along the axis a
+/// scrollable container scrolls, the offer is hundreds of millions of cells, and a widget
+/// that takes them all is laid out and drawn at that size. Report what the content needs.
+/// </para>
 /// </remarks>
 public interface IMeasurable : IWidget
 {

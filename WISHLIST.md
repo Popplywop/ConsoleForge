@@ -431,23 +431,6 @@ ASCII-only `RenderTwentyWidgets_Cold`, unreachable by the change, by +16%.
 `VisualWidth_Clusters` 564 → 669 ns and the new `VisualWidth_Indic` 654 → 874 ns are the
 real price of the extra checks on multi-char clusters.
 
-### 36. A box sized to its content hangs the app inside a scrolling container
-
-Found by the render fuzzer. A scrolling `Container` measures `Auto` children with
-`LayoutSolver.UnboundedAlong` (`int.MaxValue / 4`) cells on offer, and a `BorderBox` passes
-that on to a body that takes all it is given. So this is 536,870,911 rows tall, and drawing
-its border does not finish:
-
-```csharp
-new Container(Axis.Vertical,
-    [new BorderBox("x", new List(["a"])) { Height = SizeConstraint.Auto }],
-    scrollable: true)
-```
-
-Open question: what a flex child should measure when the space is unbounded. Its container
-could count it as nothing, as `Container.Measure` does along its own axis, or as one
-viewport. Until then the fuzzer does not generate it (`Node.Unfitted`).
-
 ### Platform
 
 ### 33. Target .NET 10
@@ -540,3 +523,5 @@ What each gap turned out to be, and what shipped.
 | 0.7.0 | A container with more `Auto` children than rows collapsed every child but the last to height 0, so ten one-row `TextBlock`s in four rows showed only the tenth (item 35). `LayoutSolver` now gives space out in order and clips what is left, as a single long `TextBlock` does. |
 | Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
+| Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
+| Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |

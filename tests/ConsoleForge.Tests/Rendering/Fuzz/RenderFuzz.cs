@@ -35,8 +35,7 @@ internal sealed class FuzzRun
         _view = program.First;
         _theme = RenderProgram.Themes[program.Theme];
         var panels = new List<IWidget>();
-        // Unfitted: any view may put a panel in a container that scrolls.
-        foreach (var panel in program.Panels) panels.Add(panel.Unfitted().Build(panels));
+        foreach (var panel in program.Panels) panels.Add(panel.Build(panels));
         _panels = [.. panels];
     }
 

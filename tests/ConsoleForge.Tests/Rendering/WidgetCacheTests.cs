@@ -216,6 +216,36 @@ public class WidgetCacheTests
         Assert.Equal(first.Cursor, second.Cursor);
     }
 
+    [Theory]
+    [InlineData(1, 4)]
+    [InlineData(4, 1)]
+    public void WidgetInAViewportThatChangedHeight_IsDrawnAsMuchAsIsNowInView(int before, int after)
+    {
+        // The widget keeps its place, so its region says nothing about the part of it in
+        // view. No background: a theme with one draws over what should not be there.
+        var box = new BorderBox("", new TextInput("", "type", 0) { HasFocus = true }) { Height = SizeConstraint.Fixed(4) };
+        IWidget Frame(int rows) => new Container(Axis.Vertical,
+        [
+            new Container(Axis.Vertical, [box], height: SizeConstraint.Fixed(rows), scrollable: true),
+        ]);
+        ViewDescriptor Draw(Renderer renderer, TerminalSim sim, int rows)
+        {
+            var view = renderer.Render(Frame(rows), 10, 5, Theme.Default, ColorProfile.TrueColor);
+            sim.Apply(view.Content);
+            return view;
+        }
+
+        var (cached, fresh) = (new TerminalSim(10, 5), new TerminalSim(10, 5));
+        var renderer = new Renderer();
+        Draw(renderer, cached, before);
+        var actual   = Draw(renderer, cached, after);
+        var expected = Draw(new Renderer(), fresh, after);
+
+        Assert.Equal(fresh.Lines, cached.Lines);
+        Assert.Equal(expected.Cursor, actual.Cursor);
+        Assert.Equal(after == 4, actual.Cursor.Visible);
+    }
+
     [Fact]
     public void CacheHit_KeepsTheImagesItsWidgetPlaced()
     {

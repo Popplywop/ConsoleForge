@@ -112,6 +112,58 @@ public class ContainerTests
         Assert.Equal(3, LayoutEngine.Resolve(root, 10, 4).GetRegion(flex)!.Value.Height);
     }
 
+    // ── Children that fill, inside a child sized to its content ───────────────
+    //
+    // A filler used to fill the whole unlimited budget an Auto child is measured with: its
+    // box came out half a billion rows tall, and drawing the box's border never finished.
+
+    public static TheoryData<string> Fillers => ["flex", "auto, not measurable", "layers", "row", "nested box"];
+
+    private static IWidget Filler(string kind) => kind switch
+    {
+        "flex"                 => new List(["a"]),
+        "auto, not measurable" => new List(["a"]) { Width = SizeConstraint.Auto, Height = SizeConstraint.Auto },
+        "layers"               => new ZStack([new List(["a"])]) { Width = SizeConstraint.Auto, Height = SizeConstraint.Auto },
+        "row"                  => new Container(Axis.Horizontal, [new List(["a"])], SizeConstraint.Auto, SizeConstraint.Auto),
+        "nested box"           => new BorderBox("", new List(["a"])) { Width = SizeConstraint.Auto, Height = SizeConstraint.Auto },
+        _                      => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    [Theory]
+    [MemberData(nameof(Fillers))]
+    public void AutoBoxAroundAFiller_IsOnlyItsBorderAlongTheScrollingAxis(string kind)
+    {
+        int borders = kind == "nested box" ? 4 : 2;
+
+        var tall = new BorderBox("", Filler(kind)) { Height = SizeConstraint.Auto };
+        Assert.Equal(new Region(0, 0, 10, borders),
+            LayoutEngine.Resolve(Scroller([tall], offset: 0), 10, 8).GetRegion(tall));
+
+        var wide = new BorderBox("", Filler(kind)) { Width = SizeConstraint.Auto };
+        Assert.Equal(new Region(0, 0, borders, 8),
+            LayoutEngine.Resolve(new Container(Axis.Horizontal, [wide], scrollable: true), 10, 8).GetRegion(wide));
+    }
+
+    [Fact]
+    public void AutoBoxAroundAFiller_KeepsItsMinimumAndDrawsWhatFollowsIt()
+    {
+        var list = new List(["a", "b"]) { Height = SizeConstraint.Min(2, SizeConstraint.Flex(1)) };
+        var box  = new BorderBox("x", list) { Height = SizeConstraint.Auto };
+        var root = Scroller([box, new TextBlock("after") { Height = SizeConstraint.Fixed(1) }], offset: 0);
+
+        // Before drawing: a box of the wrong height would not fail here, it would hang.
+        Assert.Equal(4, LayoutEngine.Resolve(root, 10, 6).GetRegion(box)!.Value.Height);
+        Assert.Equal("after", Screen(root, 10, 6)[4]);
+    }
+
+    [Fact]
+    public void AutoLayers_AreAsTallAsTheLayerWithContent_NotTheOneThatFills()
+    {
+        var layers = new ZStack([new List(["a"]), new TextBlock("one\ntwo\nthree") { Height = SizeConstraint.Auto }])
+            { Height = SizeConstraint.Auto };
+        Assert.Equal(3, LayoutEngine.Resolve(Scroller([layers], offset: 0), 10, 8).GetRegion(layers)!.Value.Height);
+    }
+
     [Fact]
     public void ClickOutsideTheViewport_DoesNotReachAScrolledOutChild()
     {
@@ -130,6 +182,56 @@ public class ContainerTests
         Assert.Equal(0, layout.GetRegion(hidden)!.Value.Row);
         Assert.Same(above, FocusManager.FindFocusableAt(root, layout, col: 1, row: 0));
         Assert.Same(shown, FocusManager.FindFocusableAt(root, layout, col: 1, row: 1));
+    }
+
+    // ── The cursor of an input scrolled out of view ───────────────────────────
+
+    /// <summary>Four rows with a focused input on the second one.</summary>
+    private static BorderBox InputBox() =>
+        new("", new TextInput("", "type", 0) { HasFocus = true }) { Height = SizeConstraint.Fixed(4) };
+
+    private static CursorDescriptor Cursor(IWidget root, int width, int height) =>
+        new Renderer().Render(root, width, height, Theme.Default, ColorProfile.TrueColor).Cursor;
+
+    [Theory]
+    [InlineData(0, true)]   // the input's row is the second of two in view
+    [InlineData(1, true)]   // the first
+    [InlineData(2, false)]  // just above
+    public void CursorShows_OnlyWhileItsInputIsInView(int offset, bool visible)
+    {
+        // Not at the top of the screen: there the row above the viewport is another widget.
+        var root = new Container(Axis.Vertical,
+        [
+            new TextBlock("head") { Height = SizeConstraint.Fixed(1) },
+            Scroller([InputBox()], offset),
+        ]);
+        var cursor = Cursor(root, 10, 3);
+
+        Assert.Equal(visible, cursor.Visible);
+        if (visible) Assert.Equal(new CursorDescriptor(true, 1, 2 - offset), cursor);
+    }
+
+    [Fact]
+    public void CursorBelowTheViewport_IsNotShownOverTheNextWidget()
+    {
+        var root = new Container(Axis.Vertical,
+        [
+            new Container(Axis.Vertical, [InputBox()], height: SizeConstraint.Fixed(1), scrollable: true),
+            new TextBlock("status") { Height = SizeConstraint.Fixed(1) },
+        ]);
+        Assert.False(Cursor(root, 10, 2).Visible);
+    }
+
+    [Fact]
+    public void CursorOffTheScreen_IsNotShown()
+    {
+        // The scroller is the root, so only the screen itself cuts its children off.
+        Assert.False(Cursor(Scroller([InputBox()], offset: 3), 10, 1).Visible);
+
+        var sideways = new Container(Axis.Horizontal,
+            [new BorderBox("", new TextInput("", "type", 0) { HasFocus = true }) { Width = SizeConstraint.Fixed(6) }],
+            scrollable: true) { ScrollOffset = 3 };
+        Assert.False(Cursor(sideways, 3, 3).Visible);
     }
 
     // ── Reading the layout instead of solving again ───────────────────────────
