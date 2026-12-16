@@ -119,13 +119,6 @@ internal abstract record Node
 
     protected IWidget[] BuildAll(IReadOnlyList<IWidget> panels) => [.. Children.Select(c => c.Build(panels))];
 
-    /// <summary>
-    /// This view, not sized to its content. A box that is, holding something that takes all
-    /// the space it is offered, measures some 500 million cells in a container that scrolls
-    /// (<c>LayoutSolver.UnboundedAlong</c>), and drawing its border never ends.
-    /// </summary>
-    public Node Unfitted() => this is Box box ? box with { Fit = false } : this;
-
     /// <summary>This view with the node numbered <paramref name="at"/>, depth first, replaced.</summary>
     public Node Replaced(int at, Node with)
     {
@@ -216,8 +209,7 @@ internal sealed record Stack(Axis Direction, Node[] Nodes, int Look = 0, bool Sc
     public override Node WithChildren(Node[] children) => this with { Nodes = children };
 
     public override IWidget Build(IReadOnlyList<IWidget> panels) =>
-        new Container(Direction, [.. Nodes.Select(n => (Scrollable ? n.Unfitted() : n).Build(panels))],
-            style: Looks[Look], scrollable: Scrollable) { ScrollOffset = Scroll };
+        new Container(Direction, BuildAll(panels), style: Looks[Look], scrollable: Scrollable) { ScrollOffset = Scroll };
 
     public override string ToString() =>
         $"new Stack(Axis.{Direction}, {Code.Array(Nodes)}, {Look}, {Code.Bool(Scrollable)}, {Scroll})";

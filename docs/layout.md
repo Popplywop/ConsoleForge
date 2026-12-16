@@ -58,6 +58,11 @@ Give the outer container a `Fixed` or `Flex` height instead, or give the child a
 actually report. Across the stacking axis the rule reverses: a flex child does take the full
 width on offer, because that is what it will fill.
 
+A scrollable container has no end for a flex child to fill to, so along the axis that scrolls
+a flex child measures to nothing inside any `Auto` widget. An `Auto`-height `BorderBox` around
+a `List` is then just its border. Give the list a height, such as
+`SizeConstraint.Min(5, SizeConstraint.Flex(1))` or `SizeConstraint.Fixed(5)`.
+
 ## Margin and padding
 
 Padding is space inside a widget's region; margin is space outside it. Both are enforced by

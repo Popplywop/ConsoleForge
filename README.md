@@ -161,7 +161,8 @@ more than it was offered.
 
 Two edges worth knowing: a flex child contributes nothing along the stacking axis (flex fills
 leftovers, which is not a content size), so an `Auto` container of only flex children collapses
-— give that container a `Fixed` or `Flex` size. And `Min`/`Max` fold over the measurement, so
+— give that container a `Fixed` or `Flex` size. The same goes for any `Auto` box around a flex
+child in a scrollable `Container`, along the axis that scrolls. And `Min`/`Max` fold over the measurement, so
 `Max(10, Auto)` is a content size capped at 10.
 
 `Container` runs a two-pass layout: fixed children first, then flex children share the remainder. Supports padding and margin:

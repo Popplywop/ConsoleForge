@@ -146,6 +146,16 @@ internal static class LayoutSolver
     private const int UnboundedAlong = int.MaxValue / 4;
 
     /// <summary>
+    /// The size a flex child fills out of <paramref name="offered"/>: all of it, or nothing
+    /// when it comes from <see cref="UnboundedAlong"/>, where there is no end to fill to.
+    /// </summary>
+    /// <remarks>
+    /// Half the budget is the line because composites take their borders, padding and
+    /// earlier children off it on the way down. No real offer is anywhere near that long.
+    /// </remarks>
+    private static int Fill(int offered) => offered > UnboundedAlong / 2 ? 0 : offered;
+
+    /// <summary>
     /// Split <paramref name="freeSpace"/> between the flex children (those holding a
     /// negative weight in <paramref name="sizes"/>), giving the rounding remainder to the
     /// last of them so the row is filled exactly.
@@ -297,7 +307,8 @@ internal static class LayoutSolver
     /// <param name="availableHeight">Rows on offer to the child.</param>
     /// <param name="flexWidth">What a flex width resolves to. A flex child has no intrinsic
     /// size — it fills what it is given — so callers pass the space it would fill on a cross
-    /// axis, and 0 along the axis being summed.</param>
+    /// axis, and 0 along the axis being summed. Unlimited space counts as 0 too: the widget
+    /// is being measured along the axis a container scrolls.</param>
     /// <param name="flexHeight">The same for a flex height.</param>
     internal static Size DesiredSize(
         IWidget child,
@@ -316,8 +327,8 @@ internal static class LayoutSolver
         int width  = ResolveFixed(child.Width,  autoWidth  ? measured.Width  : -1);
         int height = ResolveFixed(child.Height, autoHeight ? measured.Height : -1);
 
-        return new Size(width  < 0 ? Clamp(child.Width,  flexWidth)  : width,
-                        height < 0 ? Clamp(child.Height, flexHeight) : height);
+        return new Size(width  < 0 ? Clamp(child.Width,  Fill(flexWidth))  : width,
+                        height < 0 ? Clamp(child.Height, Fill(flexHeight)) : height);
     }
 
     /// <summary>True when the constraint is <c>Auto</c> or wraps one in Min/Max.</summary>

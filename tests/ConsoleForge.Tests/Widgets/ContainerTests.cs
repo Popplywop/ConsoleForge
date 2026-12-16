@@ -112,6 +112,58 @@ public class ContainerTests
         Assert.Equal(3, LayoutEngine.Resolve(root, 10, 4).GetRegion(flex)!.Value.Height);
     }
 
+    // ── Children that fill, inside a child sized to its content ───────────────
+    //
+    // A filler used to fill the whole unlimited budget an Auto child is measured with: its
+    // box came out half a billion rows tall, and drawing the box's border never finished.
+
+    public static TheoryData<string> Fillers => ["flex", "auto, not measurable", "layers", "row", "nested box"];
+
+    private static IWidget Filler(string kind) => kind switch
+    {
+        "flex"                 => new List(["a"]),
+        "auto, not measurable" => new List(["a"]) { Width = SizeConstraint.Auto, Height = SizeConstraint.Auto },
+        "layers"               => new ZStack([new List(["a"])]) { Width = SizeConstraint.Auto, Height = SizeConstraint.Auto },
+        "row"                  => new Container(Axis.Horizontal, [new List(["a"])], SizeConstraint.Auto, SizeConstraint.Auto),
+        "nested box"           => new BorderBox("", new List(["a"])) { Width = SizeConstraint.Auto, Height = SizeConstraint.Auto },
+        _                      => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    [Theory]
+    [MemberData(nameof(Fillers))]
+    public void AutoBoxAroundAFiller_IsOnlyItsBorderAlongTheScrollingAxis(string kind)
+    {
+        int borders = kind == "nested box" ? 4 : 2;
+
+        var tall = new BorderBox("", Filler(kind)) { Height = SizeConstraint.Auto };
+        Assert.Equal(new Region(0, 0, 10, borders),
+            LayoutEngine.Resolve(Scroller([tall], offset: 0), 10, 8).GetRegion(tall));
+
+        var wide = new BorderBox("", Filler(kind)) { Width = SizeConstraint.Auto };
+        Assert.Equal(new Region(0, 0, borders, 8),
+            LayoutEngine.Resolve(new Container(Axis.Horizontal, [wide], scrollable: true), 10, 8).GetRegion(wide));
+    }
+
+    [Fact]
+    public void AutoBoxAroundAFiller_KeepsItsMinimumAndDrawsWhatFollowsIt()
+    {
+        var list = new List(["a", "b"]) { Height = SizeConstraint.Min(2, SizeConstraint.Flex(1)) };
+        var box  = new BorderBox("x", list) { Height = SizeConstraint.Auto };
+        var root = Scroller([box, new TextBlock("after") { Height = SizeConstraint.Fixed(1) }], offset: 0);
+
+        // Before drawing: a box of the wrong height would not fail here, it would hang.
+        Assert.Equal(4, LayoutEngine.Resolve(root, 10, 6).GetRegion(box)!.Value.Height);
+        Assert.Equal("after", Screen(root, 10, 6)[4]);
+    }
+
+    [Fact]
+    public void AutoLayers_AreAsTallAsTheLayerWithContent_NotTheOneThatFills()
+    {
+        var layers = new ZStack([new List(["a"]), new TextBlock("one\ntwo\nthree") { Height = SizeConstraint.Auto }])
+            { Height = SizeConstraint.Auto };
+        Assert.Equal(3, LayoutEngine.Resolve(Scroller([layers], offset: 0), 10, 8).GetRegion(layers)!.Value.Height);
+    }
+
     [Fact]
     public void ClickOutsideTheViewport_DoesNotReachAScrolledOutChild()
     {
