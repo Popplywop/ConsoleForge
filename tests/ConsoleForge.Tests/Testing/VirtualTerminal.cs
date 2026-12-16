@@ -242,7 +242,6 @@ public sealed class VirtualTerminal : ITerminal
     public void Dispose()
     {
         if (_disposed) return;
-        _disposed = true;
 
         // Capture states before exiting so ExitedCleanly reflects whether
         // cleanup was needed (i.e., we were actually in those modes).
@@ -251,6 +250,7 @@ public sealed class VirtualTerminal : ITerminal
 
         if (_rawMode) ExitRawMode();
         if (_alternateScreen) ExitAlternateScreen();
+        _disposed = true; // after the exits above, which refuse to run once disposed
 
         // What AnsiTerminal.Dispose also undoes on the terminal itself.
         lock (_screenGate)

@@ -24,6 +24,13 @@ marked **Breaking**.
   model as a `KeyMsg`, so an app maps it to `Cmd.Suspend()` itself. Does nothing on
   Windows or on host streams.
 
+### Fixed
+
+- A cached widget drawn over another layer left half of a wide character on screen, and
+  the rest of that row one column off, when the character appeared beneath the widget's
+  edge. It could also keep a blank beside the widget after the wide character it had
+  covered was gone. Both needed a theme without a background, such as `Theme.Default`.
+
 ## [0.7.0]
 
 ### Changed

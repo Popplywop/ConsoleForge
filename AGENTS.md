@@ -79,6 +79,11 @@ it changes, and the helper is a pure function over it.
   place to test editing and selection rules — prefer a reducer test to driving a
   widget, and let the widget test cover only that it delegates.
 - Test file mirrors source path: `src/ConsoleForge/Widgets/Foo.cs` → `tests/ConsoleForge.Tests/Widgets/FooTests.cs`.
+- `Rendering/Fuzz/` draws random sequences of frames and compares each with a full
+  redraw. A normal run tries the same programs every time; after changing `Renderer`,
+  `RenderContext` or a widget's `Render`, look for new failures with
+  `CONSOLEFORGE_FUZZ_TESTS=20000 dotnet test --filter FullyQualifiedName~RenderFuzz`.
+  A failure prints a shrunk program as C#: keep it as a regression test.
 - No `Thread.Sleep` / real timers in tests. Inject time via `DateTimeOffset` params or fake ticks.
 
 ---

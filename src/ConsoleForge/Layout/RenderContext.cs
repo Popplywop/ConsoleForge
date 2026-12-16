@@ -255,7 +255,7 @@ public sealed class RenderContext : IRenderContext
                 if (cellCol >= maxC) break;
 
                 int idx = rowStart + cellCol;
-                if (_anyWide) Displace(idx, rowStart, stamp);
+                if (_anyWide) Displace(idx, rowStart);
                 _cells[idx]  = style.RenderChar(ch, ColorProfile);
                 if (_stamps is not null) _stamps[idx] = stamp;
             }
@@ -296,7 +296,7 @@ public sealed class RenderContext : IRenderContext
                 // one column; otherwise the visible half is a blank.
                 int edgeCol = cellCol < minC ? minC : cellCol;
                 int eIdx = rowStart + edgeCol;
-                Displace(eIdx, rowStart, stamp);
+                Displace(eIdx, rowStart);
                 _cells[eIdx] = cellCol >= minC && TextUtils.TryGetNarrowBase(span.Slice(start, length), out int baseLength)
                     ? RenderCluster(text, start, baseLength, in style)
                     : style.RenderChar(' ', ColorProfile);
@@ -305,13 +305,13 @@ public sealed class RenderContext : IRenderContext
             }
 
             int idx = rowStart + cellCol;
-            Displace(idx, rowStart, stamp);
+            Displace(idx, rowStart);
             _cells[idx] = RenderCluster(text, start, length, in style);
             if (_stamps is not null) _stamps[idx] = stamp;
 
             if (width == 2)
             {
-                Displace(idx + 1, rowStart, stamp);
+                Displace(idx + 1, rowStart);
                 _anyWide = true;
                 _cells[idx + 1]  = WideCharSpacer; // sentinel: right half of wide glyph
                 if (_stamps is not null) _stamps[idx + 1] = stamp;
@@ -354,7 +354,13 @@ public sealed class RenderContext : IRenderContext
     /// the buffer must agree, or the other half keeps a glyph (or spacer) the screen no
     /// longer shows, and every later cell on the row is emitted one column off.
     /// </summary>
-    private void Displace(int idx, int rowStart, int stamp)
+    /// <remarks>
+    /// The half blanked here keeps its stamp. Whoever is overwriting <paramref name="idx"/>
+    /// did not draw it: stamped as theirs, the cache would replay the blank next frame over
+    /// whatever is beneath by then. The widget that did draw the glyph still counts as drawn
+    /// over, by the cell at <paramref name="idx"/>.
+    /// </remarks>
+    private void Displace(int idx, int rowStart)
     {
         if (!_anyWide) return;
         int rowEnd = rowStart + Region.Width;
@@ -363,15 +369,13 @@ public sealed class RenderContext : IRenderContext
             // Overwriting a right half: the glyph to its left is erased.
             if (idx - 1 >= rowStart && !ReferenceEquals(_cells[idx - 1], WideCharSpacer))
             {
-                _cells[idx - 1]  = null!;
-                if (_stamps is not null) _stamps[idx - 1] = stamp;
+                _cells[idx - 1] = null!;
             }
         }
         else if (idx + 1 < rowEnd && ReferenceEquals(_cells[idx + 1], WideCharSpacer))
         {
             // Overwriting a wide glyph's left half: its right half goes blank.
-            _cells[idx + 1]  = null!;
-            if (_stamps is not null) _stamps[idx + 1] = stamp;
+            _cells[idx + 1] = null!;
         }
     }
 
@@ -539,6 +543,12 @@ public sealed class RenderContext : IRenderContext
             // The usual case: the widget drew every cell of the row. Copy it whole.
             if (!AnyAtOrBelow(rowStamps, e.SeqStart))
             {
+                // As Write does, for glyphs beneath that straddle either edge of the copy.
+                if (_anyWide)
+                {
+                    Displace(rowIdx, r * w);
+                    Displace(rowIdx + len - 1, r * w);
+                }
                 _prev.AsSpan(rowIdx, len).CopyTo(_cells.AsSpan(rowIdx, len));
                 stamps.AsSpan(rowIdx, len).Fill(stamp);
                 continue;
@@ -547,6 +557,7 @@ public sealed class RenderContext : IRenderContext
             for (int c = 0; c < len; c++)
             {
                 if (rowStamps[c] <= e.SeqStart) continue; // drawn beneath the widget, not by it
+                if (_anyWide) Displace(rowIdx + c, r * w);
                 _cells[rowIdx + c]  = _prev![rowIdx + c];
                 stamps[rowIdx + c] = stamp;
             }

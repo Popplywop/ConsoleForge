@@ -165,6 +165,43 @@ public class WidgetCacheTests
         Assert.True(ctx.TryReuseWidget(inner, region)); // nothing covered it this time
     }
 
+    // Under Theme.Default a container fills no background, so a cached widget on an upper
+    // layer is replayed straight onto what the layer beneath drew this frame.
+
+    private static string[] LastScreen(params IWidget[] frames)
+    {
+        var renderer = new Renderer();
+        var terminal = new Testing.VirtualTerminal(6, 1);
+        foreach (var frame in frames)
+        {
+            renderer.Render(frame, 6, 1, Theme.Default, ColorProfile.TrueColor);
+            renderer.Flush(terminal);
+        }
+        return terminal.Lines;
+    }
+
+    [Fact]
+    public void CacheHit_BlanksTheWideGlyphItCoversHalfOf()
+    {
+        var bar = Panel(new TextBlock("|"));
+        // The bar's column is the right half of the glyph that appears beneath it.
+        IWidget Frame(string under) => new ZStack(
+            [new TextBlock(under), new Container(Axis.Horizontal, [new TextBlock("") { Width = SizeConstraint.Fixed(2) }, bar])]);
+
+        Assert.Equal(["a |d  "], LastScreen(Frame("a\u754Cd")));
+        Assert.Equal(["a |d  "], LastScreen(Frame("abcd"), Frame("a\u754Cd")));
+    }
+
+    [Fact]
+    public void CacheHit_LeavesAloneACellItOnlyBlankedByCoveringTheOtherHalf()
+    {
+        var bar = Panel(new TextBlock("|"));
+        // First frame: the bar covers the glyph's left half, which blanks its right half.
+        IWidget Frame(string under) => new ZStack([new TextBlock(under), new Container(Axis.Horizontal, [bar])]);
+
+        Assert.Equal(["|bcd  "], LastScreen(Frame("\u754Ccd"), Frame("abcd")));
+    }
+
     [Fact]
     public void CacheHit_KeepsTheCursorItsWidgetPlaced()
     {
