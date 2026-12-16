@@ -21,6 +21,20 @@ public sealed class VirtualTerminalTests
     }
 
     [Fact]
+    public void Dispose_restores_the_modes_still_on()
+    {
+        var terminal = new VirtualTerminal(10, 2);
+        terminal.EnterRawMode();
+        terminal.EnterAlternateScreen();
+
+        terminal.Dispose();
+
+        Assert.True(terminal.ExitedCleanly);
+        Assert.False(terminal.InRawMode);
+        Assert.Equal(ScreenBuffer.Primary, terminal.Snapshot().ActiveScreen);
+    }
+
+    [Fact]
     public void A_wide_character_takes_two_cells_and_advances_the_cursor_two()
     {
         var terminal = new VirtualTerminal(10, 2);
