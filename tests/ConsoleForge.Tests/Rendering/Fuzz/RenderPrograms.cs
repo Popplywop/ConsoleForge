@@ -1,0 +1,255 @@
+using System.Globalization;
+using ConsoleForge.Layout;
+using ConsoleForge.Styling;
+using FsCheck;
+using FsCheck.Fluent;
+
+namespace ConsoleForge.Tests.Rendering.Fuzz;
+
+/// <summary>Generates and shrinks <see cref="RenderProgram"/>s.</summary>
+internal static class RenderPrograms
+{
+    // Small screens and short texts on purpose: edges, overlaps and wide glyphs meeting are
+    // what go wrong, and on a large screen random content seldom touches.
+
+    private static readonly string[] Wide =
+    [
+        "界",                                     // CJK
+        "ＡＢ",                               // fullwidth letters
+        "\U0001F600",                                 // emoji
+        "\U0001F44D\U0001F3FD",                       // emoji with a skin tone
+        "❤️",                               // narrow base widened by VS16
+        "1️⃣",                              // keycap
+        "\U0001F468‍\U0001F469‍\U0001F467", // ZWJ family
+        "\U0001F1EF\U0001F1F5",                       // flag
+    ];
+
+    private static readonly string[] Odd =
+    [
+        "é", "é", "ｱ", "☀", "\t", "\n", "\r", "\u001B", "\u009B",
+    ];
+
+    /// <summary>Programs of every kind of step.</summary>
+    public static Arbitrary<RenderProgram> Fullscreen { get; } =
+        Arb.From(ProgramOf(AnyStep, Gen.Choose(1, 24), Gen.Choose(1, 8)), Shrink);
+
+    /// <summary>
+    /// Programs for an inline viewport, without resizes: how the rows around it re-wrap is
+    /// up to the terminal, so there is no one right screen to compare with.
+    /// </summary>
+    public static Arbitrary<RenderProgram> Inline { get; } =
+        Arb.From(ProgramOf(StepInPlace, Gen.Choose(8, 24), Gen.Choose(2, 8)), Shrink);
+
+    // ── Generating ────────────────────────────────────────────────────────────
+
+    private static Gen<string> TextOf(int maxPieces) =>
+        from count in Gen.Choose(0, maxPieces)
+        from pieces in Gen.ListOf(Gen.Frequency(
+            (6, Gen.Elements("a", "b", "x", " ", "ab", "xyz ")),
+            (4, Gen.Elements(Wide)),
+            (1, Gen.Elements(Odd))), count)
+        select string.Concat(pieces);
+
+    private static Gen<int> Look() =>
+        Gen.Frequency((3, Gen.Constant(0)), (4, Gen.Choose(0, Node.Looks.Length - 1)));
+
+    private static Gen<Axis> Direction() => Gen.Elements(Axis.Horizontal, Axis.Vertical);
+
+    private static Gen<bool> OneIn(int n) => Gen.Choose(1, n).Select(i => i == 1);
+
+    private static Gen<Node> Leaf(int panels)
+    {
+        var text = from value in TextOf(12)
+                   from look in Look()
+                   from unwrapped in OneIn(4)
+                   select (Node)new Text(value, look, !unwrapped);
+        var stamp = from value in TextOf(6)
+                    from col in Gen.Choose(-3, 12)
+                    from row in Gen.Choose(0, 4)
+                    from look in Look()
+                    select (Node)new Stamp(value, col, row, look);
+        var items = from count in Gen.Choose(0, 6)
+                    from values in Gen.ListOf(TextOf(4), count)
+                    from selected in Gen.Choose(0, 6)
+                    from scroll in Gen.Choose(0, 3)
+                    from look in Look()
+                    select (Node)new Items([.. values], selected, scroll, look);
+        var input = from value in TextOf(8)
+                    from cursor in Gen.Choose(0, 12)
+                    select (Node)new Input(value, cursor);
+
+        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (1, input) };
+        if (panels > 0) leaves.Add((5, Gen.Choose(0, panels - 1).Select(i => (Node)new Panel(i))));
+        return Gen.Frequency(leaves);
+    }
+
+    private static Gen<Node> View(int depth, int panels)
+    {
+        var leaf = Leaf(panels);
+        if (depth == 0) return leaf;
+
+        var child = View(depth - 1, panels);
+        var children = from count in Gen.Choose(1, 3)
+                       from nodes in Gen.ListOf(child, count)
+                       select nodes.ToArray();
+        var box = from title in TextOf(3)
+                  from body in child
+                  from look in Look()
+                  from fit in OneIn(3)
+                  select (Node)new Box(title, body, look, fit);
+        var stack = from direction in Direction()
+                    from nodes in children
+                    from look in Look()
+                    from scrollable in OneIn(3)
+                    from scroll in Gen.Choose(0, 4)
+                    select (Node)new Stack(direction, nodes, look, scrollable, scrollable ? scroll : 0);
+        var layers = children.Select(nodes => (Node)new Layers(nodes));
+        var dialog = from body in child
+                     from width in Gen.Choose(0, 12)
+                     from height in Gen.Choose(0, 5)
+                     from backdrop in OneIn(4)
+                     select (Node)new Dialog(body, width, height, backdrop);
+        return Gen.Frequency((2, leaf), (2, box), (4, stack), (3, layers), (1, dialog));
+    }
+
+    // A panel is a container of something: the cache only serves composites.
+    private static Gen<Node> PanelView(int panelsBefore) =>
+        from direction in Direction()
+        from count in Gen.Choose(1, 2)
+        from nodes in Gen.ListOf(View(1, panelsBefore), count)
+        from look in Look()
+        select (Node)new Stack(direction, [.. nodes], look);
+
+    private static Gen<int> Theme() =>
+        Gen.Frequency((1, Gen.Constant(0)), (1, Gen.Choose(1, RenderProgram.Themes.Length - 1)));
+
+    private static Gen<Step> StepInPlace(int panels) => Gen.Frequency(
+        (3, View(2, panels).Select(v => (Step)new Show(v))),
+        (8, from at in Gen.Choose(0, 20) from with in View(1, panels) select (Step)new Replace(at, with)),
+        (2, View(1, panels).Select(v => (Step)new Cover(v))),
+        (2, Gen.Constant((Step)new Uncover())),
+        (2, Gen.Constant((Step)new Redraw())),
+        (1, Theme().Select(i => (Step)new UseTheme(i))),
+        (1, Gen.Elements(Enum.GetValues<ColorProfile>()).Select(p => (Step)new UseProfile(p))));
+
+    private static Gen<Step> AnyStep(int panels) => Gen.Frequency(
+        (18, StepInPlace(panels)),
+        (2, from width in Gen.Choose(1, 24) from height in Gen.Choose(1, 8) select (Step)new Resize(width, height)),
+        (1, Gen.Constant((Step)new Invalidate())));
+
+    private static Gen<RenderProgram> ProgramOf(Func<int, Gen<Step>> step, Gen<int> width, Gen<int> height) =>
+        from w in width
+        from h in height
+        from theme in Theme()
+        from count in Gen.Choose(0, 3)
+        from panels in Gen.CollectToArray(Enumerable.Range(0, count), PanelView)
+        from first in View(2, count)
+        from length in Gen.Choose(1, 8)
+        from steps in Gen.ListOf(step(count), length)
+        select new RenderProgram(w, h, theme, panels, first, [.. steps]);
+
+    // ── Shrinking ─────────────────────────────────────────────────────────────
+
+    // Every candidate is strictly simpler than what it came from, so shrinking ends. Big
+    // cuts come first: dropping a step saves every attempt to simplify it.
+
+    private static IEnumerable<RenderProgram> Shrink(RenderProgram p)
+    {
+        foreach (var steps in Without(p.Steps)) yield return p with { Steps = steps };
+
+        // Start later: what the first step shows can be the first view instead.
+        if (p.Steps is [Show show, ..]) yield return p with { First = show.View, Steps = p.Steps[1..] };
+
+        // Only from the end: panels are named by index.
+        if (p.Panels.Length > 0) yield return p with { Panels = p.Panels[..^1] };
+
+        foreach (var first in Shrink(p.First)) yield return p with { First = first };
+        foreach (var steps in Each(p.Steps, Shrink)) yield return p with { Steps = steps };
+        foreach (var panels in Each(p.Panels, Shrink)) yield return p with { Panels = panels };
+        foreach (int theme in Lower(p.Theme)) yield return p with { Theme = theme };
+        foreach (int width in Lower(p.Width - 1)) yield return p with { Width = width + 1 };
+        foreach (int height in Lower(p.Height - 1)) yield return p with { Height = height + 1 };
+    }
+
+    private static IEnumerable<Step> Shrink(Step step) => step switch
+    {
+        Show s => Shrink(s.View).Select(v => new Show(v)),
+        Cover c => Shrink(c.Top).Select(t => new Cover(t)),
+        Replace r => [.. Shrink(r.With).Select(w => r with { With = w }), .. Lower(r.At).Select(at => r with { At = at })],
+        Resize r => [.. Lower(r.Width - 1).Select(w => r with { Width = w + 1 }),
+                     .. Lower(r.Height - 1).Select(h => r with { Height = h + 1 })],
+        UseTheme t => Lower(t.Index).Select(i => new UseTheme(i)),
+        _ => [],
+    };
+
+    private static IEnumerable<Node> Shrink(Node node)
+    {
+        // Nothing at all, then one of its parts, then itself with something simpler in it.
+        if (node is not Text) yield return new Text("");
+        foreach (var child in node.Children) yield return child;
+
+        IEnumerable<Node> simpler = node switch
+        {
+            Text t => [.. Shorter(t.Value).Select(v => t with { Value = v }),
+                       .. Lower(t.Look).Select(l => t with { Look = l })],
+            Stamp s => [.. Shorter(s.Value).Select(v => s with { Value = v }),
+                        .. Lower(s.Look).Select(l => s with { Look = l }),
+                        .. Lower(s.Row).Select(r => s with { Row = r }),
+                        .. Lower(s.Col).Select(c => s with { Col = c })],
+            Items i => [.. Without(i.Values).Select(v => i with { Values = v }),
+                        .. Each(i.Values, Shorter).Select(v => i with { Values = v }),
+                        .. Lower(i.Selected).Select(s => i with { Selected = s }),
+                        .. Lower(i.Scroll).Select(s => i with { Scroll = s }),
+                        .. Lower(i.Look).Select(l => i with { Look = l })],
+            Input i => [.. Shorter(i.Value).Select(v => i with { Value = v }),
+                        .. Lower(i.Cursor).Select(c => i with { Cursor = c })],
+            Box b => [.. Shorter(b.Title).Select(t => b with { Title = t }),
+                      .. Lower(b.Look).Select(l => b with { Look = l })],
+            Stack s => [.. Without(s.Nodes).Select(n => s with { Nodes = n }),
+                        .. Lower(s.Look).Select(l => s with { Look = l }),
+                        .. Lower(s.Scroll).Select(o => s with { Scroll = o })],
+            Layers l => Without(l.Nodes).Select(n => l with { Nodes = n }),
+            Dialog d => [.. Lower(d.Width).Select(w => d with { Width = w }),
+                         .. Lower(d.Height).Select(h => d with { Height = h })],
+            _ => [],
+        };
+        foreach (var s in simpler) yield return s;
+        foreach (var children in Each([.. node.Children], Shrink)) yield return node.WithChildren(children);
+    }
+
+    /// <summary>The array without its first half, its second half, then each single element.</summary>
+    private static IEnumerable<T[]> Without<T>(T[] items)
+    {
+        int half = items.Length / 2;
+        if (half > 1)
+        {
+            yield return items[half..];
+            yield return items[..half];
+        }
+        for (var i = 0; i < items.Length; i++) yield return [.. items[..i], .. items[(i + 1)..]];
+    }
+
+    /// <summary>The array with one element replaced by each of its simpler forms.</summary>
+    private static IEnumerable<T[]> Each<T>(T[] items, Func<T, IEnumerable<T>> shrink)
+    {
+        for (var i = 0; i < items.Length; i++)
+            foreach (var simpler in shrink(items[i]))
+                yield return [.. items[..i], simpler, .. items[(i + 1)..]];
+    }
+
+    // By grapheme, so a cluster goes whole instead of leaving half of one behind.
+    private static IEnumerable<string> Shorter(string text)
+    {
+        var parts = new List<string>();
+        for (var elements = StringInfo.GetTextElementEnumerator(text); elements.MoveNext();)
+            parts.Add(elements.GetTextElement());
+        return Without(parts.ToArray()).Select(p => string.Concat(p));
+    }
+
+    private static IEnumerable<int> Lower(int value)
+    {
+        if (value == 0) yield break;
+        yield return 0;
+        if (Math.Abs(value) > 1) yield return value - Math.Sign(value);
+    }
+}

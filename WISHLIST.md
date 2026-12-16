@@ -431,6 +431,23 @@ ASCII-only `RenderTwentyWidgets_Cold`, unreachable by the change, by +16%.
 `VisualWidth_Clusters` 564 → 669 ns and the new `VisualWidth_Indic` 654 → 874 ns are the
 real price of the extra checks on multi-char clusters.
 
+### 36. A box sized to its content hangs the app inside a scrolling container
+
+Found by the render fuzzer. A scrolling `Container` measures `Auto` children with
+`LayoutSolver.UnboundedAlong` (`int.MaxValue / 4`) cells on offer, and a `BorderBox` passes
+that on to a body that takes all it is given. So this is 536,870,911 rows tall, and drawing
+its border does not finish:
+
+```csharp
+new Container(Axis.Vertical,
+    [new BorderBox("x", new List(["a"])) { Height = SizeConstraint.Auto }],
+    scrollable: true)
+```
+
+Open question: what a flex child should measure when the space is unbounded. Its container
+could count it as nothing, as `Container.Measure` does along its own axis, or as one
+viewport. Until then the fuzzer does not generate it (`Node.Unfitted`).
+
 ### Platform
 
 ### 33. Target .NET 10

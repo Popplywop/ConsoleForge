@@ -1,0 +1,280 @@
+using System.Globalization;
+using System.Text;
+using ConsoleForge.Layout;
+using ConsoleForge.Styling;
+using ConsoleForge.Widgets;
+
+namespace ConsoleForge.Tests.Rendering.Fuzz;
+
+/// <summary>
+/// A sequence of frames for one renderer: what is on screen first, then one change per
+/// step. Plain data rather than widgets, so FsCheck can shrink a failing one and print it.
+/// </summary>
+/// <param name="Theme">Indexes <see cref="Themes"/>.</param>
+/// <param name="Panels">
+/// Views the model keeps between frames, as an app stores a widget it does not want rebuilt.
+/// Each is built once per run, which is what lets the widget cache serve it; everything
+/// else is built again for every frame.
+/// </param>
+/// <remarks>
+/// <see cref="ToString"/> is the C# that builds the program, so a counterexample can be
+/// pasted into a regression test.
+/// </remarks>
+internal sealed record RenderProgram(int Width, int Height, int Theme, Node[] Panels, Node First, Step[] Steps)
+{
+    /// <summary>
+    /// The default theme has no background, so a container fills nothing and what is drawn
+    /// beneath it shows through; under the built-in ones it covers its whole region.
+    /// </summary>
+    public static readonly Theme[] Themes = [ConsoleForge.Styling.Theme.Default, .. ConsoleForge.Styling.Theme.BuiltIn];
+
+    public override string ToString() =>
+        $"new RenderProgram({Width}, {Height}, {Theme}, {Code.Array(Panels)},\n    {First},\n    " +
+        $"[{string.Concat(Steps.Select(s => $"\n        {s},"))}\n    ])";
+}
+
+// ── Steps ─────────────────────────────────────────────────────────────────────
+
+/// <summary>One change between two frames. A frame is drawn after every step.</summary>
+internal abstract record Step;
+
+/// <summary>Swap the whole view, as changing page does.</summary>
+internal sealed record Show(Node View) : Step
+{
+    public override string ToString() => $"new Show({View})";
+}
+
+/// <summary>
+/// Swap one node of the view, as most updates do: the rest of the screen stays, so the
+/// diff has unchanged cells to get wrong. <paramref name="At"/> counts nodes depth first
+/// and wraps around, so it names some node whatever the view has been shrunk to.
+/// </summary>
+internal sealed record Replace(int At, Node With) : Step
+{
+    public override string ToString() => $"new Replace({At}, {With})";
+}
+
+/// <summary>Draw something over the view, as opening a dialog does. The view itself stays.</summary>
+internal sealed record Cover(Node Top) : Step
+{
+    public override string ToString() => $"new Cover({Top})";
+}
+
+/// <summary>Take the topmost layer off again; nothing if there is none.</summary>
+internal sealed record Uncover : Step
+{
+    public override string ToString() => "new Uncover()";
+}
+
+internal sealed record Resize(int Width, int Height) : Step
+{
+    public override string ToString() => $"new Resize({Width}, {Height})";
+}
+
+/// <param name="Index">Indexes <see cref="RenderProgram.Themes"/>.</param>
+internal sealed record UseTheme(int Index) : Step
+{
+    public override string ToString() => $"new UseTheme({Index})";
+}
+
+internal sealed record UseProfile(ColorProfile Profile) : Step
+{
+    public override string ToString() => $"new UseProfile(ColorProfile.{Profile})";
+}
+
+/// <summary>Draw the same view again: built anew, except for the panels.</summary>
+internal sealed record Redraw : Step
+{
+    public override string ToString() => "new Redraw()";
+}
+
+/// <summary>Discard the previous frame, as <c>App</c> does on a resize or after <c>Cmd.Exec</c>.</summary>
+internal sealed record Invalidate : Step
+{
+    public override string ToString() => "new Invalidate()";
+}
+
+// ── Views ─────────────────────────────────────────────────────────────────────
+
+/// <summary>A widget, described. <c>Look</c> in its subtypes indexes <see cref="Looks"/>.</summary>
+internal abstract record Node
+{
+    public static readonly Style[] Looks =
+    [
+        Style.Default,
+        Style.Default.Bold().Foreground(Color.Red),
+        Style.Default.Background(Color.FromHex("#203040")),
+        Style.Default.Underline().Strikethrough(),
+        Style.Default.Reverse(),
+        Style.Default.Padding(1),
+        Style.Default.Margin(0, 1).Background(Color.Blue),
+    ];
+
+    public virtual IReadOnlyList<Node> Children => [];
+
+    public virtual Node WithChildren(Node[] children) => this;
+
+    /// <param name="panels">The panels already built; a <see cref="Panel"/> is looked up here.</param>
+    public abstract IWidget Build(IReadOnlyList<IWidget> panels);
+
+    protected IWidget[] BuildAll(IReadOnlyList<IWidget> panels) => [.. Children.Select(c => c.Build(panels))];
+
+    /// <summary>
+    /// This view, not sized to its content. A box that is, holding something that takes all
+    /// the space it is offered, measures some 500 million cells in a container that scrolls
+    /// (<c>LayoutSolver.UnboundedAlong</c>), and drawing its border never ends.
+    /// </summary>
+    public Node Unfitted() => this is Box box ? box with { Fit = false } : this;
+
+    /// <summary>This view with the node numbered <paramref name="at"/>, depth first, replaced.</summary>
+    public Node Replaced(int at, Node with)
+    {
+        at %= Count();
+        return Go(this, ref at, with);
+
+        static Node Go(Node node, ref int at, Node with)
+        {
+            if (at-- == 0) return with;
+            var children = node.Children.ToArray();
+            for (var i = 0; i < children.Length && at >= 0; i++) children[i] = Go(children[i], ref at, with);
+            return node.WithChildren(children);
+        }
+    }
+
+    private int Count() => 1 + Children.Sum(c => c.Count());
+}
+
+internal sealed record Text(string Value, int Look = 0, bool Wrap = true) : Node
+{
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        new TextBlock(Value, Looks[Look]) { Wrap = Wrap };
+
+    public override string ToString() => $"new Text({Code.String(Value)}, {Look}, {Code.Bool(Wrap)})";
+}
+
+/// <summary>
+/// Text written straight to the render context at an offset inside the widget's region,
+/// which may put it across either edge. Where a wide glyph lands on, or is cut by, another
+/// one is the part of the renderer stock widgets seldom reach.
+/// </summary>
+internal sealed record Stamp(string Value, int Col, int Row, int Look = 0) : Node
+{
+    public override IWidget Build(IReadOnlyList<IWidget> panels) => new StampWidget(this);
+
+    public override string ToString() => $"new Stamp({Code.String(Value)}, {Col}, {Row}, {Look})";
+
+    private sealed class StampWidget(Stamp spec) : IWidget
+    {
+        public SizeConstraint Width => SizeConstraint.Flex(1);
+        public SizeConstraint Height => SizeConstraint.Flex(1);
+        public Style Style => Style.Default;
+
+        public void Render(IRenderContext ctx) =>
+            ctx.Write(ctx.Region.Col + spec.Col, ctx.Region.Row + spec.Row, spec.Value, Looks[spec.Look]);
+    }
+}
+
+internal sealed record Items(string[] Values, int Selected = 0, int Scroll = 0, int Look = 0) : Node
+{
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        new List(Values, Selected, Looks[Look], scrollOffset: Scroll);
+
+    public override string ToString() =>
+        $"new Items([{string.Join(", ", Values.Select(Code.String))}], {Selected}, {Scroll}, {Look})";
+}
+
+/// <summary>A focused text input, which places the terminal cursor.</summary>
+internal sealed record Input(string Value, int Cursor) : Node
+{
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        // Flex: only fixed rows in too small a container are a LayoutConstraintException.
+        new TextInput(Value, "type", Cursor) { HasFocus = true, Height = SizeConstraint.Flex(1) };
+
+    public override string ToString() => $"new Input({Code.String(Value)}, {Cursor})";
+}
+
+/// <param name="Fit">Sized to its content instead of sharing the free space.</param>
+internal sealed record Box(string Title, Node Body, int Look = 0, bool Fit = false) : Node
+{
+    public override IReadOnlyList<Node> Children => [Body];
+
+    public override Node WithChildren(Node[] children) => this with { Body = children[0] };
+
+    public override IWidget Build(IReadOnlyList<IWidget> panels)
+    {
+        var size = Fit ? SizeConstraint.Auto : SizeConstraint.Flex(1);
+        return new BorderBox(Title, Body.Build(panels), Looks[Look]) { Width = size, Height = size };
+    }
+
+    public override string ToString() => $"new Box({Code.String(Title)}, {Body}, {Look}, {Code.Bool(Fit)})";
+}
+
+internal sealed record Stack(Axis Direction, Node[] Nodes, int Look = 0, bool Scrollable = false, int Scroll = 0) : Node
+{
+    public override IReadOnlyList<Node> Children => Nodes;
+
+    public override Node WithChildren(Node[] children) => this with { Nodes = children };
+
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        new Container(Direction, [.. Nodes.Select(n => (Scrollable ? n.Unfitted() : n).Build(panels))],
+            style: Looks[Look], scrollable: Scrollable) { ScrollOffset = Scroll };
+
+    public override string ToString() =>
+        $"new Stack(Axis.{Direction}, {Code.Array(Nodes)}, {Look}, {Code.Bool(Scrollable)}, {Scroll})";
+}
+
+internal sealed record Layers(Node[] Nodes) : Node
+{
+    public override IReadOnlyList<Node> Children => Nodes;
+
+    public override Node WithChildren(Node[] children) => this with { Nodes = children };
+
+    public override IWidget Build(IReadOnlyList<IWidget> panels) => new ZStack(BuildAll(panels));
+
+    public override string ToString() => $"new Layers({Code.Array(Nodes)})";
+}
+
+internal sealed record Dialog(Node Body, int Width, int Height, bool Backdrop = false) : Node
+{
+    public override IReadOnlyList<Node> Children => [Body];
+
+    public override Node WithChildren(Node[] children) => this with { Body = children[0] };
+
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        new Modal("M", Body.Build(panels), Width, Height, Backdrop);
+
+    public override string ToString() => $"new Dialog({Body}, {Width}, {Height}, {Code.Bool(Backdrop)})";
+}
+
+/// <summary>
+/// A panel from <see cref="RenderProgram.Panels"/>: the same widget instance in every frame,
+/// and twice in one frame if the view names it twice. A panel may name only those before it.
+/// </summary>
+internal sealed record Panel(int Index) : Node
+{
+    // Shrinking can drop a panel that is still named.
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        Index < panels.Count ? panels[Index] : new TextBlock("");
+
+    public override string ToString() => $"new Panel({Index})";
+}
+
+/// <summary>Values as C# source, anything outside printable ASCII escaped.</summary>
+internal static class Code
+{
+    public static string Array(IEnumerable<Node> nodes) => $"[{string.Join(", ", nodes)}]";
+
+    public static string Bool(bool value) => value ? "true" : "false";
+
+    public static string String(string value)
+    {
+        var sb = new StringBuilder("\"");
+        foreach (char c in value)
+        {
+            if (c is '"' or '\\') sb.Append('\\').Append(c);
+            else if (c is >= ' ' and <= '~') sb.Append(c);
+            else sb.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+        }
+        return sb.Append('"').ToString();
+    }
+}
