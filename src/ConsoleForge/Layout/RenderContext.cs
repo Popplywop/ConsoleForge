@@ -79,6 +79,7 @@ public sealed class RenderContext : IRenderContext
     {
         public IWidget Widget;
         public Region Region;
+        public Region Visible;         // the part of Region its render could write to
         public int SeqStart, SeqEnd;   // SeqStart < 0: render span unknown, never served
         public int RawStart, RawEnd;   // range in that frame's _rawRegions
         public CursorDescriptor? Cursor;
@@ -403,11 +404,18 @@ public sealed class RenderContext : IRenderContext
     /// Called by <see cref="Widgets.Container"/> after rendering each child.
     /// </summary>
     /// <remarks>
-    /// Only a widget whose render began with a <see cref="TryReuseWidget"/> miss can be
-    /// served next frame: the miss marks where its render started, and without that the
-    /// cache cannot tell the widget's own cells from what was beneath it.
+    /// Only a widget whose render began with a <see cref="TryReuseWidget(IWidget, Region)"/>
+    /// miss can be served next frame: the miss marks where its render started, and without
+    /// that the cache cannot tell the widget's own cells from what was beneath it.
     /// </remarks>
-    public void RegisterWidget(IWidget widget, Region region)
+    public void RegisterWidget(IWidget widget, Region region) =>
+        RegisterWidget(widget, region, clip: Region);
+
+    /// <inheritdoc cref="RegisterWidget(IWidget, Region)"/>
+    /// <param name="widget">The widget that rendered.</param>
+    /// <param name="region">Where it rendered.</param>
+    /// <param name="clip">What its writes were clipped to, besides its region.</param>
+    internal void RegisterWidget(IWidget widget, Region region, Region clip)
     {
         // Find the miss that opened this render. Normally it is on top; a render that
         // missed without registering (a custom container) is discarded on the way down.
@@ -430,6 +438,7 @@ public sealed class RenderContext : IRenderContext
         {
             Widget   = widget,
             Region   = region,
+            Visible  = region.Intersect(clip).Intersect(Region),
             SeqStart = seqStart,
             SeqEnd   = seqEnd,
             RawStart = rawStart,
@@ -464,8 +473,22 @@ public sealed class RenderContext : IRenderContext
     /// overflowed, would otherwise be copied back with them and stay on screen. The
     /// cursor the widget placed and the raw payloads it registered are replayed too.
     /// </remarks>
-    public bool TryReuseWidget(IWidget widget, Region region)
+    public bool TryReuseWidget(IWidget widget, Region region) =>
+        TryReuseWidget(widget, region, clip: Region);
+
+    /// <inheritdoc cref="TryReuseWidget(IWidget, Region)"/>
+    /// <param name="widget">The widget about to render.</param>
+    /// <param name="region">Where it would render.</param>
+    /// <param name="clip">
+    /// What its writes would be clipped to, besides its region. The part in view has to be
+    /// the same as last frame too: a widget in a scrolling container keeps its region when
+    /// the container is resized, but last frame's cells are then too few, or reach past the
+    /// container's new edge.
+    /// </param>
+    internal bool TryReuseWidget(IWidget widget, Region region, Region clip)
     {
+        var visible = region.Intersect(clip).Intersect(Region);
+
         // Stamps start with the first lookup. Writes before it are unstamped, which reads
         // as "drawn beneath": correct, since no cached widget's render can enclose them.
         _stamps ??= new int[_cells.Length];
@@ -476,7 +499,7 @@ public sealed class RenderContext : IRenderContext
             for (int i = 0; i < _prevWidgetCount; i++)
             {
                 ref readonly var e = ref _prevEntries[i];
-                if (!ReferenceEquals(e.Widget, widget) || e.Region != region) continue;
+                if (!ReferenceEquals(e.Widget, widget) || e.Region != region || e.Visible != visible) continue;
                 if (e.SeqStart < 0 || !ReplayCells(e)) break;
 
                 for (int k = e.RawStart; k < e.RawEnd; k++)
@@ -487,6 +510,7 @@ public sealed class RenderContext : IRenderContext
                 {
                     Widget   = widget,
                     Region   = region,
+                    Visible  = visible,
                     SeqStart = _replayStamp - 1,
                     SeqEnd   = _seq,
                     RawStart = (_rawRegions?.Count ?? 0) - (e.RawEnd - e.RawStart),
@@ -514,15 +538,15 @@ public sealed class RenderContext : IRenderContext
 
     /// <summary>
     /// Copy <paramref name="e"/>'s own cells from the previous frame, unless something
-    /// drew over its region after it. Returns false, copying nothing, in that case.
+    /// drew over the part in view after it. Returns false, copying nothing, in that case.
     /// </summary>
     private bool ReplayCells(in CacheEntry e)
     {
         int w      = Region.Width;
-        int rStart = Math.Max(0, e.Region.Row - Region.Row);
-        int rEnd   = Math.Min(Region.Height, e.Region.Row - Region.Row + e.Region.Height);
-        int cStart = Math.Max(0, e.Region.Col - Region.Col);
-        int cEnd   = Math.Min(w, e.Region.Col - Region.Col + e.Region.Width);
+        int rStart = e.Visible.Row - Region.Row;
+        int rEnd   = rStart + e.Visible.Height;
+        int cStart = e.Visible.Col - Region.Col;
+        int cEnd   = cStart + e.Visible.Width;
         if (rStart >= rEnd || cStart >= cEnd) return true;
         int len = cEnd - cStart;
         var prevStamps = _prevStamps!;
@@ -810,6 +834,8 @@ public sealed class RenderContext : IRenderContext
     /// <inheritdoc/>
     public void SetCursorDescriptor(CursorDescriptor cursor)
     {
+        // Off the screen: its position may be negative, which no cursor move can express.
+        if (cursor.Visible && !Region.Contains(cursor.Col, cursor.Row)) return;
         Cursor = cursor;
         _cursorStamp = ++_seq;
     }

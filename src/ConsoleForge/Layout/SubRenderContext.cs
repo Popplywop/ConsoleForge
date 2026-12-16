@@ -18,6 +18,9 @@ public sealed class SubRenderContext : IRenderContext
     private readonly RenderContext? _root;
     private readonly int _clipLeft, _clipRight, _clipTop, _clipBottom;
 
+    private Region Clip => new(_clipLeft, _clipTop,
+        Math.Max(0, _clipRight - _clipLeft), Math.Max(0, _clipBottom - _clipTop));
+
     /// <summary>The allocated region this sub-context is restricted to.</summary>
     public Region Region { get; }
     /// <inheritdoc/>
@@ -72,15 +75,22 @@ public sealed class SubRenderContext : IRenderContext
 
     /// <inheritdoc/>
     public bool TryReuseWidget(IWidget widget, Region region) =>
-        _parent.TryReuseWidget(widget, region);
+        _root?.TryReuseWidget(widget, region, Clip)
+        ?? _parent.TryReuseWidget(widget, region);
 
     /// <inheritdoc/>
-    public void RegisterWidget(IWidget widget, Region region) =>
-        _parent.RegisterWidget(widget, region);
+    public void RegisterWidget(IWidget widget, Region region)
+    {
+        if (_root is not null) _root.RegisterWidget(widget, region, Clip);
+        else _parent.RegisterWidget(widget, region);
+    }
 
     /// <inheritdoc/>
     public void SetCursorDescriptor(CursorDescriptor cursor)
-        => _parent.SetCursorDescriptor(cursor);
+    {
+        if (cursor.Visible && !Clip.Contains(cursor.Col, cursor.Row)) return;
+        _parent.SetCursorDescriptor(cursor);
+    }
 
     /// <inheritdoc/>
     public void WriteRawEscape(Region region, IRawEscapePayload payload)

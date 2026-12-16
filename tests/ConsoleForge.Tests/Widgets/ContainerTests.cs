@@ -184,6 +184,56 @@ public class ContainerTests
         Assert.Same(shown, FocusManager.FindFocusableAt(root, layout, col: 1, row: 1));
     }
 
+    // ── The cursor of an input scrolled out of view ───────────────────────────
+
+    /// <summary>Four rows with a focused input on the second one.</summary>
+    private static BorderBox InputBox() =>
+        new("", new TextInput("", "type", 0) { HasFocus = true }) { Height = SizeConstraint.Fixed(4) };
+
+    private static CursorDescriptor Cursor(IWidget root, int width, int height) =>
+        new Renderer().Render(root, width, height, Theme.Default, ColorProfile.TrueColor).Cursor;
+
+    [Theory]
+    [InlineData(0, true)]   // the input's row is the second of two in view
+    [InlineData(1, true)]   // the first
+    [InlineData(2, false)]  // just above
+    public void CursorShows_OnlyWhileItsInputIsInView(int offset, bool visible)
+    {
+        // Not at the top of the screen: there the row above the viewport is another widget.
+        var root = new Container(Axis.Vertical,
+        [
+            new TextBlock("head") { Height = SizeConstraint.Fixed(1) },
+            Scroller([InputBox()], offset),
+        ]);
+        var cursor = Cursor(root, 10, 3);
+
+        Assert.Equal(visible, cursor.Visible);
+        if (visible) Assert.Equal(new CursorDescriptor(true, 1, 2 - offset), cursor);
+    }
+
+    [Fact]
+    public void CursorBelowTheViewport_IsNotShownOverTheNextWidget()
+    {
+        var root = new Container(Axis.Vertical,
+        [
+            new Container(Axis.Vertical, [InputBox()], height: SizeConstraint.Fixed(1), scrollable: true),
+            new TextBlock("status") { Height = SizeConstraint.Fixed(1) },
+        ]);
+        Assert.False(Cursor(root, 10, 2).Visible);
+    }
+
+    [Fact]
+    public void CursorOffTheScreen_IsNotShown()
+    {
+        // The scroller is the root, so only the screen itself cuts its children off.
+        Assert.False(Cursor(Scroller([InputBox()], offset: 3), 10, 1).Visible);
+
+        var sideways = new Container(Axis.Horizontal,
+            [new BorderBox("", new TextInput("", "type", 0) { HasFocus = true }) { Width = SizeConstraint.Fixed(6) }],
+            scrollable: true) { ScrollOffset = 3 };
+        Assert.False(Cursor(sideways, 3, 3).Visible);
+    }
+
     // ── Reading the layout instead of solving again ───────────────────────────
 
     [Fact]

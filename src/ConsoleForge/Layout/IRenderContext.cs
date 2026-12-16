@@ -36,7 +36,8 @@ public interface IRenderContext
 
     /// <summary>
     /// If <paramref name="widget"/> (same reference) was rendered at the same
-    /// <paramref name="region"/> last frame, copy its cells from the previous buffer
+    /// <paramref name="region"/> last frame, with the same part of it in view, copy its
+    /// cells from the previous buffer
     /// and return true. Caller should skip rendering that widget.
     /// A hit re-registers the widget for the current frame, so the caller must not
     /// call <see cref="RegisterWidget"/> again for it.
@@ -52,7 +53,9 @@ public interface IRenderContext
     void RegisterWidget(IWidget widget, Region region) { }
 
     /// <summary>
-    /// Set <paramref name="cursor"/> on the Rendering Context
+    /// Show the terminal cursor where <paramref name="cursor"/> says, in absolute screen
+    /// coordinates. Ignored when that is outside Region or the part of it in view, as a
+    /// <see cref="Write"/> there is, so an input scrolled out of view shows no cursor.
     /// </summary>
     void SetCursorDescriptor(CursorDescriptor cursor);
 

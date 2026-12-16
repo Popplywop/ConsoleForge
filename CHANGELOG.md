@@ -35,6 +35,11 @@ marked **Breaking**.
   half a billion cells long. Along a scrolling axis a flex child now measures as nothing,
   or as its `Min` size, so such a box is only as long as its border; give the child a
   `Fixed` or `Min` size to show it.
+- A focused `TextInput` or `TextArea` scrolled out of view still showed its cursor, on top
+  of another widget or at a wrong place on the screen. `IRenderContext.SetCursorDescriptor`
+  now ignores a visible cursor outside the context's region or the part of it in view.
+- An unchanged widget in a scrollable `Container` that grew or shrank kept showing only the
+  rows that were in view before, or left rows behind past the container's new edge.
 
 ## [0.7.0]
 
