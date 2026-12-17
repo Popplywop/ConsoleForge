@@ -9,8 +9,23 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `App.Run` takes a new optional `filter` parameter. Source that calls it
+  compiles unchanged; a library compiled against 0.7.x that calls `App.Run` must be
+  rebuilt.
+
 ### Added
 
+- `App.Run(model, filter: (model, msg) => ...)` runs a function on every message that
+  would reach `Update`, before it does. Returning the message passes it on, another message
+  replaces it (and is not filtered again), null drops it: no `Update`, no command, no
+  redraw. `QuitMsg` is filtered too, so null holds a quit back, to confirm it first. The
+  loop's own messages (batch and sequence dispatch, debounce and throttle, `Cmd.Exec`,
+  `Cmd.Suspend`, graphics replies) are not, though the messages a batch delivers are.
+  Dropping `InputClosedMsg` does not keep the app alive; dropping `WindowResizeMsg` keeps it
+  from the model only, and the screen is still redrawn. The filter must be pure and cannot
+  change the model.
 - `Cmd.Exec(ProcessStartInfo, Func<ExecResult, IMsg>)` hands the terminal to another
   process — `$EDITOR`, `less`, a shell — and takes it back when the process exits: the
   app leaves raw mode and the alternate screen (or erases its inline viewport), runs the
