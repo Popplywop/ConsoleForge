@@ -104,6 +104,29 @@ public static class Cmd
     }
 
     /// <summary>
+    /// Put <paramref name="text"/> on the system clipboard, by asking the terminal to with
+    /// an OSC 52 escape sequence. That works over SSH and on a terminal over host streams,
+    /// where it sets the clipboard of the client, which a platform clipboard API could
+    /// not reach. An empty string is sent as it is and clears the clipboard on terminals
+    /// that accept it.
+    /// </summary>
+    /// <remarks>
+    /// Best effort: a terminal does not report whether it obeyed. Some ask the user first
+    /// or refuse by default, and some limit the size of what they accept. tmux passes the
+    /// request on only with <c>set -g set-clipboard on</c>. Works on the alternate screen
+    /// and inline. Nothing is sent once the input has closed or while
+    /// <see cref="Exec"/> has the terminal. Produces no message, changes no model and
+    /// draws no frame.
+    /// </remarks>
+    /// <param name="text">The text for the clipboard.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
+    public static ICmd SetClipboard(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return () => Task.FromResult<IMsg>(new SetClipboardMsg(text));
+    }
+
+    /// <summary>
     /// Suspend the app the way Ctrl+Z suspends a program in the shell: restore the
     /// terminal, stop the process, and when the shell continues it (<c>fg</c>) take the
     /// terminal back, redraw, and send <see cref="ResumeMsg"/>.

@@ -106,6 +106,10 @@ internal sealed record ExecMsg(System.Diagnostics.ProcessStartInfo StartInfo, Fu
 
 internal sealed record PrintAboveMsg(Styling.StyledText Text) : IMsg;
 
+/// <summary>Carries a <see cref="Cmd.SetClipboard"/> to the event loop, which writes it
+/// to the terminal. Never reaches the model.</summary>
+internal sealed record SetClipboardMsg(string Text) : IMsg;
+
 /// <summary>
 /// A Kitty graphics error reply from the terminal, for the event loop. Never reaches the
 /// model: the loop handles it (see <c>App.HandleGraphicsReply</c>).

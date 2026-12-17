@@ -11,6 +11,13 @@ marked **Breaking**.
 
 ### Added
 
+- `Cmd.SetClipboard(string)` puts text on the system clipboard through the terminal, with
+  OSC 52, so it also sets the clipboard of the client over SSH or host streams. It is
+  best effort: terminals do not report whether they accepted it, some ask the user or
+  refuse, tmux needs `set -g set-clipboard on`, and some limit the size. It reaches no
+  model and draws no frame. `ITerminal.SetClipboard` is a new member with a default that
+  does nothing. Reading the clipboard and copy and cut in the text reducers are still open
+  (wishlist item 27).
 - `Cmd.Exec(ProcessStartInfo, Func<ExecResult, IMsg>)` hands the terminal to another
   process — `$EDITOR`, `less`, a shell — and takes it back when the process exits: the
   app leaves raw mode and the alternate screen (or erases its inline viewport), runs the

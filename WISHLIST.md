@@ -311,6 +311,15 @@ which also works over SSH.
 answered by `ClipboardMsg` where the terminal allows reads. Then copy and cut can come to
 `TextInputState` / `TextAreaState` as pure operations whose result is the command.
 
+**Partly landed (Unreleased):** `Cmd.SetClipboard(string)`, an OSC 52 write
+(`ESC ] 52 ; c ; <base64 of UTF-8> BEL`) through a new `ITerminal.SetClipboard` default
+no-op. Like `Cmd.Println` it resolves to a message the loop consumes, so it never reaches
+`Update` and draws no frame; it is written under the render lock, and not at all once the
+input has closed or while `Cmd.Exec` has the terminal. Best effort: terminals do not say
+whether they obeyed, some ask or refuse, tmux needs `set-clipboard on`, and some limit the
+size. No tmux passthrough, truncation or platform clipboard API. Still open:
+`Cmd.RequestClipboard` / `ClipboardMsg`, and copy and cut in the text reducers.
+
 ### Layout
 
 ### 28. Percentage and ratio constraints, justification and gaps
@@ -524,4 +533,5 @@ What each gap turned out to be, and what shipped.
 | Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
+| Unreleased | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams. Reading the clipboard and copy and cut in the text reducers stay open. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
