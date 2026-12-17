@@ -370,6 +370,14 @@ there is no supported way to trace a running program. Bubble Tea has `tea.LogToF
 debug-only guard or warning that catches writes to `Console.Out` while the app runs.
 BCL only — no logging dependency.
 
+**Partly landed (Unreleased):** `TraceLog.ToFile(path, timeProvider)` in `ConsoleForge.Core`,
+the helper for `Trace`. It is a `TraceListener` of its own rather than a
+`TextWriterTraceListener`, which has no timestamp, writes a trace event's header and
+message separately, and logs to a different file when the path is busy. Lines carry the
+local time and, for `TraceInformation`/`TraceWarning`/`TraceError`, the level. `ILogger` is
+not wrapped: an app using it adds its own file provider. Still open: the guard or warning
+for writes to `Console.Out` while the app runs.
+
 ### 31. Spring animation helper
 
 Smooth motion — a sliding panel, a progress bar easing to its value — needs per-frame
@@ -558,3 +566,4 @@ What each gap turned out to be, and what shipped.
 | Unreleased | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams. Reading the clipboard and copy and cut in the text reducers stay open. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
 | Unreleased | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |
+| Unreleased | There was no supported way to trace a running program, since stdout belongs to the renderer (first part of item 30). `TraceLog.ToFile` sends `Trace` output to a file, one timestamped, flushed line at a time. The guard against writes to `Console.Out` is still open. |

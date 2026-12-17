@@ -40,6 +40,12 @@ marked **Breaking**.
   stable, and two half steps equal one whole one), and `IsSettled` tells you when to drop the
   `Sub.Interval`. A settled spring snaps onto its target. Retarget with
   `spring with { Target = x }`.
+- `TraceLog.ToFile(path, timeProvider)` sends `System.Diagnostics.Trace` output to a file,
+  since standard output belongs to the renderer: `using var log = TraceLog.ToFile("app.log");`.
+  Lines are appended, flushed whole and prefixed with the local time (and the level for
+  `TraceInformation`, `TraceWarning` and `TraceError`); the file can be read with `tail -f`
+  while the app runs. A bad path throws from `ToFile`, a later failed write is dropped.
+  Disposing the returned handle removes the listener and closes the file.
 
 ### Changed
 
