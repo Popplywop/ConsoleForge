@@ -544,7 +544,7 @@ public class AnsiTerminalTests
 
         Assert.StartsWith(SyncBegin, sent);
         Assert.EndsWith(SyncEnd, sent);
-        int content = sent.IndexOf("md\x1b[0m", StringComparison.Ordinal); // the last styled glyph of "typed"
+        int content = sent.IndexOf("typed", StringComparison.Ordinal); // the "typed" text; its run is merged with the padding after it
         int position = sent.LastIndexOf("\x1b[1;1H", StringComparison.Ordinal); // the cursor, after the frame's own 1;1H
         int show = sent.LastIndexOf("\x1b[?25h", StringComparison.Ordinal);
         Assert.True(content > 0 && position > content && show > position,
@@ -559,7 +559,7 @@ public class AnsiTerminalTests
         string sent = FrameWithCursor(host);
 
         Assert.DoesNotContain("2026", sent);
-        int content = sent.IndexOf("md\x1b[0m", StringComparison.Ordinal); // the last styled glyph of "typed"
+        int content = sent.IndexOf("typed", StringComparison.Ordinal); // the "typed" text; its run is merged with the padding after it
         int show = sent.LastIndexOf("\x1b[?25h", StringComparison.Ordinal);
         Assert.True(content >= 0 && show > content,
             $"expected ?25h after the content: {sent.Replace("\x1b", "ESC")}");
