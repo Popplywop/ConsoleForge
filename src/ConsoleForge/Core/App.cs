@@ -401,6 +401,13 @@ public sealed class App
 
                 if (_enableMouse) _terminal.DisableMouse();
                 if (_enableBracketedPaste) _terminal.DisableBracketedPaste();
+                // Before the cursor is shown: that call flushes the buffer, and the shape
+                // reset goes out with it. Under the lock a frame being written finishes first.
+                lock (_renderLock)
+                {
+                    try { _renderer.ResetCursorShape(_terminal); }
+                    catch { /* teardown is best-effort; never mask the original failure */ }
+                }
                 _terminal.SetCursorVisible(true); // Restore cursor before exiting
             }
             if (ownTerminal)
@@ -750,6 +757,8 @@ public sealed class App
 
             if (_enableMouse) terminal.DisableMouse();
             if (_enableBracketedPaste) terminal.DisableBracketedPaste();
+            // Flushed by the call after it, so the child finds the terminal's own cursor.
+            _renderer.ResetCursorShape(terminal);
             terminal.SetCursorVisible(true);
             if (!_viewport.IsInline) terminal.ExitAlternateScreen();
             terminal.ExitRawMode();

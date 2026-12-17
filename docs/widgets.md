@@ -55,6 +55,22 @@ nothing else — the cursor arithmetic belongs to the reducers in
 new TextInput(Filter.Value, cursorPosition: Filter.Cursor)
 ```
 
+### The cursor's shape
+
+A widget that places the terminal's cursor can also shape it. `CursorDescriptor` takes a
+`Shape` (`Block`, `Underline` or `Bar`) and `Blink`; the default, `CursorShape.Default`, is
+whatever the terminal is configured to show, and `Blink` has no effect with it:
+
+```csharp
+ctx.SetCursorDescriptor(new CursorDescriptor(true, col, row) { Shape = CursorShape.Bar, Blink = true });
+```
+
+The shape is sent to the terminal (DECSCUSR) only when it differs from the last one sent,
+and only while the cursor is visible. An app that never sets one sends nothing. The
+terminal's own cursor is restored when the app exits, runs `Cmd.Exec`, or suspends, and the
+shape is sent again with the next visible cursor. `TextInput` and `TextArea` do not expose
+the shape yet.
+
 ## Selection
 
 `List` takes its items and the selected index. It renders only the visible rows, so a

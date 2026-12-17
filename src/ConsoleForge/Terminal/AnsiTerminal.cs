@@ -1,3 +1,4 @@
+using Shape = ConsoleForge.Layout.CursorShape;
 using System.Reactive.Subjects;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -89,6 +90,8 @@ public sealed class AnsiTerminal : ITerminal
     private volatile bool _synchronizedOutput;
     private bool _synchronizedOutputQueried;
     private bool _inSynchronizedUpdate;
+    // A shape other than the terminal's default was sent and not yet taken back.
+    private bool _cursorShapeSet;
 
     private bool _mouseEnabled;
     private bool _pasteEnabled;
@@ -299,6 +302,20 @@ public sealed class AnsiTerminal : ITerminal
         // synchronized update is harmless: the terminal holds everything until its end.
         _outputBuffer.Append(visible ? "\x1b[?25h" : "\x1b[?25l");
         Flush();
+    }
+
+    /// <summary>
+    /// Buffers DECSCUSR (<c>CSI Ps SP q</c>) behind whatever is already there, so the shape
+    /// reaches the terminal in order with the frame around it, inside its synchronized
+    /// update. Not flushed here: the renderer calls it mid-frame. The terminal's default
+    /// comes back with <c>CSI 0 SP q</c> from <see cref="Dispose"/> if the shape was left set.
+    /// </summary>
+    public void SetCursorShape(Shape shape, bool blink)
+    {
+        // Odd values blink, even are steady; 0 is the terminal's own setting, blink included.
+        int ps = shape == Shape.Default ? 0 : ((int)shape * 2) - (blink ? 1 : 0);
+        _outputBuffer.Append("\x1b[").Append(ps).Append(" q");
+        _cursorShapeSet = shape != Shape.Default;
     }
 
     /// <summary>Appends an ANSI cursor-position escape sequence (converts 0-based col/row to 1-based ANSI).</summary>
@@ -732,6 +749,9 @@ public sealed class AnsiTerminal : ITerminal
         try { DisableBracketedPaste(); } catch { /* ensure cleanup */ }
         try { ExitRawMode(); } catch { /* ensure cleanup */ }
         try { ExitAlternateScreen(); } catch { /* ensure cleanup */ }
+        // Before the cursor is shown, and in the same flush: a shape left behind outlives
+        // the process, in the shell the user returns to.
+        try { if (_cursorShapeSet) SetCursorShape(Shape.Default, blink: false); } catch { /* ensure cleanup */ }
         // After ExitAlternateScreen: ?1049l restores saved cursor state on
         // some terminals (VTE, tmux), which would re-hide a cursor shown
         // while still on the alternate screen.

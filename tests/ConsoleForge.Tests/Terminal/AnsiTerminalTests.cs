@@ -5,6 +5,7 @@ using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Terminal;
 using Microsoft.Extensions.Time.Testing;
+using Shape = ConsoleForge.Layout.CursorShape;
 
 // note: not ConsoleForge.Tests.Terminal — that would shadow the
 // ConsoleForge.Terminal namespace for sibling tests using Terminal.* refs
@@ -74,6 +75,66 @@ public class AnsiTerminalTests
         // re-hiding a cursor that was shown while still on the alt screen.
         Assert.True(cursorShow > altScreenExit,
             "Dispose must show the cursor after exiting the alternate screen");
+    }
+
+    [Theory]
+    [InlineData(Shape.Default, false, "\x1b[0 q")]
+    [InlineData(Shape.Default, true, "\x1b[0 q")]
+    [InlineData(Shape.Block, true, "\x1b[1 q")]
+    [InlineData(Shape.Block, false, "\x1b[2 q")]
+    [InlineData(Shape.Underline, true, "\x1b[3 q")]
+    [InlineData(Shape.Underline, false, "\x1b[4 q")]
+    [InlineData(Shape.Bar, true, "\x1b[5 q")]
+    [InlineData(Shape.Bar, false, "\x1b[6 q")]
+    public void SetCursorShape_BuffersDecscusr(Shape shape, bool blink, string expected)
+    {
+        var output = new MemoryStream();
+        using var terminal = Over(output);
+
+        terminal.SetCursorShape(shape, blink);
+        Assert.Empty(output.ToArray()); // buffered with the frame, not written on the spot
+        terminal.Flush();
+
+        Assert.Equal(expected, Text(output));
+    }
+
+    [Fact]
+    public void Dispose_RestoresTheDefaultShape_WhenOneWasSet()
+    {
+        var output = new MemoryStream();
+        var terminal = Over(output);
+        terminal.SetCursorShape(Shape.Bar, blink: false);
+        terminal.Flush();
+
+        terminal.Dispose();
+
+        Assert.EndsWith("\x1b[0 q\x1b[?25h", Text(output));
+    }
+
+    [Fact]
+    public void Dispose_SendsNoShape_WhenNoneWasSet()
+    {
+        var output = new MemoryStream();
+        var terminal = Over(output);
+        terminal.EnterAlternateScreen();
+
+        terminal.Dispose();
+
+        Assert.DoesNotContain(" q", Text(output));
+    }
+
+    [Fact]
+    public void Dispose_SendsTheDefaultOnce_WhenItWasAlreadyRestored()
+    {
+        var output = new MemoryStream();
+        var terminal = Over(output);
+        terminal.SetCursorShape(Shape.Bar, blink: false);
+        terminal.SetCursorShape(Shape.Default, blink: false);
+        terminal.Flush();
+
+        terminal.Dispose();
+
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(Text(output), "\x1b\\[0 q"));
     }
 
     [Fact]

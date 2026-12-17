@@ -405,6 +405,9 @@ internal sealed class Renderer
 
             if (view.Cursor.Visible && !_inline) // inline, the frame placed it
                 terminal.SetCursorPosition(view.Cursor.Col, view.Cursor.Row);
+            // Only a cursor the user can see has a shape to change; a hidden one leaves
+            // what the terminal was last told alone.
+            if (view.Cursor.Visible) SendCursorShape(terminal, view.Cursor.Shape, view.Cursor.Blink);
             terminal.SetCursorVisible(view.Cursor.Visible);
         }
         finally
@@ -414,6 +417,28 @@ internal sealed class Renderer
 
         terminal.Flush();
     }
+
+    // What the terminal was last told. Blink is normalised away with the default shape, which
+    // keeps the terminal's own blink setting, so toggling it there sends nothing.
+    private CursorShape _sentShape;
+    private bool _sentBlink;
+
+    private void SendCursorShape(ITerminal terminal, CursorShape shape, bool blink)
+    {
+        blink &= shape != CursorShape.Default;
+        if (shape == _sentShape && blink == _sentBlink) return;
+        terminal.SetCursorShape(shape, blink);
+        _sentShape = shape;
+        _sentBlink = blink;
+    }
+
+    /// <summary>
+    /// Give the terminal its own cursor shape back, if a frame changed it. Written to the
+    /// terminal's buffer, not flushed. Called wherever the app hands the terminal back —
+    /// exit, <see cref="Cmd.Exec"/>, <see cref="Cmd.Suspend"/> — and a no-op for an app
+    /// that never set a shape. The next visible cursor sends its shape again.
+    /// </summary>
+    public void ResetCursorShape(ITerminal terminal) => SendCursorShape(terminal, CursorShape.Default, blink: false);
 
     /// <summary>
     /// Invalidate the previous frame buffer, forcing a full redraw on the next flush.

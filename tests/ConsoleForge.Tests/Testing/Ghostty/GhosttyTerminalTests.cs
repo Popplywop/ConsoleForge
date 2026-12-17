@@ -47,6 +47,43 @@ public sealed class GhosttyTerminalTests
         Assert.Contains("◆ Dark", lines[H - 1]);
     }
 
+    // libghostty-vt reports the cursor's style through the wrapper's snapshot but not whether
+    // it blinks, which would need a new native binding, so blink is pinned by byte tests.
+    [GhosttyFact]
+    public void A_cursor_shape_set_by_a_frame_is_the_one_ghostty_shows_and_exit_restores_its_own()
+    {
+        using var terminal = new GhosttyTerminal(20, 3);
+        var renderer = new Renderer();
+        var defaultStyle = terminal.Snapshot().CursorShape;
+
+        foreach (var (shape, expected) in new[]
+        {
+            (Layout.CursorShape.Bar, CursorShape.Bar),
+            (Layout.CursorShape.Underline, CursorShape.Underline),
+            (Layout.CursorShape.Block, CursorShape.Block),
+        })
+        {
+            renderer.Render(new ShapedCursor(shape), 20, 3, Theme.Dark, ColorProfile.TrueColor);
+            renderer.Flush(terminal);
+            Assert.Equal(expected, terminal.Snapshot().CursorShape);
+        }
+
+        renderer.Render(new ShapedCursor(Layout.CursorShape.Bar), 20, 3, Theme.Dark, ColorProfile.TrueColor);
+        renderer.Flush(terminal);
+        renderer.ResetCursorShape(terminal);
+        terminal.Flush();
+        Assert.Equal(defaultStyle, terminal.Snapshot().CursorShape);
+    }
+
+    private sealed class ShapedCursor(Layout.CursorShape shape) : IWidget
+    {
+        public Style Style => Style.Default;
+        public SizeConstraint Width => SizeConstraint.Flex(1);
+        public SizeConstraint Height => SizeConstraint.Flex(1);
+        public void Render(IRenderContext ctx) =>
+            ctx.SetCursorDescriptor(new CursorDescriptor(true, 1, 1) { Shape = shape });
+    }
+
     [GhosttyFact]
     public void Leaving_the_alternate_screen_restores_the_primary_screen_untouched()
     {
