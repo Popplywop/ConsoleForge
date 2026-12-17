@@ -84,6 +84,8 @@ marked **Breaking**.
   Dropping `InputClosedMsg` does not keep the app alive; dropping `WindowResizeMsg` keeps it
   from the model only, and the screen is still redrawn. The filter must be pure and cannot
   change the model.
+- A `TextBlock` wraps only the rows its region can draw, where it used to wrap the whole text
+  and draw the first rows of it. The screen is unchanged.
 - A frame sends less. Cells in the same style share one opening escape sequence and one
   reset instead of carrying a pair each. Measured with the dark theme: a full 80x24 frame
   went from 73,119 to 2,116 characters, and moving the selection in a 40x24 list from
