@@ -624,17 +624,17 @@ public sealed class App
 
     /// <summary>
     /// Whether the loop consumes <paramref name="msg"/> itself, so the model never sees it
-    /// and the filter does not either. Keep in step with <see cref="TryHandleLoopMsg"/>.
+    /// and the filter does not either. Every message type the framework keeps internal is one,
+    /// recognised by that rather than from a list: a type missing from a list would reach the
+    /// filter, and one that drops what it does not know would silently lose the command.
     /// A <see cref="BatchMsg"/> or <see cref="SequenceMsg"/> is a container only where
     /// <paramref name="container"/> is set, as the loop receives it; nested in another, it
     /// reaches <c>Update</c> like any message.
     /// </summary>
-    private static bool IsLoopOwned(IMsg msg, bool container) => msg switch
+    internal static bool IsLoopOwned(IMsg msg, bool container) => msg switch
     {
-        BatchDispatchMsg or RateLimitDispatchMsg or PreloadMsg or PrintAboveMsg
-            or ExecMsg or SuspendMsg or GraphicsReplyMsg or WorkDrainedMsg => true,
         BatchMsg or SequenceMsg => container,
-        _ => false,
+        _ => msg.GetType() is { IsVisible: false } type && type.Assembly == typeof(App).Assembly,
     };
 
     /// <summary>

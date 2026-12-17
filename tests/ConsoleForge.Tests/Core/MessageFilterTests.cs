@@ -278,4 +278,20 @@ public class MessageFilterTests
             () => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
         Assert.IsType<FormatException>(ex.InnerException);
     }
+
+    [Fact]
+    public void EveryInternalFrameworkMessage_IsLoopOwned_AndNoOtherIs()
+    {
+        var types = typeof(App).Assembly.GetTypes()
+            .Where(t => typeof(IMsg).IsAssignableFrom(t) && t is { IsClass: true, IsAbstract: false })
+            .ToList();
+        Assert.Contains(typeof(PrintAboveMsg), types);
+
+        // Only the type matters, so no constructor needs to run.
+        Assert.All(types, t => Assert.Equal(
+            !t.IsVisible,
+            App.IsLoopOwned((IMsg)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t), container: true)));
+        Assert.False(App.IsLoopOwned(new AMsg(), container: true)); // an app's own private message is filtered
+        Assert.False(App.IsLoopOwned(new BatchMsg([]), container: false));
+    }
 }
