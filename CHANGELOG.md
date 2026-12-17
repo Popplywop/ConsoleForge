@@ -24,6 +24,13 @@ marked **Breaking**.
   model as a `KeyMsg`, so an app maps it to `Cmd.Suspend()` itself. Does nothing on
   Windows or on host streams.
 
+### Changed
+
+- A frame sends less. Cells in the same style share one opening escape sequence and one
+  reset instead of carrying a pair each. Measured with the dark theme: a full 80x24 frame
+  went from 73,119 to 2,116 characters, and moving the selection in a 40x24 list from
+  3,132 to 168. The screen is unchanged.
+
 ### Fixed
 
 - A cached widget drawn over another layer left half of a wide character on screen, and
