@@ -19,8 +19,10 @@ public abstract record SizeConstraint
     /// <para>
     /// The share is of the whole extent, not of what the fixed children leave over, and it
     /// is claimed with the <c>Fixed</c> children, before flex children share the rest. When
-    /// the claims together exceed the extent, percent children are clipped like measured
-    /// ones rather than raising <see cref="LayoutConstraintException"/>. A direct child of a
+    /// the claims together exceed the extent, nothing throws
+    /// <see cref="LayoutConstraintException"/>: space goes to the children in order until it
+    /// runs out, so a later child, <c>Fixed</c> ones included, is clipped, possibly to 0. A
+    /// direct child of a
     /// scrolling container takes its share of the viewport, as a flex child does. Inside an
     /// <c>Auto</c>-sized widget, along the axis it is summing or where the space is
     /// unlimited, there is no whole to take a share of and it measures as 0.
