@@ -29,6 +29,12 @@ marked **Breaking**.
   model and draws no frame. `ITerminal.SetClipboard` is a new member with a default that
   does nothing. Reading the clipboard and copy and cut in the text reducers are still open
   (wishlist item 27).
+- `Style.Underline(UnderlineStyle)` draws a `Double`, `Curly`, `Dotted` or `Dashed` underline
+  as well as the `Single` one, sent as `SGR 4:2` to `4:5` at `ColorProfile.Ansi256` and
+  `TrueColor`; below that, and for `Single`, the output is the plain `SGR 4` it always was.
+  `UnsetUnderline` clears the style with the underline and `Inherit` carries it. The style
+  takes spare bits of the existing flags, so `Style` does not grow. The underline colour
+  (`SGR 58`) is still open (wishlist item 25).
 - `Cmd.Suspend()` and `ResumeMsg`: suspend the app as Ctrl+Z suspends a program in the
   shell. The terminal is restored, the process group stopped (SIGSTOP), and after `fg`
   the terminal is taken back, the frame redrawn, and `ResumeMsg` sent. Ctrl+Z reaches the

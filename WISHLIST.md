@@ -309,6 +309,15 @@ squiggles.
 **Proposal:** `Style.UnderlineStyle` and `Style.UnderlineColor`, degraded through
 `ColorProfile` like other colours, and dropped to a plain underline where unsupported.
 
+**Partly landed (Unreleased):** `Style.Underline(UnderlineStyle)` with
+`UnderlineStyle { Single, Double, Curly, Dotted, Dashed }`, an overload next to
+`Underline(bool)`, not a separate property: the style is part of the underline, so
+`Underline(false)` and `UnsetUnderline` clear it and `Inherit` carries it. It sits in three
+spare bits of the style's flags, so the struct, its equality and the style caches are
+unchanged. `Single` is `SGR 4` as before; the others are `4:2` to `4:5` at `Ansi256` and
+`TrueColor`, and plain `4` at `Ansi` and `NoColor`, where a terminal may misread the colon
+form. Still open: `Style.UnderlineColor` (`SGR 58`).
+
 ### 26. Cursor shape
 
 `CursorDescriptor` places the hardware cursor but cannot shape it, so a text field cannot
@@ -587,6 +596,7 @@ What each gap turned out to be, and what shipped.
 | Unreleased | A cursor's shape could not be set (item 26): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` take `CursorShape` and `CursorBlink`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
 | Unreleased | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams. Reading the clipboard and copy and cut in the text reducers stay open. |
+| Unreleased | Only a plain underline could be drawn, so an editor-style error squiggle was out of reach (item 25, partly). `Style.Underline(UnderlineStyle)` draws double, curly, dotted and dashed underlines with `SGR 4:n`, dropped to a plain underline below `Ansi256`. The underline colour stays open. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
 | Unreleased | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |
 | Unreleased | There was no supported way to trace a running program, since stdout belongs to the renderer (first part of item 30). `TraceLog.ToFile` sends `Trace` output to a file, one timestamped, flushed line at a time. The guard against writes to `Console.Out` is still open. |
