@@ -111,6 +111,15 @@ marked **Breaking**.
   3,132 to 168. The screen is unchanged.
 - Writing text looks its style up once per string instead of once per character. The
   screen is unchanged.
+- A Kitty image that leaves the screen and comes back is placed again instead of uploaded
+  again: the terminal keeps its data when its placement is deleted, and the framework now
+  remembers that. What is kept this way is limited to 64 MiB of decoded image data (four
+  bytes a pixel), oldest first out, and what drops out is freed in the terminal with
+  `a=d,d=I`. Before, that data stayed in the terminal until it evicted it, with no bound
+  but the terminal's quota. Everything kept is freed on exit, before `Cmd.Exec` and
+  `Cmd.Suspend` hand the terminal over, and on resize. Inside tmux nothing is kept, since
+  the terminal's replies do not come back to report an image it evicted, and an image is
+  uploaded again whenever it returns, as before.
 
 ### Fixed
 

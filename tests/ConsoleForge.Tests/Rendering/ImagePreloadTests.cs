@@ -130,11 +130,11 @@ public class ImagePreloadTests
     }
 
     [Fact]
-    public void Preload_IsConsumedByFirstAppearance()
+    public void Preload_IsConsumedByFirstAppearance_ThenTheImageIsHeldLikeAnyOther()
     {
         // Once shown, the image is tracked frame to frame like any other. Leaving and
-        // returning uploads it again, exactly as an image never preloaded does — a preload
-        // is not a standing claim that the terminal holds the image forever.
+        // returning costs a placement, exactly as for an image never preloaded: the
+        // terminal still holds the data (see ImageReuseTests), not because of the preload.
         var png = Png(1);
         var ctx = Drawn(Blank);
         ctx.Preload(KittyProtocol.CreatePayload(png, Kitty));
@@ -142,6 +142,23 @@ public class ImagePreloadTests
         Frame(ctx, Image(png, Kitty));
         Frame(ctx, Blank);
         string back = Frame(ctx, Image(png, Kitty));
+
+        Assert.Equal(0, Uploads(back));
+        Assert.Equal(1, Placements(back));
+    }
+
+    [Fact]
+    public void Preload_IsConsumedByFirstAppearance_InTmux_WhereLeavingAndReturningUploadsAgain()
+    {
+        // Inside tmux nothing is kept once the image leaves: the preload served the first
+        // appearance only.
+        var png = Png(1);
+        var ctx = Drawn(Blank);
+        ctx.Preload(KittyProtocol.CreatePayload(png, KittyInTmux));
+
+        Frame(ctx, Image(png, KittyInTmux));
+        Frame(ctx, Blank);
+        string back = Frame(ctx, Image(png, KittyInTmux));
 
         Assert.Equal(1, Uploads(back));
     }

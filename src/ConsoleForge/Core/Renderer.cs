@@ -325,7 +325,11 @@ internal sealed class Renderer
         var rootRegion = layout.GetRegion(root) ?? new Region(0, 0, width, height);
 
         if (_ctx is null)
+        {
             _ctx = new RenderContext(rootRegion, theme, colorProfile, layout);
+            if (_carriedReleases is not null) _ctx.ReleaseNextFrame(_carriedReleases);
+            _carriedReleases = null;
+        }
         else
             _ctx.Reset(rootRegion, theme, colorProfile, layout);
 
@@ -363,7 +367,11 @@ internal sealed class Renderer
         var rootRegion = layout.GetRegion(root) ?? new Region(0, 0, width, height);
 
         if (_ctx is null)
+        {
             _ctx = new RenderContext(rootRegion, theme, colorProfile, layout);
+            if (_carriedReleases is not null) _ctx.ReleaseNextFrame(_carriedReleases);
+            _carriedReleases = null;
+        }
         else
             _ctx.Reset(rootRegion, theme, colorProfile, layout);
 
@@ -440,12 +448,23 @@ internal sealed class Renderer
     /// </summary>
     public void ResetCursorShape(ITerminal terminal) => SendCursorShape(terminal, CursorShape.Default, blink: false);
 
+    // Sequences freeing what a discarded context held, for the next context's first frame.
+    private string? _carriedReleases;
+
     /// <summary>
     /// Invalidate the previous frame buffer, forcing a full redraw on the next flush.
     /// Call after terminal resize or external clear.
     /// </summary>
     public void Invalidate()
     {
+        // The context goes, and with it the record of images the terminal holds off
+        // screen. They are freed with the next frame rather than left in the terminal.
+        if (_ctx is { HoldsReleasable: true })
+        {
+            var releases = new System.Text.StringBuilder(_carriedReleases);
+            _ctx.TakeHeldReleases(releases);
+            _carriedReleases = releases.Length > 0 ? releases.ToString() : null;
+        }
         _ctx = null;
         _lastLayout = null;
         _isDirty = true;
