@@ -132,6 +132,15 @@ subscription keeps running in a background tab. Terminals report it with mode `?
 `CSI I` / `CSI O`, and `TerminalFocusChangedMsg(bool Focused)`. The name keeps it apart
 from `FocusRequestedMsg`, which is about widgets.
 
+**Landed (Unreleased):** `App.Run(..., enableFocusReporting: true)`, as proposed, wired
+like `enableBracketedPaste`: on at start, off at exit, on an exception and in
+`AnsiTerminal.Dispose`, and off before and on again after `Cmd.Exec` and `Cmd.Suspend`.
+It works in an inline viewport and on host streams. The decoder yields a new public
+`FocusInputEvent` carrying the `TerminalFocusChangedMsg`, which goes to `Update` through
+the filter; the framework does nothing else with it. `CSI I` and `CSI O` take no
+parameters, so `CSI 1 I` is not a focus report. `ITerminal` gains
+`EnableFocusReporting` and `DisableFocusReporting`, default no-ops.
+
 ### 19. A message filter before `Update`
 
 Some policies apply to every message: confirm before a `Cmd.Quit` lands, drop mouse
@@ -573,6 +582,7 @@ What each gap turned out to be, and what shipped.
 | Unreleased | Item 28, partly: sizes could only be exact, a flex share or content, so "a third of the width" took arithmetic by the caller. `SizeConstraint.Percent` and `Ratio` take a share of the container's whole extent in `LayoutSolver`. `Justify` and `Gap` are still open. |
 | Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
 | Unreleased | Policies that apply to every message, such as confirming before a `Cmd.Quit` lands, were a case at the top of `Update` (item 19). `App.Run` takes an optional `filter` that passes, replaces or drops each message before `Update`, quit included. |
+| Unreleased | An app could not tell that its terminal window had lost focus (item 18). `App.Run(..., enableFocusReporting: true)` enables mode 1004 and `InputDecoder` reads `CSI I` / `CSI O`; `TerminalFocusChangedMsg(bool Focused)` reaches `Update`. |
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
 | Unreleased | A cursor's shape could not be set (item 26): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` take `CursorShape` and `CursorBlink`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |

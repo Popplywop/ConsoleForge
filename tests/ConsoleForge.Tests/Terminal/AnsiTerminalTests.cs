@@ -266,6 +266,55 @@ public class AnsiTerminalTests
     }
 
     [Fact]
+    public void HostInput_DecodesFocusReports()
+    {
+        using var host = new PipeHost();
+
+        host.Send("\x1b[O\x1b[I");
+
+        Assert.False(Assert.IsType<FocusInputEvent>(host.Next()).Focus.Focused);
+        Assert.True(Assert.IsType<FocusInputEvent>(host.Next()).Focus.Focused);
+    }
+
+    [Fact]
+    public void FocusReporting_WritesModeOnAndOff_OnceEach()
+    {
+        var output = new MemoryStream();
+        using var terminal = Over(output);
+
+        terminal.EnableFocusReporting();
+        terminal.EnableFocusReporting();
+        Assert.Equal("\x1b[?1004h", Text(output));
+
+        terminal.DisableFocusReporting();
+        terminal.DisableFocusReporting();
+        Assert.Equal("\x1b[?1004h\x1b[?1004l", Text(output));
+    }
+
+    [Fact]
+    public void DisableFocusReporting_WritesNothing_WhenNeverEnabled()
+    {
+        var output = new MemoryStream();
+        using var terminal = Over(output);
+
+        terminal.DisableFocusReporting();
+
+        Assert.Empty(output.ToArray());
+    }
+
+    [Fact]
+    public void Dispose_TurnsFocusReportingOff_WhenItWasOn()
+    {
+        var output = new MemoryStream();
+        var terminal = Over(output);
+        terminal.EnableFocusReporting();
+
+        terminal.Dispose();
+
+        Assert.Contains("\x1b[?1004l", Text(output));
+    }
+
+    [Fact]
     public void HostInput_DecodesSgrMouse()
     {
         using var host = new PipeHost();

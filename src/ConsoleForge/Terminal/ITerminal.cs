@@ -90,6 +90,16 @@ public interface ITerminal : IDisposable
     /// <summary>Disable bracketed paste. The default does nothing.</summary>
     void DisableBracketedPaste() { }
 
+    // ── Focus ──────────────────────────────────────────────
+    /// <summary>
+    /// Ask the terminal to report when its window gains or loses focus (mode 1004), as a
+    /// <see cref="FocusInputEvent"/>. The default does nothing, for terminals that cannot.
+    /// </summary>
+    void EnableFocusReporting() { }
+
+    /// <summary>Stop focus reports. The default does nothing.</summary>
+    void DisableFocusReporting() { }
+
     /// <summary>
     /// The colours this terminal can show, when it knows better than the process
     /// environment. Null, the default, leaves <see cref="Core.App"/> to detect the profile
@@ -156,6 +166,11 @@ public sealed record MouseInputEvent(MouseMsg Mouse) : InputEvent;
 /// (see <see cref="ITerminal.EnableBracketedPaste"/>). Line breaks are normalised to <c>\n</c>.
 /// </summary>
 public sealed record PasteInputEvent(string Text) : InputEvent;
+/// <summary>
+/// Input event raised when the terminal window gains or loses focus while focus reporting
+/// was enabled (see <see cref="ITerminal.EnableFocusReporting"/>).
+/// </summary>
+public sealed record FocusInputEvent(TerminalFocusChangedMsg Focus) : InputEvent;
 
 /// <summary>
 /// Mouse tracking mode passed to <see cref="ITerminal.EnableMouse"/>.

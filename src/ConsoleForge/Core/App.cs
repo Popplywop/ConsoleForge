@@ -22,6 +22,7 @@ public sealed class App
     private Theme _theme = Theme.Default;
     private bool _enableMouse;
     private bool _enableBracketedPaste;
+    private bool _enableFocusReporting;
 
     /// <summary>
     /// Color capability of the terminal being drawn on: the terminal's own
@@ -87,6 +88,12 @@ public sealed class App
     /// from <c>Update</c> is. With no filter, messages are not touched.
     /// </para>
     /// </param>
+    /// <param name="enableFocusReporting">
+    /// Deliver <see cref="TerminalFocusChangedMsg"/> when the terminal window gains or loses
+    /// focus. Off by default. A terminal without support sends nothing, so assume the
+    /// window is focused until a message says otherwise; tmux needs
+    /// <c>set -g focus-events on</c>.
+    /// </param>
     /// <exception cref="ArgumentException">
     /// <paramref name="enableMouse"/> with an inline <paramref name="viewport"/>, which
     /// cannot map mouse reports to its rows.
@@ -100,7 +107,8 @@ public sealed class App
         TimeProvider? timeProvider = null,
         bool enableBracketedPaste = false,
         Viewport? viewport = null,
-        Func<IModel, IMsg, IMsg?>? filter = null)
+        Func<IModel, IMsg, IMsg?>? filter = null,
+        bool enableFocusReporting = false)
     {
         viewport ??= Viewport.FullScreen;
         if (viewport.IsInline && enableMouse)
@@ -115,6 +123,7 @@ public sealed class App
             _theme = theme ?? Theme.Default,
             _enableMouse = enableMouse,
             _enableBracketedPaste = enableBracketedPaste,
+            _enableFocusReporting = enableFocusReporting,
             _time = timeProvider ?? TimeProvider.System
         };
         return program.RunInternal(model, terminal, targetFps);
@@ -128,13 +137,15 @@ public sealed class App
     internal static Task RunWithJobControl(
         IModel model, ITerminal terminal,
         Func<ProcessStartInfo, ExecResult>? runProcess = null, Func<bool>? stopProcess = null,
-        Viewport? viewport = null, bool enableMouse = false, bool enableBracketedPaste = false)
+        Viewport? viewport = null, bool enableMouse = false, bool enableBracketedPaste = false,
+        bool enableFocusReporting = false)
     {
         var program = new App
         {
             _viewport = viewport ?? Viewport.FullScreen,
             _enableMouse = enableMouse,
             _enableBracketedPaste = enableBracketedPaste,
+            _enableFocusReporting = enableFocusReporting,
             _runProcess = runProcess ?? RunProcess,
             _stopProcess = stopProcess ?? StopProcess,
         };
@@ -198,6 +209,7 @@ public sealed class App
             _terminal.SetCursorVisible(false);
             if (_enableMouse) _terminal.EnableMouse();
             if (_enableBracketedPaste) _terminal.EnableBracketedPaste();
+            if (_enableFocusReporting) _terminal.EnableFocusReporting();
 
             // Send initial resize
             _channel.Writer.TryWrite(new WindowResizeMsg(_terminal.Width, ViewHeight(_terminal.Height)));
@@ -217,6 +229,9 @@ public sealed class App
                     _channel.Writer.TryWrite(m.Mouse);
                 else if (ev is PasteInputEvent p)
                     _channel.Writer.TryWrite(new PasteMsg(p.Text));
+                // Only when asked for: a program that ran earlier may have left the mode on.
+                else if (ev is FocusInputEvent f && _enableFocusReporting)
+                    _channel.Writer.TryWrite(f.Focus);
                 else if (ev is KittyGraphicsReplyEvent { ImageId: { } imageId } reply)
                     _channel.Writer.TryWrite(new GraphicsReplyMsg(imageId, reply.Message));
             },
@@ -401,6 +416,7 @@ public sealed class App
 
                 if (_enableMouse) _terminal.DisableMouse();
                 if (_enableBracketedPaste) _terminal.DisableBracketedPaste();
+                if (_enableFocusReporting) _terminal.DisableFocusReporting();
                 // Before the cursor is shown: that call flushes the buffer, and the shape
                 // reset goes out with it. Under the lock a frame being written finishes first.
                 lock (_renderLock)
@@ -757,6 +773,7 @@ public sealed class App
 
             if (_enableMouse) terminal.DisableMouse();
             if (_enableBracketedPaste) terminal.DisableBracketedPaste();
+            if (_enableFocusReporting) terminal.DisableFocusReporting();
             // Flushed by the call after it, so the child finds the terminal's own cursor.
             _renderer.ResetCursorShape(terminal);
             terminal.SetCursorVisible(true);
@@ -776,6 +793,7 @@ public sealed class App
             terminal.SetCursorVisible(false);
             if (_enableMouse) terminal.EnableMouse();
             if (_enableBracketedPaste) terminal.EnableBracketedPaste();
+            if (_enableFocusReporting) terminal.EnableFocusReporting();
 
             // The child drew over everything the frame diff thinks is on screen.
             _renderer.Invalidate();

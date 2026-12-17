@@ -166,6 +166,12 @@ public sealed class GhosttyTerminal : ITerminal
     public void DisableBracketedPaste() => _terminal.DisableBracketedPaste();
 
     /// <inheritdoc/>
+    public void EnableFocusReporting() => _terminal.EnableFocusReporting();
+
+    /// <inheritdoc/>
+    public void DisableFocusReporting() => _terminal.DisableFocusReporting();
+
+    /// <inheritdoc/>
     public Styling.ColorProfile? ColorProfile => _terminal.ColorProfile;
 
     /// <inheritdoc/>

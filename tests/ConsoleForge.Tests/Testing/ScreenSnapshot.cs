@@ -116,10 +116,10 @@ public sealed class ScreenSnapshot
 {
     /// <summary>
     /// DEC private modes captured in <see cref="Modes"/>: the ones ConsoleForge sets.
-    /// 25 cursor visible, 1000/1002/1003 mouse tracking, 1006 SGR mouse, 1049 alternate
+    /// 25 cursor visible, 1000/1002/1003 mouse tracking, 1006 SGR mouse, 1004 focus reports, 1049 alternate
     /// screen, 2004 bracketed paste, 2026 synchronized output.
     /// </summary>
-    public static ImmutableArray<int> TrackedModes { get; } = [25, 1000, 1002, 1003, 1006, 1049, 2004, 2026];
+    public static ImmutableArray<int> TrackedModes { get; } = [25, 1000, 1002, 1003, 1004, 1006, 1049, 2004, 2026];
 
     public ScreenSnapshot(
         int columns,
