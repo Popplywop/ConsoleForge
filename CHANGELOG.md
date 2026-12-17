@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.8.0]
+
 ### Added
 
 - `SizeConstraint.Percent(n)` and `SizeConstraint.Ratio(a, b)`: a share of the container's

@@ -64,7 +64,7 @@ makes the alt screen opt-in; ratatui has `Viewport::Inline(height)`.
 renderer addresses rows relative to where the viewport starts instead of the screen
 origin, and on exit leaves the last frame in place rather than restoring the screen.
 
-**Landed (Unreleased):** `App.Run(model, viewport: Viewport.Inline(height))` draws under
+**Landed (0.7.0):** `App.Run(model, viewport: Viewport.Inline(height))` draws under
 the prompt, rows addressed relative to the cursor so it needs no cursor-position query; the
 last frame stays in scrollback, or `clearOnExit` erases it. `Inline()` with no height sizes
 each frame to the root's measured height. A resize erases the viewport from its top-left,
@@ -84,7 +84,7 @@ scroll away above the live area and stay in the terminal's history — Bubble Te
 renderer scrolls the inline region down, writes the line above it, and repaints. A
 no-op, or documented as unsupported, on the alternate screen.
 
-**Landed (Unreleased):** `Cmd.Println(string)` and `Cmd.Println(StyledText)`. The lines are
+**Landed (0.7.0):** `Cmd.Println(string)` and `Cmd.Println(StyledText)`. The lines are
 written with the next frame: it erases the viewport, writes them where it began, and draws
 the viewport afresh below, so the two appear together. A no-op on the alternate screen.
 
@@ -132,7 +132,7 @@ subscription keeps running in a background tab. Terminals report it with mode `?
 `CSI I` / `CSI O`, and `TerminalFocusChangedMsg(bool Focused)`. The name keeps it apart
 from `FocusRequestedMsg`, which is about widgets.
 
-**Landed (Unreleased):** `App.Run(..., enableFocusReporting: true)`, as proposed, wired
+**Landed (0.8.0):** `App.Run(..., enableFocusReporting: true)`, as proposed, wired
 like `enableBracketedPaste`: on at start, off at exit, on an exception and in
 `AnsiTerminal.Dispose`, and off before and on again after `Cmd.Exec` and `Cmd.Suspend`.
 It works in an inline viewport and on host streams. The decoder yields a new public
@@ -151,7 +151,7 @@ motion in a state that ignores it, log everything. Today each one is a case at t
 `Update`; returning null drops the message. It cannot change state, so it does not open a
 second update path.
 
-**Landed (Unreleased):** `App.Run(..., filter: Func<IModel, IMsg, IMsg?>)`, as proposed.
+**Landed (0.8.0):** `App.Run(..., filter: Func<IModel, IMsg, IMsg?>)`, as proposed.
 It runs on the event loop with the current model, once per message that would reach
 `Update`; a replacement is not filtered again. `QuitMsg` goes through it, so null holds a
 quit back. Not filtered: the loop's own messages (batch, sequence, rate-limit, preload,
@@ -273,7 +273,7 @@ Style)`) that `TextBlock` accepts alongside `Text`, with wrapping, width measure
 truncation working over spans. Not a new widget — a data type that the existing ones
 render.
 
-**Landed (Unreleased):** `StyledText`, a flat list of `StyledSpan(string, Style)` with
+**Landed (0.7.0):** `StyledText`, a flat list of `StyledSpan(string, Style)` with
 `'\n'` for line breaks, and `TextBlock.Styled`. It wraps and measures as its `PlainText`
 would, by the same rule (`TextUtils.WrapRanges` is pinned to `WrapToWidth`), and a span
 inherits what it leaves unset from the block's style. `List.StyledItems` and
@@ -309,7 +309,7 @@ squiggles.
 **Proposal:** `Style.UnderlineStyle` and `Style.UnderlineColor`, degraded through
 `ColorProfile` like other colours, and dropped to a plain underline where unsupported.
 
-**Partly landed (Unreleased):** `Style.Underline(UnderlineStyle)` with
+**Partly landed (0.8.0):** `Style.Underline(UnderlineStyle)` with
 `UnderlineStyle { Single, Double, Curly, Dotted, Dashed }`, an overload next to
 `Underline(bool)`, not a separate property: the style is part of the underline, so
 `Underline(false)` and `UnsetUnderline` clear it and `Inherit` carries it. It sits in three
@@ -328,7 +328,7 @@ a shape and blink.
 with `DECSCUSR`, and reset to the terminal default on exit, as cursor visibility already
 is.
 
-**Landed (Unreleased):** `CursorDescriptor` has `Shape` (`CursorShape.Default`,
+**Landed (0.8.0):** `CursorDescriptor` has `Shape` (`CursorShape.Default`,
 `Block`, `Underline`, `Bar`) and `Blink` as `init` properties, not positional parameters,
 so the constructor and deconstruction keep their binary shape. `Default` is the terminal's
 own cursor, and `Blink` means nothing with it. `ITerminal.SetCursorShape` has a default
@@ -350,7 +350,7 @@ which also works over SSH.
 answered by `ClipboardMsg` where the terminal allows reads. Then copy and cut can come to
 `TextInputState` / `TextAreaState` as pure operations whose result is the command.
 
-**Partly landed (Unreleased):** `Cmd.SetClipboard(string)` and `Cmd.RequestClipboard()`.
+**Partly landed (0.8.0):** `Cmd.SetClipboard(string)` and `Cmd.RequestClipboard()`.
 `Cmd.SetClipboard` is an OSC 52 write
 (`ESC ] 52 ; c ; <base64 of UTF-8> BEL`) through a new `ITerminal.SetClipboard` default
 no-op. Like `Cmd.Println` it resolves to a message the loop consumes, so it never reaches
@@ -423,7 +423,7 @@ there is no supported way to trace a running program. Bubble Tea has `tea.LogToF
 debug-only guard or warning that catches writes to `Console.Out` while the app runs.
 BCL only — no logging dependency.
 
-**Partly landed (Unreleased):** `TraceLog.ToFile(path, timeProvider)` in `ConsoleForge.Core`,
+**Partly landed (0.8.0):** `TraceLog.ToFile(path, timeProvider)` in `ConsoleForge.Core`,
 the helper for `Trace`. It is a `TraceListener` of its own rather than a
 `TextWriterTraceListener`, which has no timestamp, writes a trace event's header and
 message separately, and logs to a different file when the path is busy. Lines carry the
@@ -611,17 +611,17 @@ What each gap turned out to be, and what shipped.
 | 0.7.0 | A sentence with one bold word took a horizontal `Container` of `TextBlock`s, which wrapped each piece on its own (item 22). `TextBlock.Styled` takes a `StyledText` of styled spans and wraps it as one text, writing each line as runs of its spans; `List.StyledItems` and `Table.StyledRows` draw them per row, and `TextBlock.Wrap = false` cuts lines with an ellipsis. |
 | 0.7.0 | A ConsoleForge program could only be a full-screen app (items 14, 15). `Viewport.Inline` draws a few rows under the prompt, sized to content or fixed, leaves the last frame in scrollback, and survives resizes on terminals that re-wrap rows and ones that cut them; `Cmd.Println` prints permanent lines above it. |
 | 0.7.0 | A container with more `Auto` children than rows collapsed every child but the last to height 0, so ten one-row `TextBlock`s in four rows showed only the tenth (item 35). `LayoutSolver` now gives space out in order and clips what is left, as a single long `TextBlock` does. |
-| Unreleased | Item 28, partly: sizes could only be exact, a flex share or content, so "a third of the width" took arithmetic by the caller. `SizeConstraint.Percent` and `Ratio` take a share of the container's whole extent in `LayoutSolver`. |
-| Unreleased | Item 28, partly again: spacing between children took a spacer widget per gap, which `Auto` and scrolling then had to account for. `Container.Gap` is solved in `LayoutSolver`, so layout, render and `Measure` count it once; the gaps scroll with the content. `Justify` is still open. |
-| Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
-| Unreleased | Policies that apply to every message, such as confirming before a `Cmd.Quit` lands, were a case at the top of `Update` (item 19). `App.Run` takes an optional `filter` that passes, replaces or drops each message before `Update`, quit included. |
-| Unreleased | An app could not tell that its terminal window had lost focus (item 18). `App.Run(..., enableFocusReporting: true)` enables mode 1004 and `InputDecoder` reads `CSI I` / `CSI O`; `TerminalFocusChangedMsg(bool Focused)` reaches `Update`. |
-| Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
-| Unreleased | A cursor's shape could not be set (item 26): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` take `CursorShape` and `CursorBlink`. |
-| Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
-| Unreleased | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams, and `Cmd.RequestClipboard` asks for it back as a `ClipboardMsg`, where the terminal allows. Copy and cut in the text reducers stay open. |
-| Unreleased | Only a plain underline could be drawn, so an editor-style error squiggle was out of reach (item 25, partly). `Style.Underline(UnderlineStyle)` draws double, curly, dotted and dashed underlines with `SGR 4:n`, dropped to a plain underline below `Ansi256`. The underline colour stays open. |
-| Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
-| Unreleased | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |
-| Unreleased | A Kitty image that left the screen and came back was uploaded again, while the terminal still held its data from before and never had it freed: a shelf of posters scrolled back and forth sent every poster each time, and terminal memory grew until the terminal's own quota. `RenderContext` now keeps images that leave the screen in a set limited to 64 MiB of decoded pixels, places them on return, and frees the oldest past the limit with `a=d,d=I`, and all of them on exit, around `Cmd.Exec` and `Cmd.Suspend`, and on resize. Not inside tmux, where an evicted image cannot be detected. Tier 1 tests count uploads, placements and frees. |
-| Unreleased | There was no supported way to trace a running program, since stdout belongs to the renderer (first part of item 30). `TraceLog.ToFile` sends `Trace` output to a file, one timestamped, flushed line at a time. The guard against writes to `Console.Out` is still open. |
+| 0.8.0 | Item 28, partly: sizes could only be exact, a flex share or content, so "a third of the width" took arithmetic by the caller. `SizeConstraint.Percent` and `Ratio` take a share of the container's whole extent in `LayoutSolver`. |
+| 0.8.0 | Item 28, partly again: spacing between children took a spacer widget per gap, which `Auto` and scrolling then had to account for. `Container.Gap` is solved in `LayoutSolver`, so layout, render and `Measure` count it once; the gaps scroll with the content. `Justify` is still open. |
+| 0.8.0 | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
+| 0.8.0 | Policies that apply to every message, such as confirming before a `Cmd.Quit` lands, were a case at the top of `Update` (item 19). `App.Run` takes an optional `filter` that passes, replaces or drops each message before `Update`, quit included. |
+| 0.8.0 | An app could not tell that its terminal window had lost focus (item 18). `App.Run(..., enableFocusReporting: true)` enables mode 1004 and `InputDecoder` reads `CSI I` / `CSI O`; `TerminalFocusChangedMsg(bool Focused)` reaches `Update`. |
+| 0.8.0 | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
+| 0.8.0 | A cursor's shape could not be set (item 26): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` take `CursorShape` and `CursorBlink`. |
+| 0.8.0 | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
+| 0.8.0 | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams, and `Cmd.RequestClipboard` asks for it back as a `ClipboardMsg`, where the terminal allows. Copy and cut in the text reducers stay open. |
+| 0.8.0 | Only a plain underline could be drawn, so an editor-style error squiggle was out of reach (item 25, partly). `Style.Underline(UnderlineStyle)` draws double, curly, dotted and dashed underlines with `SGR 4:n`, dropped to a plain underline below `Ansi256`. The underline colour stays open. |
+| 0.8.0 | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
+| 0.8.0 | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |
+| 0.8.0 | A Kitty image that left the screen and came back was uploaded again, while the terminal still held its data from before and never had it freed: a shelf of posters scrolled back and forth sent every poster each time, and terminal memory grew until the terminal's own quota. `RenderContext` now keeps images that leave the screen in a set limited to 64 MiB of decoded pixels, places them on return, and frees the oldest past the limit with `a=d,d=I`, and all of them on exit, around `Cmd.Exec` and `Cmd.Suspend`, and on resize. Not inside tmux, where an evicted image cannot be detected. Tier 1 tests count uploads, placements and frees. |
+| 0.8.0 | There was no supported way to trace a running program, since stdout belongs to the renderer (first part of item 30). `TraceLog.ToFile` sends `Trace` output to a file, one timestamped, flushed line at a time. The guard against writes to `Console.Out` is still open. |
