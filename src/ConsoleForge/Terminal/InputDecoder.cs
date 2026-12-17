@@ -20,8 +20,10 @@ namespace ConsoleForge.Terminal;
 /// Understands legacy xterm/VT keys (with xterm modifier parameters), SS3 keys, SGR and
 /// X10 mouse reports, bracketed paste, the Kitty keyboard protocol (<c>CSI … u</c>,
 /// flags 1 and 4) and xterm's <c>modifyOtherKeys</c> form (<c>CSI 27 ; m ; code ~</c>).
-/// Replies the terminal sends to queries — Kitty graphics responses and primary device
-/// attributes — come out as their own events, so they can never be mistaken for typing.
+/// Replies the terminal sends to queries — Kitty graphics responses, primary device
+/// attributes and OSC replies (the clipboard) — come out as their own events or are dropped,
+/// so they are not mistaken for typing. An OSC reply that is recognised as one is never
+/// typed, however it ends; the others fall back to keys if they never finish.
 /// </para>
 /// <para>
 /// Single characters map to <see cref="KeyMsg"/> the way .NET's <c>Console.ReadKey</c>
@@ -56,6 +58,15 @@ internal sealed class InputDecoder
     // Guards against a stream that opens a sequence and never closes it.
     private const int MaxCsiLength = 128;
     private const int MaxApcLength = 16 * 1024;
+    private const int MaxOscNumberLength = 16;
+
+    /// <summary>
+    /// Longest OSC reply, in characters, that is decoded: 1 MiB, which holds the base64 of
+    /// a clipboard of about 768 KiB. A clipboard can be large and arrives over many reads,
+    /// so this is far above the other limits; terminals that answer a clipboard read cap
+    /// what they send well below it. A longer reply is dropped, not typed.
+    /// </summary>
+    internal const int MaxOscLength = 1024 * 1024;
 
     private const string PasteEnd = "\x1b[201~";
 
@@ -64,6 +75,16 @@ internal sealed class InputDecoder
 
     private readonly StringBuilder _buffer = new();
     private StringBuilder? _paste;
+
+    // A recognised OSC reply (ESC ] number ;) that has started and not ended is held at the
+    // start of _buffer, and this is how many of its characters were already searched for a
+    // terminator, so a long reply arriving over many reads is scanned once, not once per
+    // read. Zero: none is held. Not set for the part before it is recognised, which is short.
+    private int _oscScanned;
+
+    // Set when a reply outgrew MaxOscLength: the rest of it is thrown away up to its
+    // terminator, so that its body is never typed.
+    private bool _oscSkipping;
 
     /// <summary>
     /// Milliseconds the reader should wait for more input before calling <see cref="Flush"/>,
@@ -76,6 +97,9 @@ internal sealed class InputDecoder
             // Inside a paste nothing is ambiguous — the body is text until the terminator —
             // but a terminator that never comes must not hold input hostage.
             if (_paste is not null) return PasteTimeoutMs;
+            // A reply that is known to be one is never typed, so a pause in it (a slow link)
+            // is waited out for as long as a paste's, and then what is held is dropped.
+            if (_oscSkipping || _oscScanned > 0) return PasteTimeoutMs;
             if (_buffer.Length == 0) return 0;
             return _buffer.Length <= 2 ? EscapeTimeoutMs : SequenceTimeoutMs;
         }
@@ -90,6 +114,17 @@ internal sealed class InputDecoder
     /// </summary>
     public void Feed(ReadOnlySpan<char> input, List<InputEvent> output)
     {
+        // The middle of a long OSC reply: nothing in this read can end it, so append it
+        // without turning the whole buffer into a string again.
+        if (_oscScanned > 0 && _oscScanned == _buffer.Length
+            && _buffer.Length + input.Length <= MaxOscLength
+            && input.IndexOfAny('\a', Esc) < 0)
+        {
+            _buffer.Append(input);
+            _oscScanned = _buffer.Length;
+            return;
+        }
+
         _buffer.Append(input);
         Drain(output, final: false);
     }
@@ -98,10 +133,21 @@ internal sealed class InputDecoder
     /// Input has gone quiet: resolve whatever is held. A lone <c>ESC</c> becomes Escape, and
     /// a sequence that never finished becomes Alt plus its second character, with the rest
     /// decoded as ordinary keys. A bracketed paste whose terminator never arrived is ended
-    /// with the text received so far.
+    /// with the text received so far. An OSC reply that went quiet after its number and
+    /// <c>;</c> is dropped, not typed.
     /// </summary>
     public void Flush(List<InputEvent> output)
     {
+        if (_oscSkipping || _oscScanned > 0)
+        {
+            // A reply that went quiet before its end: dropped with everything held of it,
+            // including a trailing ESC that might have been the start of ST, and not typed.
+            _oscSkipping = false;
+            _oscScanned = 0;
+            _buffer.Clear();
+            return;
+        }
+
         if (_paste is not null)
         {
             _paste.Append(_buffer);
@@ -122,6 +168,14 @@ internal sealed class InputDecoder
 
         while (i < s.Length)
         {
+            if (_oscSkipping)
+            {
+                int skipped = SkipOsc(s, i);
+                if (skipped == 0) break;
+                i += skipped;
+                continue;
+            }
+
             if (_paste is not null)
             {
                 int end = s.IndexOf(PasteEnd, i, StringComparison.Ordinal);
@@ -172,6 +226,7 @@ internal sealed class InputDecoder
             case '[': return DecodeCsi(s, i, final, output);
             case 'O': return DecodeSs3(s, i, final, output);
             case '_': return DecodeApc(s, i, final, output);
+            case ']': return DecodeOsc(s, i, final, output);
             case Esc:
                 // ESC ESC: the first is a key on its own; the second starts the next unit.
                 output.Add(Key(new KeyMsg(ConsoleKey.Escape, Esc)));
@@ -605,6 +660,152 @@ internal sealed class InputDecoder
         }
 
         return final ? AltFallback('_', output) : 0;
+    }
+
+    // ── OSC (replies to queries) ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Decode an OSC reply. Once <c>ESC ] number ;</c> is held it is recognised as a reply,
+    /// and from then on it is never typed: not when it goes quiet (see <see cref="Flush"/>)
+    /// and not when another sequence breaks it off. Before that, it may still be the user
+    /// pressing Alt+] and then a digit, so it is held only briefly and then becomes keys.
+    /// </summary>
+    private int DecodeOsc(string s, int i, bool final, List<InputEvent> output)
+    {
+        // A lone ESC ] waits like any other short prefix, and is Alt+] if nothing follows.
+        if (i + 2 >= s.Length)
+            return final ? AltFallback(']', output) : 0;
+
+        // An OSC starts with its number. Anything else is the user typing Alt+], and not
+        // waiting for a terminator keeps what they type next from being swallowed.
+        if (!char.IsAsciiDigit(s[i + 2]))
+            return AltFallback(']', output);
+
+        int number = i + 2;
+        while (number < s.Length && char.IsAsciiDigit(s[number])) number++;
+        if (number - i > MaxOscNumberLength)
+            return AltFallback(']', output);
+        if (number >= s.Length)
+            return final ? AltFallback(']', output) : 0; // "ESC ] 52": not yet known to be a reply
+
+        // After the number comes ';' and a body, or the end of the reply at once. Anything
+        // else is not an OSC.
+        char after = s[number];
+        bool recognised = after == ';';
+        if (!recognised && after != '\a' && after != Esc)
+            return AltFallback(']', output);
+
+        int start = i + 2;
+        int j = Math.Max(i + _oscScanned, number);
+        while (true)
+        {
+            int k = s.AsSpan(j).IndexOfAny('\a', Esc);
+            if (k < 0)
+            {
+                // No end yet, and always a recognised reply here: an unrecognised one has
+                // its terminator in hand. Past the limit the rest is thrown away as it
+                // comes; short of it, hold it, and Flush drops it if it never ends.
+                if (s.Length - i > MaxOscLength)
+                {
+                    _oscScanned = 0;
+                    _oscSkipping = true;
+                    return s.Length - i;
+                }
+                _oscScanned = s.Length - i;
+                return 0;
+            }
+
+            j += k;
+            int end = j;
+            int length;
+            if (s[j] == '\a') length = j + 1 - i;
+            else if (j + 1 >= s.Length)
+            {
+                // ESC at the very end, maybe the start of ST: look at it again next time.
+                if (!recognised) return final ? AltFallback(']', output) : 0;
+                if (s.Length - i > MaxOscLength) { _oscScanned = 0; _oscSkipping = true; return j - i; }
+                _oscScanned = j - i;
+                return 0;
+            }
+            else if (s[j + 1] == '\\') length = j + 2 - i;
+            else
+            {
+                _oscScanned = 0;
+                // Broken off by another sequence. A reply is dropped up to that ESC, which
+                // then starts the next unit; a number that never turned into one was keys.
+                return recognised ? j - i : AltFallback(']', output);
+            }
+
+            _oscScanned = 0;
+            if (length <= MaxOscLength)
+                HandleOsc(s.AsSpan(start, end - start), output);
+            return length;
+        }
+    }
+
+    /// <summary>
+    /// Throw away an oversized OSC reply up to its terminator. Returns characters consumed,
+    /// 0 if an ESC at the end might still turn out to be the start of ST.
+    /// </summary>
+    private int SkipOsc(string s, int i)
+    {
+        int k = s.AsSpan(i).IndexOfAny('\a', Esc);
+        if (k < 0) return s.Length - i;
+
+        int j = i + k;
+        if (s[j] == '\a') { _oscSkipping = false; return j + 1 - i; }
+        if (j + 1 >= s.Length) return j > i ? j - i : 0;
+        if (s[j + 1] == '\\') { _oscSkipping = false; return j + 2 - i; }
+
+        // Another sequence cut the reply off, and starts here.
+        _oscSkipping = false;
+        return j - i;
+    }
+
+    /// <summary>
+    /// What a complete OSC reply says. Every number the terminal can answer is listed here
+    /// and anything else is dropped, so a reply nobody asked about never turns into keys.
+    /// </summary>
+    private static void HandleOsc(ReadOnlySpan<char> body, List<InputEvent> output)
+    {
+        int semi = body.IndexOf(';');
+        var number = semi < 0 ? body : body[..semi];
+        var rest = semi < 0 ? default : body[(semi + 1)..];
+
+        // A new reply the framework asks for (OSC 11, the background colour) is a case here.
+        if (number.SequenceEqual("52"))
+            AddClipboardReply(rest, output);
+    }
+
+    private static void AddClipboardReply(ReadOnlySpan<char> body, List<InputEvent> output)
+    {
+        // "c;base64": the selections the terminal read from (zero or more of cpqs0-7), then
+        // the text. Strict on purpose: anything else is dropped, never typed.
+        int semi = body.IndexOf(';');
+        if (semi < 0) return;
+        foreach (char c in body[..semi])
+            if (!(c is 'c' or 'p' or 'q' or 's' || c is >= '0' and <= '7')) return;
+
+        var data = body[(semi + 1)..];
+        if (data.Length % 4 != 0) return;
+        int padding = 0;
+        for (int n = 0; n < data.Length; n++)
+        {
+            char c = data[n];
+            if (c == '=')
+            {
+                // Only the last one or two characters may pad.
+                if (n < data.Length - 2) return;
+                padding++;
+            }
+            else if (padding > 0 || !(char.IsAsciiLetterOrDigit(c) || c is '+' or '/')) return;
+        }
+
+        var bytes = new byte[data.Length / 4 * 3];
+        if (!Convert.TryFromBase64Chars(data, bytes, out int written)) return;
+
+        // Encoding.UTF8 replaces invalid bytes with U+FFFD rather than throwing.
+        output.Add(new ClipboardInputEvent(new ClipboardMsg(Encoding.UTF8.GetString(bytes, 0, written))));
     }
 
     private static void AddGraphicsReply(string content, List<InputEvent> output)

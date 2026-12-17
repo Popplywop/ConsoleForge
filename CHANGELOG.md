@@ -35,8 +35,19 @@ marked **Breaking**.
   best effort: terminals do not report whether they accepted it, some ask the user or
   refuse, tmux needs `set -g set-clipboard on`, and some limit the size. It reaches no
   model and draws no frame. `ITerminal.SetClipboard` is a new member with a default that
-  does nothing. Reading the clipboard and copy and cut in the text reducers are still open
-  (wishlist item 27).
+  does nothing. Copy and cut in the text reducers are still open (wishlist item 27).
+- `Cmd.RequestClipboard()` asks the terminal for the system clipboard with an OSC 52
+  query, and a reply arrives as the new `ClipboardMsg(Text)`, through the message filter
+  to `Update`. Most terminals refuse, ignore or ask first, and there is no timeout and no
+  failure message, so an app may never hear back and must work without the reply. The text
+  is untrusted input, like a paste. A reply is delivered only while a request is
+  outstanding, and a request allows one reply; an unrequested one is dropped. `InputDecoder`
+  now reads OSC replies: the clipboard reply (either terminator, strict base64, UTF-8 with
+  invalid bytes replaced, up to 1 MiB) comes out as the new public `ClipboardInputEvent`,
+  and any other OSC reply is consumed instead of typed. A reply that goes quiet (after 3
+  seconds) or is cut off by another sequence is dropped, never typed; only a lone `ESC ]`,
+  or `ESC ]` and a number without `;`, can still become Alt+] and keys.
+  `ITerminal.RequestClipboard` is a new member with a default that does nothing.
 - `Style.Underline(UnderlineStyle)` draws a `Double`, `Curly`, `Dotted` or `Dashed` underline
   as well as the `Single` one, sent as `SGR 4:2` to `4:5` at `ColorProfile.Ansi256` and
   `TrueColor`; below that, and for `Single`, the output is the plain `SGR 4` it always was.

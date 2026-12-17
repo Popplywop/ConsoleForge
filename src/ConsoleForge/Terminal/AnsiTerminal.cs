@@ -288,6 +288,16 @@ public sealed class AnsiTerminal : ITerminal
         Flush();
     }
 
+    /// <summary>
+    /// Writes <c>ESC ] 52 ; c ; ? BEL</c> and flushes. The caller holds off frames, so the
+    /// sequence is not inside one.
+    /// </summary>
+    public void RequestClipboard()
+    {
+        _outputBuffer.Append("\x1b]52;c;?\a");
+        Flush();
+    }
+
     // ── Cursor ───────────────────────────────────────────────────────
 
     /// <summary>

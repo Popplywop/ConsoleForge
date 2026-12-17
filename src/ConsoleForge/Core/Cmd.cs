@@ -127,6 +127,28 @@ public static class Cmd
     }
 
     /// <summary>
+    /// Ask the terminal for the text on the system clipboard, with an OSC 52 query. If it
+    /// answers, <c>Update</c> receives a <see cref="ClipboardMsg"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Most terminals do not answer: reading the clipboard lets any program that can print
+    /// to the terminal steal it, so they refuse, ignore the request or ask the user first.
+    /// There is no timeout and no failure message, so the app may never hear back and must
+    /// work without the reply. The text is untrusted input, like a paste.
+    /// </para>
+    /// <para>
+    /// Only a reply to a request is delivered: a reply when none is outstanding is
+    /// dropped, and a request allows one reply, however many were made before it came. A
+    /// request nobody answers keeps allowing a reply until one arrives. Nothing is sent once
+    /// the input has closed or while <see cref="Exec"/> has the terminal. The request
+    /// produces no message itself and draws no frame.
+    /// </para>
+    /// </remarks>
+    public static ICmd RequestClipboard() =>
+        () => Task.FromResult<IMsg>(new RequestClipboardMsg());
+
+    /// <summary>
     /// Suspend the app the way Ctrl+Z suspends a program in the shell: restore the
     /// terminal, stop the process, and when the shell continues it (<c>fg</c>) take the
     /// terminal back, redraw, and send <see cref="ResumeMsg"/>.

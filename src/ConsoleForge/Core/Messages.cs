@@ -67,6 +67,25 @@ public sealed record PasteMsg(string Text) : IMsg;
 public sealed record TerminalFocusChangedMsg(bool Focused) : IMsg;
 
 /// <summary>
+/// The terminal's answer to <see cref="Cmd.RequestClipboard"/>: what the system clipboard
+/// holds, as text.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Most terminals refuse to report the clipboard, or ask the user first, or ignore the
+/// request, so an app may never receive this. There is no timeout and no failure message:
+/// do not make anything depend on it arriving.
+/// </para>
+/// <para>
+/// Treat the text as untrusted input, like <see cref="PasteMsg"/>: whoever controls the
+/// clipboard controls it, and it can hold control characters and line breaks, which are
+/// not normalised. It is UTF-8 decoded; bytes that are not valid UTF-8 become U+FFFD.
+/// </para>
+/// </remarks>
+/// <param name="Text">The clipboard's text; empty when the clipboard is.</param>
+public sealed record ClipboardMsg(string Text) : IMsg;
+
+/// <summary>
 /// The region a focusable widget occupies, reported after the frame that first placed it
 /// there — when it appears, and whenever layout moves or resizes it. Keyed by the widget's
 /// <see cref="Layout.IFocusable.FocusKey"/>; widgets without one are not reported.
@@ -122,6 +141,10 @@ internal sealed record PrintAboveMsg(Styling.StyledText Text) : IMsg;
 /// <summary>Carries a <see cref="Cmd.SetClipboard"/> to the event loop, which writes it
 /// to the terminal. Never reaches the model.</summary>
 internal sealed record SetClipboardMsg(string Text) : IMsg;
+
+/// <summary>Carries a <see cref="Cmd.RequestClipboard"/> to the event loop, which asks the
+/// terminal for the clipboard. Never reaches the model.</summary>
+internal sealed record RequestClipboardMsg : IMsg;
 
 /// <summary>
 /// A Kitty graphics error reply from the terminal, for the event loop. Never reaches the

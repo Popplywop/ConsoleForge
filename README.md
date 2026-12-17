@@ -586,12 +586,19 @@ Cmd.Println("✓ built")                        // a permanent line above an inl
 Cmd.Exec(new ProcessStartInfo("vim", path), r => new EditedMsg(r)) // hand the terminal to a process
 Cmd.Suspend()                                 // stop like Ctrl+Z; ResumeMsg after `fg`
 Cmd.SetClipboard("text")                      // system clipboard via OSC 52, best effort
+Cmd.RequestClipboard()                        // ask for it; ClipboardMsg(Text) if the terminal answers
 ```
 
 `Cmd.SetClipboard` asks the terminal to set the system clipboard (OSC 52), which also reaches
 the client over SSH or host streams. Terminals do not say whether they obeyed: some ask or
 refuse, tmux needs `set -g set-clipboard on`, and some limit the size. It sends no message and
 draws no frame, and does nothing while `Cmd.Exec` has the terminal.
+
+`Cmd.RequestClipboard` asks for the clipboard and the answer arrives as `ClipboardMsg(Text)`.
+Most terminals refuse, ignore the request or ask the user, and there is no timeout and no
+failure message, so the app may never hear back and must work without it. Treat the text as
+untrusted input, like a paste. A reply is delivered only while a request is outstanding, and
+a request allows one reply.
 
 `Cmd.Exec` leaves raw mode and the alternate screen, runs the process with the real
 terminal, then takes the terminal back, redraws, and sends the message built from its

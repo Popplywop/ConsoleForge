@@ -136,6 +136,16 @@ public interface ITerminal : IDisposable
     /// <param name="text">The text for the clipboard; may be empty.</param>
     void SetClipboard(string text) { }
 
+    /// <summary>
+    /// Ask the terminal to report the system clipboard (OSC 52 with <c>?</c> as the data).
+    /// A terminal that answers does so on <see cref="Input"/> as a
+    /// <see cref="ClipboardInputEvent"/>. Called by the event loop for
+    /// <see cref="Core.Cmd.RequestClipboard"/>, never during a frame. Most terminals
+    /// refuse or ignore it, and nothing says so. The default does nothing, for terminals
+    /// that cannot.
+    /// </summary>
+    void RequestClipboard() { }
+
     // ── Input stream ─────────────────────────────────────────────────
     /// <summary>
     /// Observable stream of input events (keypresses, resize events).
@@ -171,6 +181,11 @@ public sealed record PasteInputEvent(string Text) : InputEvent;
 /// was enabled (see <see cref="ITerminal.EnableFocusReporting"/>).
 /// </summary>
 public sealed record FocusInputEvent(TerminalFocusChangedMsg Focus) : InputEvent;
+/// <summary>
+/// Input event carrying a terminal's reply to <see cref="ITerminal.RequestClipboard"/>.
+/// It reaches the model only if the app has a request outstanding.
+/// </summary>
+public sealed record ClipboardInputEvent(ClipboardMsg Clipboard) : InputEvent;
 
 /// <summary>
 /// Mouse tracking mode passed to <see cref="ITerminal.EnableMouse"/>.

@@ -266,6 +266,21 @@ public class AnsiTerminalTests
     }
 
     [Fact]
+    public void HostInput_DecodesClipboardReplies_SplitAcrossReads()
+    {
+        using var host = new PipeHost();
+
+        // Written in pieces, so the reply may reach the reader in several reads.
+        host.Send("\x1b]52;c;");
+        host.Send("aMOpbGxv");
+        host.Send("\x1b\\");
+        host.Send("q");
+
+        Assert.Equal("héllo", Assert.IsType<ClipboardInputEvent>(host.Next()).Clipboard.Text);
+        Assert.Equal(ConsoleKey.Q, Assert.IsType<KeyInputEvent>(host.Next()).Key.Key);
+    }
+
+    [Fact]
     public void HostInput_DecodesFocusReports()
     {
         using var host = new PipeHost();
