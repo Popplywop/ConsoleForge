@@ -366,6 +366,12 @@ physics. Charm's `harmonica` provides damped springs.
 with `Step(TimeSpan dt)`, driven by `Sub.Interval` while not settled. A reducer like
 `TextInputState`, so it lives in the model and tests without timers.
 
+**Landed:** `Spring` in `ConsoleForge.Core`, as proposed, with `Stiffness` 170 and
+`Damping` 26 by default and unit mass. `Step` evaluates the closed-form solution, so it is
+stable at any step length, rather than integrating. `IsSettled` uses a fixed `RestThreshold`
+of 0.01 for both distance and speed, and `Step` snaps a settled spring onto its target so the
+subscription can stop. Stiffness and damping are validated when set.
+
 ### Correctness
 
 ### 32. `TextUtils.VisualWidth` doesn't cluster graphemes (ZWJ sequences, emoji modifiers, regional-indicator pairs)
@@ -533,6 +539,7 @@ What each gap turned out to be, and what shipped.
 | 0.7.0 | A container with more `Auto` children than rows collapsed every child but the last to height 0, so ten one-row `TextBlock`s in four rows showed only the tenth (item 35). `LayoutSolver` now gives space out in order and clips what is left, as a single long `TextBlock` does. |
 | Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
+| Unreleased | A cursor's shape could not be set (item 26, first slice): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` do not expose it yet. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
-| Unreleased | A cursor's shape could not be set (item 26, first slice): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` do not expose it yet. |
+| Unreleased | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |

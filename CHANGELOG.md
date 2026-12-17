@@ -30,6 +30,19 @@ marked **Breaking**.
   `AnsiTerminal.Dispose`; an app that sets no shape sends nothing, on exit either.
   `ITerminal.SetCursorShape` has a default that does nothing. `TextInput` and `TextArea`
   do not take a shape yet.
+- `Spring`: a damped spring as a pure value for animation, in the style of `TextInputState`.
+  `Position`, `Velocity`, `Target`, `Stiffness` and `Damping` live in your model, `Step(TimeSpan)`
+  returns the next state from the exact solution of the equation (so any step length is
+  stable, and two half steps equal one whole one), and `IsSettled` tells you when to drop the
+  `Sub.Interval`. A settled spring snaps onto its target. Retarget with
+  `spring with { Target = x }`.
+
+### Changed
+
+- A frame sends less. Cells in the same style share one opening escape sequence and one
+  reset instead of carrying a pair each. Measured with the dark theme: a full 80x24 frame
+  went from 73,119 to 2,116 characters, and moving the selection in a 40x24 list from
+  3,132 to 168. The screen is unchanged.
 
 ### Fixed
 
