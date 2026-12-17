@@ -15,6 +15,14 @@ marked **Breaking**.
   whole extent along the axis, rounded down, claimed with the `Fixed` children before flex
   children share the rest. When the claims exceed the container they clip like measured
   children instead of throwing. Out-of-range arguments throw `ArgumentOutOfRangeException`.
+- `Container.Gap`: empty cells between each pair of neighbouring children along the
+  container's direction, none before the first or after the last. Gaps come off the space
+  before flex children share it, `Percent` and `Ratio` stay a share of the whole extent,
+  `Measure` counts them so `Auto` containers size correctly, and in a scrollable container
+  they scroll with the content. A gap shows the container's background; nothing is drawn
+  into it. Fixed children that fitted only without the gaps now throw
+  `LayoutConstraintException` as any over-full fixed layout does. `IContainer` gains a
+  default `Gap` member of 0, so other implementers keep compiling.
 - `Cmd.Exec(ProcessStartInfo, Func<ExecResult, IMsg>)` hands the terminal to another
   process — `$EDITOR`, `less`, a shell — and takes it back when the process exits: the
   app leaves raw mode and the alternate screen (or erases its inline viewport), runs the

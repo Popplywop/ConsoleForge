@@ -11,4 +11,11 @@ public interface IContainer : IWidget
 
     /// <summary>Child widgets in declaration order.</summary>
     IReadOnlyList<IWidget> Children { get; }
+
+    /// <summary>
+    /// Empty cells between each pair of neighbouring children along <see cref="Direction"/>:
+    /// none before the first or after the last. A default member, so containers written
+    /// before it existed keep compiling with no gap.
+    /// </summary>
+    int Gap => 0;
 }

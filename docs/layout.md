@@ -93,6 +93,27 @@ Style.Default.Margin(1, 2, 1, 2)  // top, right, bottom, left
 A `BorderBox` insets its body by its border and padding together, and measures to at least
 the width its title needs between the corners — so an `Auto` box never clips its own title.
 
+## Gaps
+
+`Container.Gap` leaves that many empty cells between each pair of neighbouring children
+along the container's direction, and none before the first or after the last:
+
+```csharp
+new Container(Axis.Vertical, [header, body, footer]) { Gap = 1 }
+```
+
+Gaps come off the space before children are sized, so flex children share what fixed sizes
+and gaps leave. `Percent` and `Ratio` stay a share of the container's whole extent. A child
+of size zero still counts as a child and still has a gap on each side. `Measure` includes
+the gaps, so an `Auto` container is as tall as its children and gaps together, and in a
+scrollable container the gaps are part of the content and scroll with it.
+
+When children and gaps together are longer than the container, they clip the way an
+over-full layout does: children keep their size in order until the space runs out. Fixed
+children that fit without the gaps but not with them throw `LayoutConstraintException`, as
+any fixed layout that does not fit. The gap itself is not drawn; it shows the container's
+own background. A negative `Gap` throws `ArgumentOutOfRangeException`.
+
 ## Regions and rendering
 
 Once sizes resolve, each widget gets an `IRenderContext` scoped to its `Region` and writes

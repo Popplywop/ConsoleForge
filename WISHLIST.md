@@ -352,10 +352,15 @@ Centring a fixed-size child currently takes flex spacers on both sides.
 `Container`, all resolved in `LayoutSolver` — the one solver — so `LayoutEngine` and
 `Container.Render` stay in agreement. Tier 3 applies.
 
-**Partly landed:** `Percent` and `Ratio`. `Justify` and `Gap` remain. Shares are of the
+**Partly landed:** `Percent` and `Ratio`. `Justify` remains. Shares are of the
 container's whole extent, not of the space the fixed children leave, and they clip like
 measured children when over-full rather than throwing. Percent and ratio are one subtype,
 `RatioConstraint`, so `Percent(50)` and `Ratio(1, 2)` are not `Equals`.
+
+**Partly landed, second part:** `Container.Gap`, an `init` property of 0 or more (negative
+throws), exposed to the layout pass as a default `IContainer.Gap` member. `LayoutSolver`
+takes it off the space before flex children share it; `Percent` and `Ratio` still take their
+share of the whole extent. `Justify` remains.
 
 ### Developer experience
 
@@ -568,7 +573,8 @@ What each gap turned out to be, and what shipped.
 | 0.7.0 | A sentence with one bold word took a horizontal `Container` of `TextBlock`s, which wrapped each piece on its own (item 22). `TextBlock.Styled` takes a `StyledText` of styled spans and wraps it as one text, writing each line as runs of its spans; `List.StyledItems` and `Table.StyledRows` draw them per row, and `TextBlock.Wrap = false` cuts lines with an ellipsis. |
 | 0.7.0 | A ConsoleForge program could only be a full-screen app (items 14, 15). `Viewport.Inline` draws a few rows under the prompt, sized to content or fixed, leaves the last frame in scrollback, and survives resizes on terminals that re-wrap rows and ones that cut them; `Cmd.Println` prints permanent lines above it. |
 | 0.7.0 | A container with more `Auto` children than rows collapsed every child but the last to height 0, so ten one-row `TextBlock`s in four rows showed only the tenth (item 35). `LayoutSolver` now gives space out in order and clips what is left, as a single long `TextBlock` does. |
-| Unreleased | Item 28, partly: sizes could only be exact, a flex share or content, so "a third of the width" took arithmetic by the caller. `SizeConstraint.Percent` and `Ratio` take a share of the container's whole extent in `LayoutSolver`. `Justify` and `Gap` are still open. |
+| Unreleased | Item 28, partly: sizes could only be exact, a flex share or content, so "a third of the width" took arithmetic by the caller. `SizeConstraint.Percent` and `Ratio` take a share of the container's whole extent in `LayoutSolver`. |
+| Unreleased | Item 28, partly again: spacing between children took a spacer widget per gap, which `Auto` and scrolling then had to account for. `Container.Gap` is solved in `LayoutSolver`, so layout, render and `Measure` count it once; the gaps scroll with the content. `Justify` is still open. |
 | Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
 | Unreleased | Policies that apply to every message, such as confirming before a `Cmd.Quit` lands, were a case at the top of `Update` (item 19). `App.Run` takes an optional `filter` that passes, replaces or drops each message before `Update`, quit included. |
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
