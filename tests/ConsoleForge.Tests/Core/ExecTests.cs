@@ -81,7 +81,7 @@ public class ExecTests
         Assert.Equal(ScreenBuffer.Primary, during.ActiveScreen);
         Assert.True(during.Modes[25]);     // cursor shown
         Assert.False(during.Modes[1000]);  // no mouse reports
-        Assert.False(during.Modes[2004]);
+        Assert.False(during.Modes[2004]);  // no bracketed paste
         Assert.False(during.Modes[1004]);  // no focus reports
 
         var after = terminal.Snapshot();

@@ -229,7 +229,8 @@ public sealed class App
                     _channel.Writer.TryWrite(m.Mouse);
                 else if (ev is PasteInputEvent p)
                     _channel.Writer.TryWrite(new PasteMsg(p.Text));
-                else if (ev is FocusInputEvent f)
+                // Only when asked for: a program that ran earlier may have left the mode on.
+                else if (ev is FocusInputEvent f && _enableFocusReporting)
                     _channel.Writer.TryWrite(f.Focus);
                 else if (ev is KittyGraphicsReplyEvent { ImageId: { } imageId } reply)
                     _channel.Writer.TryWrite(new GraphicsReplyMsg(imageId, reply.Message));

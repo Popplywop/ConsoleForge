@@ -80,6 +80,22 @@ public class FocusReportingTests
     }
 
     [Fact]
+    public async Task AReportNobodyAskedFor_IsDropped()
+    {
+        // A program that ran before this one may have left the mode on.
+        var changes = new ConcurrentQueue<bool>();
+        var terminal = new VirtualTerminal(20, 4);
+        var run = App.Run(new FocusModel(changes), terminal, Theme.Dark);
+        await terminal.WaitForFrames(1);
+
+        terminal.EnqueueInput(new FocusInputEvent(new TerminalFocusChangedMsg(false)));
+        terminal.EnqueueKey(Q);
+        await run;
+
+        Assert.Empty(changes);
+    }
+
+    [Fact]
     public async Task Focus_GoesThroughTheFilter()
     {
         var seen = new ConcurrentQueue<IMsg>();
