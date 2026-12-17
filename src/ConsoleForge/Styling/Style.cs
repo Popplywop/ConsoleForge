@@ -133,7 +133,8 @@ public readonly struct Style : IEquatable<Style>
     /// <summary>
     /// Returns a new style with underline enabled in <paramref name="style"/>. At
     /// <see cref="ColorProfile.Ansi"/> and below a plain underline is sent instead. A terminal
-    /// with more colours but no support for the style may draw a plain underline or none.
+    /// with more colours but no support for the style may draw a plain underline or none, or
+    /// ignore the whole sequence, which also carries the text's colours and other attributes.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="style"/> is not a defined value.</exception>
     public Style Underline(UnderlineStyle style)

@@ -179,4 +179,5 @@ foreground follows the theme when the user switches it at runtime.
 `Dashed`) picks another, the squiggle an editor puts under an error. The style travels with the
 underline: `UnsetUnderline` clears both, and `Inherit` copies both. Styles other than `Single` are
 sent as `SGR 4:n` at `ColorProfile.Ansi256` and `TrueColor`, and as a plain underline below that.
-A terminal without support for them may draw a plain underline or none.
+A terminal without support for them may draw a plain underline or none, or ignore the whole
+sequence, which also carries the text's colours and other attributes such as bold.
