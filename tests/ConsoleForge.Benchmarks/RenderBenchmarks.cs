@@ -36,6 +36,10 @@ public class RenderBenchmarks
     private Renderer _coldClusters = null!;
     private Renderer _warmClusters = null!;
 
+    // A text far longer than its region: only the rows that fit may cost anything.
+    private IWidget _longText = null!;
+    private Renderer _coldLongText = null!;
+
     [GlobalSetup]
     public void Setup()
     {
@@ -60,10 +64,13 @@ public class RenderBenchmarks
             .Select(i => (IWidget)new TextBlock(
                 $"item {i:D2} \U0001F468\u200D\U0001F469\u200D\U0001F467 \U0001F44D\U0001F3FD \U0001F1EF\U0001F1F5 e\u0301 \u2764\uFE0F"))]);
 
+        _longText = new TextBlock(string.Join('\n', Enumerable.Range(0, 5_000).Select(i => $"line {i} of a very long text")));
+
         // --- prime renderers (one render each so _prev is populated) ---
         _coldNonAscii  = PrimeRenderer(_nonAscii,    width: 80, height: 24);
         _warmNonAscii  = PrimeRenderer(_nonAscii,    width: 80, height: 24);
         _coldClusters  = PrimeRenderer(_clusters,    width: 80, height: 24);
+        _coldLongText  = PrimeRenderer(_longText,    width: 80, height: 24);
         _warmClusters  = PrimeRenderer(_clusters,    width: 80, height: 24);
         _warmTwenty    = PrimeRenderer(_layout,      width: 80, height: 24);
         _warmSingle    = PrimeRenderer(_singleBlock, width: 80, height: 1);
@@ -122,6 +129,11 @@ public class RenderBenchmarks
     [Benchmark]
     public string RenderTwentyClusterWidgets_Cold()
         => ColdFrame(_coldClusters, _clusters, 80, 24);
+
+    /// <summary>Cold: 5,000 lines of text in 24 rows. Only those rows should cost anything.</summary>
+    [Benchmark]
+    public string RenderLongTextBlock_Cold()
+        => ColdFrame(_coldLongText, _longText, 80, 24);
 
     // -------------------------------------------------------------------------
     // Warm-steady benchmarks — persistent RenderContext, identical widget tree

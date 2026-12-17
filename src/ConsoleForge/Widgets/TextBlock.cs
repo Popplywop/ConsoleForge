@@ -95,20 +95,21 @@ public sealed record TextBlock : IWidget, IMeasurable
             return;
         }
 
-        var lines = WrapText(Text, textWidth);
-        var maxRows = Math.Min(lines.Count, textHeight);
-        for (var i = 0; i < maxRows; i++)
+        // Only the rows that fit are wrapped: the rest would be built and thrown away.
+        var lines = TextUtils.WrapToWidth(Text, textWidth, textHeight);
+        for (var i = 0; i < lines.Count; i++)
             ctx.Write(textCol, textRow + i, lines[i], effectiveStyle);
     }
 
     /// <summary>
-    /// Wraps the plain text, then writes each line as runs of the spans it covers.
+    /// Wraps the plain text as far as the region has rows, then writes each line as runs of
+    /// the spans it covers.
     /// </summary>
     private static void RenderStyled(
         IRenderContext ctx, StyledText styled, int col, int row, int width, int height, Style blockStyle)
     {
-        var lines = TextUtils.WrapRanges(styled.PlainText, width);
-        int rows = Math.Min(lines.Count, height);
+        var lines = TextUtils.WrapRanges(styled.PlainText, width, height);
+        int rows = lines.Count;
         for (int r = 0; r < rows; r++)
         {
             var (start, length) = lines[r];
@@ -124,8 +125,8 @@ public sealed record TextBlock : IWidget, IMeasurable
         IRenderContext ctx, StyledText styled, int col, int row, int width, int height, Style blockStyle)
     {
         string plain = styled.PlainText;
-        var lines = TextUtils.WrapRanges(plain, int.MaxValue);
-        int rows = Math.Min(lines.Count, height);
+        var lines = TextUtils.WrapRanges(plain, int.MaxValue, height);
+        int rows = lines.Count;
         int ellipsisWidth = TextUtils.VisualWidth(Ellipsis);
 
         for (int r = 0; r < rows; r++)
@@ -174,7 +175,4 @@ public sealed record TextBlock : IWidget, IMeasurable
             Math.Min(availableWidth,  widest + padH),
             Math.Min(availableHeight, lineCount + padV));
     }
-
-    internal static List<string> WrapText(string text, int width) =>
-        TextUtils.WrapToWidth(text, width);
 }

@@ -394,65 +394,95 @@ public static class TextUtils
     /// Splits <paramref name="text"/> into lines of at most <paramref name="width"/>
     /// terminal columns. Hard newlines in the source always produce a line break.
     /// </summary>
-    public static List<string> WrapToWidth(string text, int width)
+    public static List<string> WrapToWidth(string text, int width) =>
+        WrapToWidth(text, width, int.MaxValue);
+
+    /// <summary>
+    /// <see cref="WrapToWidth(string, int)"/> that stops once it has
+    /// <paramref name="maxLines"/> lines, so a widget that draws only some of them does not
+    /// wrap the rest. The lines it returns are the first ones of the unlimited wrap: the
+    /// limit never changes where an earlier line breaks.
+    /// </summary>
+    internal static List<string> WrapToWidth(string text, int width, int maxLines)
     {
-        if (width <= 0) return [];
-
         var result = new List<string>();
-        foreach (var rawLine in text.Split('\n'))
-        {
-            if (rawLine.Length == 0) { result.Add(""); continue; }
+        if (width <= 0 || maxLines <= 0) return result;
 
-            if (IsPrintableAscii(rawLine))
+        // Walks the text with IndexOf rather than Split('\n'), which would build every
+        // source line up front, the very work the limit exists to skip.
+        int lineStart = 0;
+        while (true)
+        {
+            int newline = text.IndexOf('\n', lineStart);
+            int lineEnd = newline < 0 ? text.Length : newline;
+            var rawLine = text.AsSpan(lineStart, lineEnd - lineStart);
+
+            if (rawLine.Length == 0)
+            {
+                result.Add("");
+                if (result.Count >= maxLines) return result;
+            }
+            else if (IsPrintableAscii(rawLine))
             {
                 // Pure ASCII fast path.
-                var rem = rawLine.AsSpan();
+                var rem = rawLine;
                 while (rem.Length > width)
                 {
                     result.Add(rem[..width].ToString());
+                    if (result.Count >= maxLines) return result;
                     rem = rem[width..];
                 }
                 result.Add(rem.ToString());
-                continue;
+                if (result.Count >= maxLines) return result;
             }
-
-            // General path: wrap between grapheme clusters, never inside one.
-            var sb   = new StringBuilder(width + 4);
-            var line = rawLine.AsSpan();
-            int col  = 0;
-            for (int i = 0; i < line.Length;)
+            else
             {
-                int length = NextCluster(line[i..], out int cw);
-                if (col + cw > width)
+                // General path: wrap between grapheme clusters, never inside one.
+                var sb   = new StringBuilder(width + 4);
+                int col  = 0;
+                for (int i = 0; i < rawLine.Length;)
+                {
+                    int length = NextCluster(rawLine[i..], out int cw);
+                    if (col + cw > width)
+                    {
+                        result.Add(sb.ToString());
+                        if (result.Count >= maxLines) return result;
+                        sb.Clear();
+                        col = 0;
+                    }
+                    sb.Append(rawLine.Slice(i, length));
+                    col += cw;
+                    i   += length;
+                }
+                if (sb.Length > 0 || col == 0)
                 {
                     result.Add(sb.ToString());
-                    sb.Clear();
-                    col = 0;
+                    if (result.Count >= maxLines) return result;
                 }
-                sb.Append(line.Slice(i, length));
-                col += cw;
-                i   += length;
             }
-            if (sb.Length > 0 || col == 0) result.Add(sb.ToString());
+
+            if (newline < 0) break;
+            lineStart = newline + 1;
         }
         return result;
     }
 
     /// <summary>
-    /// Where <see cref="WrapToWidth"/> would break <paramref name="text"/>: each line as a
+    /// Where <see cref="WrapToWidth(string, int)"/> would break <paramref name="text"/>: each line as a
     /// start index and length into <paramref name="text"/>, line breaks excluded. Styled
     /// text wraps with it, so the lines can be drawn span by span from the original string.
     /// </summary>
     /// <remarks>
-    /// The same rule as <see cref="WrapToWidth"/>, which stays a separate copy because it
+    /// The same rule as <see cref="WrapToWidth(string, int)"/>, which stays a separate copy because it
     /// is the plain <c>TextBlock</c>'s per-frame path; the two are pinned together by a
-    /// property test over arbitrary strings and widths.
+    /// property test over arbitrary strings and widths. <paramref name="maxLines"/> stops
+    /// it early, as in <see cref="WrapToWidth(string, int, int)"/>.
     /// </remarks>
-    internal static List<(int Start, int Length)> WrapRanges(string text, int width)
+    internal static List<(int Start, int Length)> WrapRanges(string text, int width, int maxLines = int.MaxValue)
     {
-        if (width <= 0) return [];
-
         var result = new List<(int Start, int Length)>();
+        if (width <= 0 || maxLines <= 0) return result;
+
         int lineStart = 0;
         while (true)
         {
@@ -468,7 +498,10 @@ public static class TextUtils
             {
                 // Every char a one-column cluster: fixed-width chunks, as WrapToWidth cuts them.
                 for (int start = 0; start < line.Length; start += width)
+                {
                     result.Add((lineStart + start, Math.Min(width, line.Length - start)));
+                    if (result.Count >= maxLines) return result;
+                }
             }
             else
             {
@@ -481,6 +514,7 @@ public static class TextUtils
                     if (col + cw > width)
                     {
                         result.Add((lineStart + start, i - start));
+                        if (result.Count >= maxLines) return result;
                         start = i;
                         col = 0;
                     }
@@ -490,6 +524,8 @@ public static class TextUtils
                 if (start < line.Length || col == 0) result.Add((lineStart + start, line.Length - start));
             }
 
+            if (result.Count >= maxLines) return result;
+
             if (newline < 0) break;
             lineStart = newline + 1;
         }
@@ -497,7 +533,7 @@ public static class TextUtils
     }
 
     /// <summary>
-    /// How many lines <see cref="WrapToWidth"/> would produce, and how wide the widest of
+    /// How many lines <see cref="WrapToWidth(string, int)"/> would produce, and how wide the widest of
     /// them would be, without building any of them.
     /// </summary>
     /// <remarks>
@@ -506,7 +542,7 @@ public static class TextUtils
     /// cost 320 bytes per <c>TextBlock</c> per frame for strings that were discarded and
     /// rebuilt by <c>Render</c> moments later.
     /// <para>
-    /// It must stay in agreement with <see cref="WrapToWidth"/>; the two are pinned
+    /// It must stay in agreement with <see cref="WrapToWidth(string, int)"/>; the two are pinned
     /// together by tests over a corpus of strings and widths.
     /// </para>
     /// </remarks>
