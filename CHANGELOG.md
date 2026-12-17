@@ -23,6 +23,12 @@ marked **Breaking**.
   the terminal is taken back, the frame redrawn, and `ResumeMsg` sent. Ctrl+Z reaches the
   model as a `KeyMsg`, so an app maps it to `Cmd.Suspend()` itself. Does nothing on
   Windows or on host streams.
+- `Spring`: a damped spring as a pure value for animation, in the style of `TextInputState`.
+  `Position`, `Velocity`, `Target`, `Stiffness` and `Damping` live in your model, `Step(TimeSpan)`
+  returns the next state from the exact solution of the equation (so any step length is
+  stable, and two half steps equal one whole one), and `IsSettled` tells you when to drop the
+  `Sub.Interval`. A settled spring snaps onto its target. Retarget with
+  `spring with { Target = x }`.
 
 ### Fixed
 
