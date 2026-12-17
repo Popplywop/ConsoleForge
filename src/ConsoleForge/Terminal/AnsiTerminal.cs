@@ -739,12 +739,12 @@ public sealed class AnsiTerminal : ITerminal
         try { DisableBracketedPaste(); } catch { /* ensure cleanup */ }
         try { ExitRawMode(); } catch { /* ensure cleanup */ }
         try { ExitAlternateScreen(); } catch { /* ensure cleanup */ }
-        // After ExitAlternateScreen: ?1049l restores saved cursor state on
-        // some terminals (VTE, tmux), which would re-hide a cursor shown
-        // while still on the alternate screen.
         // Before the cursor is shown, and in the same flush: a shape left behind outlives
         // the process, in the shell the user returns to.
         try { if (_cursorShapeSet) SetCursorShape(Shape.Default, blink: false); } catch { /* ensure cleanup */ }
+        // After ExitAlternateScreen: ?1049l restores saved cursor state on
+        // some terminals (VTE, tmux), which would re-hide a cursor shown
+        // while still on the alternate screen.
         try { SetCursorVisible(true); } catch { /* ensure cleanup */ }
 
         _sigwinchRegistration?.Dispose();
