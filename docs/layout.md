@@ -8,12 +8,14 @@ changes a size.
 ## Constraints
 
 A widget's `Width` and `Height` are each a <xref:ConsoleForge.Layout.SizeConstraint>. There
-are five:
+are seven:
 
 | Constraint | Meaning |
 |---|---|
 | `SizeConstraint.Fixed(n)` | Exactly `n` columns or rows. |
 | `SizeConstraint.Flex(weight)` | A share of what is left over, in proportion to `weight`. |
+| `SizeConstraint.Percent(n)` | `n` percent (0 to 100) of the container's whole extent, rounded down. |
+| `SizeConstraint.Ratio(a, b)` | `a / b` of the container's whole extent, rounded down. |
 | `SizeConstraint.Auto` | As much as the content wants. |
 | `SizeConstraint.Min(n, inner)` | `inner`, but never below `n`. |
 | `SizeConstraint.Max(n, inner)` | `inner`, but never above `n`. |
@@ -30,6 +32,20 @@ new Container(Axis.Horizontal, [
     new Container(Axis.Vertical, width: SizeConstraint.Flex(1),   children: [main]),
 ])
 ```
+
+`Percent` and `Ratio` take a share of the container's whole extent along the axis, not of
+what the fixed children leave over, and claim it in the same pass as `Fixed` children,
+before the flex children share the rest. `Min` and `Max` fold over them as over `Fixed`.
+`Percent(n)` is `Ratio(n, 100)`; `Percent` needs 0 to 100, `Ratio` a non-negative numerator
+no larger than a positive denominator, or `ArgumentOutOfRangeException` is thrown.
+
+If the claims add up to more than the container and any child is a percent or ratio, space
+goes to the children in order until it runs out, as with measured children, and no
+`LayoutConstraintException` is raised. Later children are clipped whatever their constraint:
+`Percent(100)` before `Fixed(3)` leaves the fixed child 0. A direct child
+of a scrolling container takes its share of the viewport, as a flex child does. Inside an
+`Auto`-sized widget there is no whole to take a share of along the axis it is summing, or
+where the space is unlimited, so a share measures as 0 there, as a flex child does.
 
 ## Auto needs IMeasurable
 

@@ -23,7 +23,7 @@ Built for developers who want the predictability of Bubble Tea in C#: no mutable
 - **Virtualized scrolling** — List and Table render only visible rows. 1,000 items costs the same as 20.
 - **Double-buffered renderer** — Cell-level diff with per-widget dirty tracking. Only changed cells hit the terminal.
 - **Margin & padding** — `Style.Padding(1)` and `Style.Margin(1)` enforced by the layout engine.
-- **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed` and `Flex` cover the rest.
+- **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed`, `Flex`, `Percent` and `Ratio` cover the rest.
 - **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`: editing, cursor movement and selection as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
 - **Spring animation** — `Spring` is a damped spring as a pure value: `Step(dt)` solves it exactly, so any frame time is stable, and a `Sub.Interval` runs only while it is not settled.
 - **Async commands** — `Cmd.Run`, `Cmd.Batch`, `Cmd.Sequence`, `Cmd.Tick`, and `Cmd.Debounce` / `Cmd.Throttle`, which rate-limit by key so a cmd built fresh in `Update` still coalesces.
@@ -131,6 +131,8 @@ Children declare `Width` and `Height` as `SizeConstraint`:
 ```csharp
 SizeConstraint.Fixed(24)        // exact columns/rows
 SizeConstraint.Flex(1)          // proportional share of free space
+SizeConstraint.Percent(30)      // 30% of the container's whole extent
+SizeConstraint.Ratio(1, 3)      // a third of the container's whole extent
 SizeConstraint.Auto             // shrink to content
 SizeConstraint.Min(10, inner)   // minimum bound
 SizeConstraint.Max(40, inner)   // maximum bound
@@ -166,7 +168,7 @@ leftovers, which is not a content size), so an `Auto` container of only flex chi
 child in a scrollable `Container`, along the axis that scrolls. And `Min`/`Max` fold over the measurement, so
 `Max(10, Auto)` is a content size capped at 10.
 
-`Container` runs a two-pass layout: fixed children first, then flex children share the remainder. Supports padding and margin:
+`Container` runs a two-pass layout: fixed, `Percent` and `Ratio` children first, then flex children share the remainder. Supports padding and margin:
 
 ```csharp
 new Container(Axis.Horizontal,

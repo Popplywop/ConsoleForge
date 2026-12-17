@@ -11,6 +11,10 @@ marked **Breaking**.
 
 ### Added
 
+- `SizeConstraint.Percent(n)` and `SizeConstraint.Ratio(a, b)`: a share of the container's
+  whole extent along the axis, rounded down, claimed with the `Fixed` children before flex
+  children share the rest. When the claims exceed the container they clip like measured
+  children instead of throwing. Out-of-range arguments throw `ArgumentOutOfRangeException`.
 - `Cmd.Exec(ProcessStartInfo, Func<ExecResult, IMsg>)` hands the terminal to another
   process — `$EDITOR`, `less`, a shell — and takes it back when the process exits: the
   app leaves raw mode and the alternate screen (or erases its inline viewport), runs the
