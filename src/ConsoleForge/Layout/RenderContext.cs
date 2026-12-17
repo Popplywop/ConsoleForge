@@ -43,12 +43,23 @@ public sealed class RenderContext : IRenderContext
     private List<RawEntry>? _rawRegions;     // current frame
     private List<RawEntry>? _prevRawRegions; // previous frame (cleanup + hash-skip)
 
-    // Hashes of payloads transmitted by Preload and not yet placed: the terminal holds
-    // their content, so their first appearance costs Place, not Encode. An entry is
-    // consumed by that first appearance; from then on the frame-to-frame tracking above
-    // takes over. Dropped on resize, with everything else the terminal is assumed to
-    // hold — the cost of being wrong is one re-upload.
-    private HashSet<int>? _held;
+    // Payloads the terminal holds that are not on screen: transmitted by Preload and not
+    // yet placed, or placed earlier and since gone (when the protocol keeps the content
+    // after its placement is deleted). Their next appearance costs Place, not Encode, and
+    // takes them out of the set; from then on the frame-to-frame tracking above covers
+    // them. Capped at HeldLimitBytes, oldest freed first. Freed on resize, with everything
+    // else the terminal is assumed to hold: the cost of being wrong is one re-upload.
+    private HeldPayloads? _held;
+
+    // Sequences freeing held content, written at the start of the next frame's raw
+    // payloads, ahead of any upload that reuses an id they free.
+    private StringBuilder? _pendingRelease;
+
+    /// <summary>
+    /// The most image data, in bytes, kept in the terminal for payloads that are off screen.
+    /// Instance state so tests can lower it; the framework never changes it.
+    /// </summary>
+    internal long HeldLimitBytes { get; set; } = HeldPayloads.DefaultLimitBytes;
 
     // Hashes of payloads the terminal reported it no longer holds — evicted past its
     // storage quota. The next frame encodes them in full, wherever the tracking above
@@ -168,7 +179,7 @@ public sealed class RenderContext : IRenderContext
             // Force raw regions to re-emit after resize — placed images are
             // cleared by the terminal when the viewport changes.
             _prevRawRegions = null;
-            _held           = null;
+            _held?.ReleaseAll(_pendingRelease ??= new StringBuilder());
         }
         else
         {
@@ -733,6 +744,12 @@ public sealed class RenderContext : IRenderContext
         //    existing placements rather than replacing them, so leaving the old position
         //    alone strands a copy of the image there. All cleanups go out before any
         //    placement below, so a delete cannot land on top of a placement just made.
+        //    Releases held back from a resize or a new context go first of all.
+        if (!relative && _pendingRelease is { Length: > 0 })
+        {
+            sb.Append(_pendingRelease);
+            _pendingRelease.Clear();
+        }
         if (!relative && _prevRawRegions is not null)
         {
             foreach (var prev in _prevRawRegions)
@@ -741,6 +758,11 @@ public sealed class RenderContext : IRenderContext
                 {
                     var cleanup = prev.Payload.Cleanup(prev.Region);
                     if (cleanup is not null) sb.Append(cleanup);
+
+                    // Gone from the screen, not moved: the terminal still holds what a
+                    // retained payload showed, so coming back costs a placement.
+                    if (prev.Payload is IRetainedPayload { CanBeKept: true } && !IsRawPayloadInFrame(prev.Hash))
+                        (_held ??= new HeldPayloads()).Add(prev.Hash, prev.Payload);
                 }
             }
         }
@@ -809,11 +831,15 @@ public sealed class RenderContext : IRenderContext
             }
         }
 
-        // A preloaded payload that appeared this frame is on screen now; the entry above
+        // A held payload that appeared this frame is on screen now; the entry above
         // served every copy of it, and the frame-to-frame tracking covers it from here.
         if (_held is { Count: > 0 } && _rawRegions is not null)
             foreach (var entry in _rawRegions)
                 _held.Remove(entry.Hash);
+
+        // After the placements: what is on screen is out of the set, so only off-screen
+        // content is ever freed.
+        if (!relative) _held?.TrimTo(HeldLimitBytes, sb);
 
         // A forgotten payload on screen was just re-encoded; one that is not will be when
         // it next appears, since it is then new to the frame-to-frame tracking anyway.
@@ -946,8 +972,11 @@ public sealed class RenderContext : IRenderContext
         var sequences = payload.Transmit(ColorProfile);
         if (sequences is null) return null;
 
-        (_held ??= new()).Add(hash);
-        return string.Concat(sequences);
+        var sb = new StringBuilder();
+        foreach (var seq in sequences) sb.Append(seq);
+        (_held ??= new HeldPayloads()).Add(hash, payload);
+        _held.TrimTo(HeldLimitBytes, sb);
+        return sb.ToString();
     }
 
     /// <summary>
@@ -1000,17 +1029,58 @@ public sealed class RenderContext : IRenderContext
     /// </remarks>
     public string? BuildRawCleanup()
     {
+        var sb = new StringBuilder();
+
         // After the final frame the current list holds it; before any Reset, so does prev.
         var entries = _rawRegions ?? _prevRawRegions;
-        if (entries is null || entries.Count == 0) return null;
-
-        var sb = new StringBuilder();
-        foreach (var entry in entries)
+        if (entries is not null)
         {
-            var cleanup = entry.Payload.Cleanup(entry.Region);
-            if (cleanup is not null) sb.Append(cleanup);
+            foreach (var entry in entries)
+            {
+                var cleanup = entry.Payload.Cleanup(entry.Region);
+                if (cleanup is not null) sb.Append(cleanup);
+            }
         }
+
+        // Content kept for images that left the screen is freed too, and forgotten: the
+        // terminal is being handed back, to the shell or to a process run by Cmd.Exec.
+        TakeHeldReleases(sb);
         return sb.Length == 0 ? null : sb.ToString();
+    }
+
+    /// <summary>Whether <see cref="TakeHeldReleases"/> would free anything.</summary>
+    internal bool HoldsReleasable => _held is { Bytes: > 0 } || _pendingRelease is { Length: > 0 };
+
+    /// <summary>
+    /// Append the sequences that free all held content to <paramref name="sb"/>, including
+    /// any still waiting for a frame, and forget it.
+    /// </summary>
+    internal void TakeHeldReleases(StringBuilder sb)
+    {
+        if (_pendingRelease is { Length: > 0 })
+        {
+            sb.Append(_pendingRelease);
+            _pendingRelease.Clear();
+        }
+        _held?.ReleaseAll(sb);
+    }
+
+    /// <summary>
+    /// Free <paramref name="releases"/> at the start of the next frame's raw payloads: what
+    /// a context the renderer discarded was still holding.
+    /// </summary>
+    internal void ReleaseNextFrame(string releases)
+    {
+        if (releases.Length > 0) (_pendingRelease ??= new StringBuilder()).Append(releases);
+    }
+
+    /// <summary>Whether a payload with <paramref name="hash"/> is in this frame, anywhere.</summary>
+    private bool IsRawPayloadInFrame(int hash)
+    {
+        if (_rawRegions is null) return false;
+        foreach (var cur in _rawRegions)
+            if (cur.Hash == hash) return true;
+        return false;
     }
 
     /// <summary>

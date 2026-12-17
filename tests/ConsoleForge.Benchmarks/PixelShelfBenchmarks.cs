@@ -17,8 +17,10 @@ using ConsoleForge.Widgets;
 ///   it, one <c>a=p</c> renewal per image.</item>
 ///   <item><b>Scrolling</b> — every image moved one column. One <c>a=p</c> per image,
 ///   never a re-upload.</item>
-///   <item><b>OneNew</b> — exactly one image is new this frame: one upload, one delete,
-///   and the rest as in Steady.</item>
+///   <item><b>OneNew</b> — one image differs from last frame: one delete, and the rest as
+///   in Steady. The two shelves alternate, so the new image is one that left the frame
+///   before: outside tmux the terminal still holds it and it costs one <c>a=p</c>; inside
+///   tmux nothing is kept, and it is uploaded again.</item>
 /// </list>
 /// </para>
 /// <para>

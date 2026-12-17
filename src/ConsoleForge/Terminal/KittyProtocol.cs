@@ -63,8 +63,10 @@ public static class KittyProtocol
     /// <summary>
     /// The per-image work that does not depend on where the image is drawn: its Kitty id,
     /// its base64 transmission text, and the control keys that declare its format.
+    /// <paramref name="PixelBytes"/> is what the terminal spends holding the decoded image,
+    /// four bytes a pixel; 0 when the size is unknown.
     /// </summary>
-    internal sealed record EncodedImage(uint ImageId, string Base64, string Format);
+    internal sealed record EncodedImage(uint ImageId, string Base64, string Format, long PixelBytes = 0);
 
     // Widgets are rebuilt every frame, so a payload is constructed every frame for
     // the same picture. Hashing and base64-encoding a poster costs tens of thousands
@@ -82,7 +84,17 @@ public static class KittyProtocol
     internal static EncodedImage GetEncoded(byte[] pngBytes) =>
         EncodedCache.GetValue(
             pngBytes,
-            static bytes => new EncodedImage(ImageIdFromBytes(bytes), Convert.ToBase64String(bytes), "f=100"));
+            static bytes => new EncodedImage(ImageIdFromBytes(bytes), Convert.ToBase64String(bytes), "f=100", PngPixelBytes(bytes)));
+
+    /// <summary>
+    /// Four bytes for each pixel the PNG's header declares, which is how terminals store a
+    /// decoded image; 0 for a header too short to read. The width and height are the first
+    /// fields of IHDR, the chunk the PNG format requires first, at bytes 16 and 20.
+    /// </summary>
+    internal static long PngPixelBytes(ReadOnlySpan<byte> png) =>
+        png.Length < 24 ? 0
+        : (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png[16..])
+          * System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png[20..]) * 4;
 
     internal static EncodedImage GetEncoded(RgbaImageData rgba)
     {
@@ -115,7 +127,8 @@ public static class KittyProtocol
         using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
             zlib.Write(pixels);
 
-        return new EncodedImage(id, Convert.ToBase64String(compressed.GetBuffer(), 0, (int)compressed.Length), format);
+        return new EncodedImage(id, Convert.ToBase64String(compressed.GetBuffer(), 0, (int)compressed.Length), format,
+            (long)rgba.Width * rgba.Height * 4);
     }
 
     /// <summary>
@@ -212,10 +225,11 @@ public static class KittyProtocol
 /// <summary>
 /// <see cref="IRawEscapePayload"/> implementation for the Kitty terminal graphics protocol.
 /// </summary>
-public sealed class KittyPayload : IRawEscapePayload
+public sealed class KittyPayload : IRawEscapePayload, IRetainedPayload
 {
     private readonly uint   _imageId;
     private readonly string _base64;
+    private readonly long   _pixelBytes;
     private readonly bool   _insideTmux;
     private readonly int    _paneRowOffset; // terminal rows above pane top (status bars)
     private readonly int    _paneColOffset; // terminal cols left of pane (split panes)
@@ -227,6 +241,7 @@ public sealed class KittyPayload : IRawEscapePayload
         _imageId       = encoded.ImageId;
         _base64        = encoded.Base64;
         _format        = encoded.Format;
+        _pixelBytes    = encoded.PixelBytes;
         // Declared capabilities win when supplied, so a caller states the mode rather than
         // inheriting whatever terminal the process happens to be running in. Only the
         // no-capabilities path falls back to probing the environment.
@@ -400,4 +415,15 @@ public sealed class KittyPayload : IRawEscapePayload
         string apc = $"\x1b_Ga=d,d=i,i={_imageId},p={PlacementId(region)},q=2\x1b\\";
         return _insideTmux ? WrapForTmux(apc) : apc;
     }
+
+    // Inside tmux the terminal's replies do not come back, so an image it evicted would be
+    // placed as a blank with nothing to say so: there an image is uploaded again on return.
+    bool IRetainedPayload.CanBeKept => !_insideTmux;
+
+    // Unknown pixel size (a PNG with a header too short to read): the upload's size stands in.
+    long IRetainedPayload.HeldBytes => _pixelBytes > 0 ? _pixelBytes : _base64.Length;
+
+    // d=I, uppercase: delete the image's data as well as its placements. Only called
+    // outside tmux (see CanBeKept), so the sequence is never DCS-wrapped.
+    string IRetainedPayload.Release() => $"\x1b_Ga=d,d=I,i={_imageId},q=2\x1b\\";
 }
