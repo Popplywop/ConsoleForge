@@ -57,7 +57,7 @@ public class SuspendTests
             stopped = terminal.Snapshot();
             rawWhileStopped = terminal.InRawMode;
             return true;
-        }, enableBracketedPaste: true);
+        }, enableBracketedPaste: true, enableFocusReporting: true);
         await terminal.WaitForFrames(1);
 
         var redrawn = terminal.WaitForWrite(w => w.Contains("back", StringComparison.Ordinal));
@@ -69,12 +69,14 @@ public class SuspendTests
         Assert.Equal(ScreenBuffer.Primary, stopped.ActiveScreen);
         Assert.True(stopped.Modes[25]);
         Assert.False(stopped.Modes[2004]);
+        Assert.False(stopped.Modes[1004]);
 
         var after = terminal.Snapshot();
         Assert.True(terminal.InRawMode);
         Assert.Equal(ScreenBuffer.Alternate, after.ActiveScreen);
         Assert.False(after.Modes[25]);
         Assert.True(after.Modes[2004]);
+        Assert.True(after.Modes[1004]);
         Assert.Single(seen.OfType<ResumeMsg>());
 
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));

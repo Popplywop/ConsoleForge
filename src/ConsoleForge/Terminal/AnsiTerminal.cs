@@ -95,6 +95,7 @@ public sealed class AnsiTerminal : ITerminal
 
     private bool _mouseEnabled;
     private bool _pasteEnabled;
+    private bool _focusReportingEnabled;
 
     // The Kitty keyboard flag stack is kept per screen, so the push has to be made, and
     // undone, separately on the main and the alternate screen.
@@ -572,6 +573,26 @@ public sealed class AnsiTerminal : ITerminal
         _out.Flush();
     }
 
+    // ── Focus ─────────────────────────────────────────────────────
+
+    /// <inheritdoc/>
+    public void EnableFocusReporting()
+    {
+        if (_focusReportingEnabled) return;
+        _focusReportingEnabled = true;
+        _out.Write("\x1b[?1004h");
+        _out.Flush();
+    }
+
+    /// <inheritdoc/>
+    public void DisableFocusReporting()
+    {
+        if (!_focusReportingEnabled) return;
+        _focusReportingEnabled = false;
+        _out.Write("\x1b[?1004l");
+        _out.Flush();
+    }
+
     // ── Input thread ─────────────────────────────────────────────────
 
     private void StartInputThread()
@@ -747,6 +768,7 @@ public sealed class AnsiTerminal : ITerminal
         }
         try { DisableMouse(); } catch { /* ensure cleanup */ }
         try { DisableBracketedPaste(); } catch { /* ensure cleanup */ }
+        try { DisableFocusReporting(); } catch { /* ensure cleanup */ }
         try { ExitRawMode(); } catch { /* ensure cleanup */ }
         try { ExitAlternateScreen(); } catch { /* ensure cleanup */ }
         // Before the cursor is shown, and in the same flush: a shape left behind outlives

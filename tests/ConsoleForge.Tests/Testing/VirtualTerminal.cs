@@ -203,6 +203,18 @@ public sealed class VirtualTerminal : ITerminal
         }
     }
 
+    /// <summary>Sets mode 1004, as <c>AnsiTerminal</c> does.</summary>
+    public void EnableFocusReporting()
+    {
+        lock (_screenGate) _screen.SetDecMode(1004, true);
+    }
+
+    /// <summary>Clears mode 1004.</summary>
+    public void DisableFocusReporting()
+    {
+        lock (_screenGate) _screen.SetDecMode(1004, false);
+    }
+
     /// <summary>True between <see cref="EnableBracketedPaste"/> and <see cref="DisableBracketedPaste"/>.</summary>
     public bool BracketedPasteEnabled { get; private set; }
 
@@ -286,7 +298,7 @@ public sealed class VirtualTerminal : ITerminal
         // What AnsiTerminal.Dispose also undoes on the terminal itself.
         lock (_screenGate)
         {
-            foreach (var mode in (int[])[1003, 1000, 1006, 2004]) _screen.SetDecMode(mode, false);
+            foreach (var mode in (int[])[1003, 1000, 1006, 1004, 2004]) _screen.SetDecMode(mode, false);
             _screen.SetDecMode(25, true);
         }
 

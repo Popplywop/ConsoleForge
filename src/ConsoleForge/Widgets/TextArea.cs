@@ -59,6 +59,18 @@ public sealed record TextArea : IFocusable
     /// </summary>
     public int MaxLines { get; init; }
 
+    /// <summary>
+    /// Shape of the terminal cursor while the area has focus. <see cref="CursorShape.Default"/>
+    /// leaves it to the terminal's own setting.
+    /// </summary>
+    public CursorShape CursorShape { get; init; } = CursorShape.Default;
+
+    /// <summary>
+    /// Whether the terminal cursor blinks while the area has focus. Has no effect with
+    /// <see cref="CursorShape.Default"/>.
+    /// </summary>
+    public bool CursorBlink { get; init; }
+
     // ── Constructors ─────────────────────────────────────────────────────────
 
     /// <summary>Object-initializer constructor; all properties default.</summary>
@@ -186,7 +198,11 @@ public sealed record TextArea : IFocusable
             }
 
             if (HasFocus && lineIdx == CursorRow)
-                ctx.SetCursorDescriptor(new(true, region.Col + cursorCol - scroll, absRow));
+                ctx.SetCursorDescriptor(new(true, region.Col + cursorCol - scroll, absRow)
+                {
+                    Shape = CursorShape,
+                    Blink = CursorBlink,
+                });
         }
     }
 }

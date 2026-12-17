@@ -69,7 +69,7 @@ public class ExecTests
             during = terminal.Snapshot();
             rawDuring = terminal.InRawMode;
             return new ExecResult(3, null);
-        }, enableMouse: true, enableBracketedPaste: true);
+        }, enableMouse: true, enableBracketedPaste: true, enableFocusReporting: true);
         await terminal.WaitForFrames(1);
 
         var redrawn = terminal.WaitForWrite(w => w.Contains("exit:3", StringComparison.Ordinal));
@@ -82,6 +82,7 @@ public class ExecTests
         Assert.True(during.Modes[25]);     // cursor shown
         Assert.False(during.Modes[1000]);  // no mouse reports
         Assert.False(during.Modes[2004]);  // no bracketed paste
+        Assert.False(during.Modes[1004]);  // no focus reports
 
         var after = terminal.Snapshot();
         Assert.True(terminal.InRawMode);
@@ -89,6 +90,7 @@ public class ExecTests
         Assert.False(after.Modes[25]);
         Assert.True(after.Modes[1000]);
         Assert.True(after.Modes[2004]);
+        Assert.True(after.Modes[1004]);
         Assert.Equal("exit:3", Rows(terminal)[0]);
         Assert.Equal(new ExecResult(3, null), Assert.Single(results));
 

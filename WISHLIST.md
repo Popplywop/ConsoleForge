@@ -132,6 +132,15 @@ subscription keeps running in a background tab. Terminals report it with mode `?
 `CSI I` / `CSI O`, and `TerminalFocusChangedMsg(bool Focused)`. The name keeps it apart
 from `FocusRequestedMsg`, which is about widgets.
 
+**Landed (Unreleased):** `App.Run(..., enableFocusReporting: true)`, as proposed, wired
+like `enableBracketedPaste`: on at start, off at exit, on an exception and in
+`AnsiTerminal.Dispose`, and off before and on again after `Cmd.Exec` and `Cmd.Suspend`.
+It works in an inline viewport and on host streams. The decoder yields a new public
+`FocusInputEvent` carrying the `TerminalFocusChangedMsg`, which goes to `Update` through
+the filter; the framework does nothing else with it. `CSI I` and `CSI O` take no
+parameters, so `CSI 1 I` is not a focus report. `ITerminal` gains
+`EnableFocusReporting` and `DisableFocusReporting`, default no-ops.
+
 ### 19. A message filter before `Update`
 
 Some policies apply to every message: confirm before a `Cmd.Quit` lands, drop mouse
@@ -300,6 +309,15 @@ squiggles.
 **Proposal:** `Style.UnderlineStyle` and `Style.UnderlineColor`, degraded through
 `ColorProfile` like other colours, and dropped to a plain underline where unsupported.
 
+**Partly landed (Unreleased):** `Style.Underline(UnderlineStyle)` with
+`UnderlineStyle { Single, Double, Curly, Dotted, Dashed }`, an overload next to
+`Underline(bool)`, not a separate property: the style is part of the underline, so
+`Underline(false)` and `UnsetUnderline` clear it and `Inherit` carries it. It sits in three
+spare bits of the style's flags, so the struct, its equality and the style caches are
+unchanged. `Single` is `SGR 4` as before; the others are `4:2` to `4:5` at `Ansi256` and
+`TrueColor`, and plain `4` at `Ansi` and `NoColor`, where a terminal may misread the colon
+form. Still open: `Style.UnderlineColor` (`SGR 58`).
+
 ### 26. Cursor shape
 
 `CursorDescriptor` places the hardware cursor but cannot shape it, so a text field cannot
@@ -310,15 +328,17 @@ a shape and blink.
 with `DECSCUSR`, and reset to the terminal default on exit, as cursor visibility already
 is.
 
-**Partly landed (Unreleased):** `CursorDescriptor` has `Shape` (`CursorShape.Default`,
+**Landed (Unreleased):** `CursorDescriptor` has `Shape` (`CursorShape.Default`,
 `Block`, `Underline`, `Bar`) and `Blink` as `init` properties, not positional parameters,
 so the constructor and deconstruction keep their binary shape. `Default` is the terminal's
 own cursor, and `Blink` means nothing with it. `ITerminal.SetCursorShape` has a default
 that does nothing; `AnsiTerminal` buffers `CSI Ps SP q` inside the frame's synchronized
 update. `Renderer` sends it only when a visible cursor's shape differs from what it last
 sent, so an app that never sets one sends nothing, and restores the default on exit, after
-an exception, around `Cmd.Exec` and `Cmd.Suspend`, and from `AnsiTerminal.Dispose`. Still
-open: `Shape` and `Blink` on `TextInput` and `TextArea`.
+an exception, around `Cmd.Exec` and `Cmd.Suspend`, and from `AnsiTerminal.Dispose`.
+`TextInput` and `TextArea` take `CursorShape` and `CursorBlink` as `init` properties (not
+constructor parameters, not on the state reducers) and pass them to the cursor they place
+while focused; neither widget draws a cursor cell of its own.
 
 ### 27. Clipboard
 
@@ -571,10 +591,12 @@ What each gap turned out to be, and what shipped.
 | Unreleased | Item 28, partly: sizes could only be exact, a flex share or content, so "a third of the width" took arithmetic by the caller. `SizeConstraint.Percent` and `Ratio` take a share of the container's whole extent in `LayoutSolver`. `Justify` and `Gap` are still open. |
 | Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
 | Unreleased | Policies that apply to every message, such as confirming before a `Cmd.Quit` lands, were a case at the top of `Update` (item 19). `App.Run` takes an optional `filter` that passes, replaces or drops each message before `Update`, quit included. |
+| Unreleased | An app could not tell that its terminal window had lost focus (item 18). `App.Run(..., enableFocusReporting: true)` enables mode 1004 and `InputDecoder` reads `CSI I` / `CSI O`; `TerminalFocusChangedMsg(bool Focused)` reaches `Update`. |
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
-| Unreleased | A cursor's shape could not be set (item 26, first slice): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` do not expose it yet. |
+| Unreleased | A cursor's shape could not be set (item 26): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` take `CursorShape` and `CursorBlink`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
 | Unreleased | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams. Reading the clipboard and copy and cut in the text reducers stay open. |
+| Unreleased | Only a plain underline could be drawn, so an editor-style error squiggle was out of reach (item 25, partly). `Style.Underline(UnderlineStyle)` draws double, curly, dotted and dashed underlines with `SGR 4:n`, dropped to a plain underline below `Ansi256`. The underline colour stays open. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
 | Unreleased | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |
 | Unreleased | There was no supported way to trace a running program, since stdout belongs to the renderer (first part of item 30). `TraceLog.ToFile` sends `Trace` output to a file, one timestamped, flushed line at a time. The guard against writes to `Console.Out` is still open. |

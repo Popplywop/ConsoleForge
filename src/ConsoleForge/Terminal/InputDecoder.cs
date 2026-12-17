@@ -273,7 +273,11 @@ internal sealed class InputDecoder
             case 't':
                 if (TryParseSizeReport(fields, out var size)) output.Add(size);
                 return;
-            // 'I' / 'O' are focus reports: not requested, dropped.
+            case 'I' or 'O':
+                // Focus reports carry no parameters; "CSI 1 I" and the like are something else.
+                if (body.Length == 0)
+                    output.Add(new FocusInputEvent(new TerminalFocusChangedMsg(fin == 'I')));
+                return;
         }
     }
 
