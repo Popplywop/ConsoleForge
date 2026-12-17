@@ -252,6 +252,24 @@ await App.Run(model, enableBracketedPaste: true);
 case PasteMsg paste => (this with { Input = Input.Insert(paste.Text) }, null),
 ```
 
+## Filtering Messages
+
+`App.Run` takes an optional `filter` that sees every message before `Update` does. Return the
+message to pass it on, another message to replace it, or null to drop it. A dropped message causes
+no `Update`, no command and no redraw. `QuitMsg` goes through it too, so a quit can be held back
+until the user confirms:
+
+```csharp
+await App.Run(model, filter: (m, msg) =>
+    msg is QuitMsg && ((Editor)m).Dirty ? new ConfirmQuitMsg() : msg);
+```
+
+The filter must be pure: it receives the model and cannot change it. A replacement is not filtered
+again. Messages the loop handles itself (batch and sequence dispatch, debounce and throttle,
+`Cmd.Exec`, `Cmd.Suspend`) are not shown to it; the messages a batch delivers are. The app still
+ends when the terminal's input closes, and still resizes when the window does, whatever the filter
+does with `InputClosedMsg` and `WindowResizeMsg`.
+
 ## Inline Mode
 
 By default an app takes the whole terminal on the alternate screen. A CLI that shows a

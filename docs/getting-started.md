@@ -77,6 +77,18 @@ await App.Run(
     enableBracketedPaste: true); // a paste arrives as one PasteMsg, not as keystrokes
 ```
 
+`filter` runs before every `Update`. It gets the current model and the message, and returns the
+message to pass it on, another message to replace it, or null to drop it. A quit can be held back
+the same way, to confirm it first:
+
+```csharp
+await App.Run(model, filter: (m, msg) =>
+    msg is QuitMsg && ((HelloModel)m).Count > 0 ? new AskQuitMsg() : msg);
+```
+
+It must be pure: it sees the model but cannot change it, so `Update` stays the only place state
+changes. Messages the loop handles itself, such as batch dispatch, never reach it.
+
 ## Dropping the switch statement
 
 Once `Update` grows past a handful of cases, `ConsoleForge.SourceGen` can generate the dispatch. Mark the

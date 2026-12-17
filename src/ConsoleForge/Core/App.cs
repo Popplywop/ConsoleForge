@@ -34,6 +34,7 @@ public sealed class App
     private readonly Renderer _renderer = new();
     private TimeProvider _time = TimeProvider.System;
     private Viewport _viewport = Viewport.FullScreen;
+    private Func<IModel, IMsg, IMsg?>? _filter;
 
     /// <summary>The rows the app draws on a terminal <paramref name="terminalHeight"/> rows tall.</summary>
     private int ViewHeight(int terminalHeight) => _viewport.RowsOn(terminalHeight);
@@ -67,6 +68,25 @@ public sealed class App
     /// Where to draw. Defaults to <see cref="Viewport.FullScreen"/>, the alternate screen;
     /// <see cref="Viewport.Inline"/> draws a few rows under the shell prompt instead.
     /// </param>
+    /// <param name="filter">
+    /// Called on the event loop with the current model and each message that would reach
+    /// <c>Update</c>, before it does. Return the message to pass it on, another message to
+    /// replace it, or null to drop it: a dropped message causes no <c>Update</c>, no
+    /// command and no redraw. A replacement is handled as whatever it is and is not
+    /// filtered again. <see cref="QuitMsg"/> is filtered before the loop acts on it, so
+    /// returning null holds a quit back (to confirm it first, say). The loop's own
+    /// messages, which never reach the model (batch and sequence dispatch, debounce and
+    /// throttle, <see cref="Cmd.Exec"/>, <see cref="Cmd.Suspend"/>, graphics replies), are
+    /// not filtered; the messages a batch or sequence delivers are. Dropping
+    /// <see cref="InputClosedMsg"/> does not keep the app alive, and dropping
+    /// <see cref="WindowResizeMsg"/> keeps it from the model only: the screen is still
+    /// redrawn at the new size.
+    /// <para>
+    /// The filter must be pure: it cannot change state, so it does not open a second update
+    /// path. It sees the model, never replaces it. An exception it throws is handled as one
+    /// from <c>Update</c> is. With no filter, messages are not touched.
+    /// </para>
+    /// </param>
     /// <exception cref="ArgumentException">
     /// <paramref name="enableMouse"/> with an inline <paramref name="viewport"/>, which
     /// cannot map mouse reports to its rows.
@@ -79,7 +99,8 @@ public sealed class App
         bool enableMouse = false,
         TimeProvider? timeProvider = null,
         bool enableBracketedPaste = false,
-        Viewport? viewport = null)
+        Viewport? viewport = null,
+        Func<IModel, IMsg, IMsg?>? filter = null)
     {
         viewport ??= Viewport.FullScreen;
         if (viewport.IsInline && enableMouse)
@@ -90,6 +111,7 @@ public sealed class App
         var program = new App
         {
             _viewport = viewport,
+            _filter = filter,
             _theme = theme ?? Theme.Default,
             _enableMouse = enableMouse,
             _enableBracketedPaste = enableBracketedPaste,
@@ -238,13 +260,25 @@ public sealed class App
                 {
                     while (true)
                     {
-                        if (msg is QuitMsg) goto quit;
+                        var replaced = false;
 
                         if (msg is InputClosedMsg)
                         {
                             if (_inputClosed) goto next; // completion and a failed write can both report it
+                            // Before the filter: that the app ends is the framework's rule,
+                            // and a filter that drops the message must not undo it.
                             closedDeadline = BeginInputClosed();
                         }
+
+                        if (_filter is not null && !IsLoopOwned(msg, container: true))
+                        {
+                            var passed = ApplyFilter(msg, currentModel);
+                            if (passed is null) goto next;
+                            replaced = !ReferenceEquals(passed, msg);
+                            msg = passed;
+                        }
+
+                        if (msg is QuitMsg) goto quit;
 
                         // A run of resizes is drawn once, at its end — but before anything
                         // else, so every other message still sees the resize it followed.
@@ -265,8 +299,17 @@ public sealed class App
                             }
                             else
                             {
-                                foreach (var m in inner)
+                                foreach (var child in inner)
                                 {
+                                    // A replacement is not filtered again, whatever it carries.
+                                    var m = child;
+                                    if (_filter is not null && !replaced && !IsLoopOwned(m, container: false))
+                                    {
+                                        var passed = ApplyFilter(m, currentModel);
+                                        if (passed is null) continue;
+                                        m = passed;
+                                    }
+
                                     if (m is QuitMsg) goto quit;
                                     if (m is not WindowResizeMsg) DrawPendingResize(currentModel);
                                     if (TryHandleLoopMsg(m)) continue;
@@ -577,6 +620,33 @@ public sealed class App
         {
             _channel.Writer.TryWrite(new FocusRequestedMsg(key));
         }
+    }
+
+    /// <summary>
+    /// Whether the loop consumes <paramref name="msg"/> itself, so the model never sees it
+    /// and the filter does not either. Every message type the framework keeps internal is one,
+    /// recognised by that rather than from a list: a type missing from a list would reach the
+    /// filter, and one that drops what it does not know would silently lose the command.
+    /// A <see cref="BatchMsg"/> or <see cref="SequenceMsg"/> is a container only where
+    /// <paramref name="container"/> is set, as the loop receives it; nested in another, it
+    /// reaches <c>Update</c> like any message.
+    /// </summary>
+    internal static bool IsLoopOwned(IMsg msg, bool container) => msg switch
+    {
+        BatchMsg or SequenceMsg => container,
+        _ => msg.GetType() is { IsVisible: false } type && type.Assembly == typeof(App).Assembly,
+    };
+
+    /// <summary>
+    /// Run the filter. A resize the filter drops or replaces still happens: the model not
+    /// hearing of it does not change the size of the screen.
+    /// </summary>
+    private IMsg? ApplyFilter(IMsg msg, IModel model)
+    {
+        var result = _filter!(model, msg);
+        if (msg is WindowResizeMsg && !ReferenceEquals(result, msg))
+            _resizePending = true;
+        return result;
     }
 
     private bool TryHandleLoopMsg(IMsg msg)

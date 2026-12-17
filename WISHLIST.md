@@ -142,6 +142,15 @@ motion in a state that ignores it, log everything. Today each one is a case at t
 `Update`; returning null drops the message. It cannot change state, so it does not open a
 second update path.
 
+**Landed (Unreleased):** `App.Run(..., filter: Func<IModel, IMsg, IMsg?>)`, as proposed.
+It runs on the event loop with the current model, once per message that would reach
+`Update`; a replacement is not filtered again. `QuitMsg` goes through it, so null holds a
+quit back. Not filtered: the loop's own messages (batch, sequence, rate-limit, preload,
+print-above, exec, suspend, graphics-reply and work-drained), though the messages a batch
+or sequence delivers are. `InputClosedMsg` is shown to the filter, but the app ends
+whatever it returns (item 34); a dropped `WindowResizeMsg` still resizes and redraws.
+Adding the parameter is binary-breaking for callers compiled against the old signature.
+
 ### 20. Run over streams other than the console
 
 `ITerminal` is an abstraction, but the only implementations talk to the process
@@ -537,6 +546,7 @@ What each gap turned out to be, and what shipped.
 | 0.7.0 | A ConsoleForge program could only be a full-screen app (items 14, 15). `Viewport.Inline` draws a few rows under the prompt, sized to content or fixed, leaves the last frame in scrollback, and survives resizes on terminals that re-wrap rows and ones that cut them; `Cmd.Println` prints permanent lines above it. |
 | 0.7.0 | A container with more `Auto` children than rows collapsed every child but the last to height 0, so ten one-row `TextBlock`s in four rows showed only the tenth (item 35). `LayoutSolver` now gives space out in order and clips what is left, as a single long `TextBlock` does. |
 | Unreleased | An app could not open `$EDITOR`, `less` or a shell without reaching past `ITerminal` (item 16). `Cmd.Exec` hands the terminal to the process and takes it back, sending an `ExecResult` with the exit code or why it did not start. |
+| Unreleased | Policies that apply to every message, such as confirming before a `Cmd.Quit` lands, were a case at the top of `Update` (item 19). `App.Run` takes an optional `filter` that passes, replaces or drops each message before `Update`, quit included. |
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
 | Unreleased | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams. Reading the clipboard and copy and cut in the text reducers stay open. |
