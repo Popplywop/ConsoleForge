@@ -25,6 +25,7 @@ Built for developers who want the predictability of Bubble Tea in C#: no mutable
 - **Margin & padding** — `Style.Padding(1)` and `Style.Margin(1)` enforced by the layout engine.
 - **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed`, `Flex`, `Percent` and `Ratio` cover the rest.
 - **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`: editing, cursor movement and selection as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
+- **Spring animation** — `Spring` is a damped spring as a pure value: `Step(dt)` solves it exactly, so any frame time is stable, and a `Sub.Interval` runs only while it is not settled.
 - **Async commands** — `Cmd.Run`, `Cmd.Batch`, `Cmd.Sequence`, `Cmd.Tick`, and `Cmd.Debounce` / `Cmd.Throttle`, which rate-limit by key so a cmd built fresh in `Update` still coalesces.
 - **Subscriptions** — `Sub.Interval`, `Sub.FromAsyncEnumerable`, `Sub.FromObservable` for continuous data streams.
 
@@ -598,6 +599,11 @@ public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() =>
 Nested components declare theirs the same way, and the root composes them —
 `Sub.Batch(own, Component.Subscriptions("page", Page), …)` keys each child's under its
 prefix (`"page/spinner"`).
+
+For animation, keep a `Spring` in the model, call `Step` on each timer message, and declare
+the `Sub.Interval` only while `spring.IsSettled` is false; retarget with
+`spring with { Target = x }`. See
+[Commands and subscriptions](docs/commands-and-subscriptions.md#animation).
 
 ## Samples
 
