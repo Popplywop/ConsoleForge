@@ -89,6 +89,42 @@ subscription on every frame.
 | `Sub.FromObservable(observable)` | Any `IObservable<IMsg>`. |
 | `Sub.Map(sub, fn)` | Another subscription's messages, transformed. |
 
+### Animation
+
+A `Spring` is a pure value in your model that moves toward its `Target` each time you
+`Step` it. Declare the frame timer only while it has somewhere to go, and the subscription
+stops by itself when the spring settles, so an idle app draws nothing:
+
+<!-- doccheck: snippet -->
+```csharp
+public sealed record FrameMsg : IMsg;
+
+public sealed record Loader(Spring Bar, double Done) : IModel, IHasSubscriptions
+{
+    static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(16);
+
+    public ICmd? Init() => null;
+
+    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    {
+        FrameMsg => (this with { Bar = Bar.Step(Frame) }, null),
+        // Retargeting keeps the position and velocity, so the bar bends toward 80.
+        KeyMsg => (this with { Bar = Bar with { Target = 80 } }, null),
+        _ => (this, null),
+    };
+
+    public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() =>
+        Bar.IsSettled ? [] : [("bar", Sub.Interval(Frame, _ => new FrameMsg()))];
+
+    public IWidget View() => new ProgressBar(Bar.Position);
+}
+```
+
+`Step` solves the spring's equation exactly instead of integrating it, so a late frame
+cannot destabilise it, and splitting a step in two gives the same result. Stiffness and
+damping set the feel; damping of `2 * Math.Sqrt(Stiffness)` is the fastest approach with no
+overshoot, and anything lower rings. Zero damping never settles.
+
 ### Subscriptions of nested components
 
 Only the root model is asked for subscriptions. A component implements

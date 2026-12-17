@@ -11,13 +11,6 @@ marked **Breaking**.
 
 ### Added
 
-- `Cmd.SetClipboard(string)` puts text on the system clipboard through the terminal, with
-  OSC 52, so it also sets the clipboard of the client over SSH or host streams. It is
-  best effort: terminals do not report whether they accepted it, some ask the user or
-  refuse, tmux needs `set -g set-clipboard on`, and some limit the size. It reaches no
-  model and draws no frame. `ITerminal.SetClipboard` is a new member with a default that
-  does nothing. Reading the clipboard and copy and cut in the text reducers are still open
-  (wishlist item 27).
 - `Cmd.Exec(ProcessStartInfo, Func<ExecResult, IMsg>)` hands the terminal to another
   process — `$EDITOR`, `less`, a shell — and takes it back when the process exits: the
   app leaves raw mode and the alternate screen (or erases its inline viewport), runs the
@@ -25,11 +18,31 @@ marked **Breaking**.
   `ExecResult`, which carries the exit code or the `Error` that kept the process from
   starting. Not started on a terminal over host streams, whose client the process could
   never reach.
+- `Cmd.SetClipboard(string)` puts text on the system clipboard through the terminal, with
+  OSC 52, so it also sets the clipboard of the client over SSH or host streams. It is
+  best effort: terminals do not report whether they accepted it, some ask the user or
+  refuse, tmux needs `set -g set-clipboard on`, and some limit the size. It reaches no
+  model and draws no frame. `ITerminal.SetClipboard` is a new member with a default that
+  does nothing. Reading the clipboard and copy and cut in the text reducers are still open
+  (wishlist item 27).
 - `Cmd.Suspend()` and `ResumeMsg`: suspend the app as Ctrl+Z suspends a program in the
   shell. The terminal is restored, the process group stopped (SIGSTOP), and after `fg`
   the terminal is taken back, the frame redrawn, and `ResumeMsg` sent. Ctrl+Z reaches the
   model as a `KeyMsg`, so an app maps it to `Cmd.Suspend()` itself. Does nothing on
   Windows or on host streams.
+- `Spring`: a damped spring as a pure value for animation, in the style of `TextInputState`.
+  `Position`, `Velocity`, `Target`, `Stiffness` and `Damping` live in your model, `Step(TimeSpan)`
+  returns the next state from the exact solution of the equation (so any step length is
+  stable, and two half steps equal one whole one), and `IsSettled` tells you when to drop the
+  `Sub.Interval`. A settled spring snaps onto its target. Retarget with
+  `spring with { Target = x }`.
+
+### Changed
+
+- A frame sends less. Cells in the same style share one opening escape sequence and one
+  reset instead of carrying a pair each. Measured with the dark theme: a full 80x24 frame
+  went from 73,119 to 2,116 characters, and moving the selection in a 40x24 list from
+  3,132 to 168. The screen is unchanged.
 
 ### Fixed
 
