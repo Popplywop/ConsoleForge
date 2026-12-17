@@ -39,6 +39,26 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
     /// <summary>Child widgets in declaration order.</summary>
     public IReadOnlyList<IWidget> Children { get; init; } = [];
 
+    /// <summary>
+    /// Empty cells between each pair of neighbouring children along <see cref="Direction"/>;
+    /// none before the first or after the last. 0 by default.
+    /// </summary>
+    /// <remarks>
+    /// Gaps come off the container's space before children are sized, so flex children share
+    /// what fixed sizes and gaps leave. <c>Percent</c> and <c>Ratio</c> stay a share of the
+    /// whole extent. A child of size zero is still a child: it has a gap on each side. The
+    /// gap shows the container's own background; nothing is drawn into it. In a scrollable
+    /// container the gaps are part of the content and scroll with it.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    public int Gap
+    {
+        get => _gap;
+        init => _gap = value >= 0 ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "Gap cannot be negative.");
+    }
+    private readonly int _gap;
+
     // ── IWidget ─────────────────────────────────────────────────────────────
     /// <inheritdoc/>
     public SizeConstraint Width  { get; init; } = SizeConstraint.Flex(1);
@@ -120,6 +140,8 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
                 mCross = horizontal ? st.MarginTop  + st.MarginBottom : st.MarginLeft + st.MarginRight;
             }
 
+            // The gap before this child is already spent when it is measured.
+            if (i > 0) along += Gap;
             int alongLeft = Math.Max(0, alongAvail - along - mAlong);
             int crossRoom = Math.Max(0, crossAvail - mCross);
 
@@ -185,16 +207,16 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
                 LayoutSolver.ResolveSizes(
                     Children, Direction, availO,
                     crossAvailable: isHO ? region.Height : region.Width,
-                    includeMargins: false, throwWhenImpossible: false, resO, Scrollable);
+                    includeMargins: false, throwWhenImpossible: false, resO, Scrollable, Gap);
 
                 int curO = (isHO ? region.Col : region.Row)
-                         - (Scrollable ? LayoutSolver.ClampScroll(ScrollOffset, resO, availO) : 0);
+                         - (Scrollable ? LayoutSolver.ClampScroll(ScrollOffset, resO, availO, Gap) : 0);
                 for (var i = 0; i < Children.Count; i++)
                 {
-                    int sz = Math.Max(0, resO[i]); if (sz == 0) { curO += sz; continue; }
+                    int sz = Math.Max(0, resO[i]); if (sz == 0) { curO += Gap; continue; }
                     Region cr = isHO ? new Region(curO, region.Row, sz, region.Height)
                                      : new Region(region.Col, curO, region.Width, sz);
-                    curO += sz;
+                    curO += sz + Gap;
                     RenderChild(ctx, Children[i], cr, region);
                 }
                 return; // ← fast path exits here
@@ -218,15 +240,15 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
         LayoutSolver.ResolveSizes(
             Children, Direction, avail,
             crossAvailable: isH ? lH : lW,
-            includeMargins: true, throwWhenImpossible: false, resolved, Scrollable);
+            includeMargins: true, throwWhenImpossible: false, resolved, Scrollable, Gap);
 
         // Scrolled children must stop at the padding, not the container's edge.
         var viewCtx = Scrollable ? new SubRenderContext(ctx, lReg) : ctx;
-        int cur = (isH ? lCol : lRow) - (Scrollable ? LayoutSolver.ClampScroll(ScrollOffset, resolved, avail) : 0);
+        int cur = (isH ? lCol : lRow) - (Scrollable ? LayoutSolver.ClampScroll(ScrollOffset, resolved, avail, Gap) : 0);
         int cross = isH ? lH : lW, crossO = isH ? lRow : lCol;
         for (var i = 0; i < Children.Count; i++)
         {
-            int ts = Math.Max(0, resolved[i]); if (ts == 0) { cur += ts; continue; }
+            int ts = Math.Max(0, resolved[i]); if (ts == 0) { cur += Gap; continue; }
             var cs = Children[i].Style;
             int mS = cs.HasMargin ? (isH ? cs.MarginLeft   : cs.MarginTop)    : 0;
             int mE = cs.HasMargin ? (isH ? cs.MarginRight  : cs.MarginBottom) : 0;
@@ -235,7 +257,7 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
             Region cr = isH
                 ? new Region(cur + mS, crossO + cS, Math.Max(0, ts - mS - mE), Math.Max(0, cross - cS - cE))
                 : new Region(crossO + cS, cur + mS, Math.Max(0, cross - cS - cE), Math.Max(0, ts - mS - mE));
-            cur += ts;
+            cur += ts + Gap;
             RenderChild(viewCtx, Children[i], cr, lReg);
         }
     }

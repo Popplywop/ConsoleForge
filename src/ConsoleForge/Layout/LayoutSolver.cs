@@ -48,8 +48,14 @@ internal static class LayoutSolver
     /// there is to scroll — and an <c>Auto</c> child is measured without an along-axis
     /// limit. Flex children still share only what the viewport has left.
     /// </param>
+    /// <param name="gap">
+    /// Empty cells between each pair of neighbouring children, none at either end. They are
+    /// taken off the space before flex children share it, and are not part of any child's
+    /// size: callers step by <c>size + gap</c> when placing. <c>Percent</c> and <c>Ratio</c>
+    /// are still a share of <paramref name="available"/>, not of what the gaps leave.
+    /// </param>
     /// <exception cref="LayoutConstraintException">
-    /// Fixed children cannot fit and there is no flex child to give up space.
+    /// Fixed children and gaps cannot fit and there is no flex child to give up space.
     /// </exception>
     internal static void ResolveSizes(
         IReadOnlyList<IWidget> children,
@@ -59,9 +65,11 @@ internal static class LayoutSolver
         bool includeMargins,
         bool throwWhenImpossible,
         Span<int> sizes,
-        bool scrollable = false)
+        bool scrollable = false,
+        int gap = 0)
     {
         bool horizontal = axis == Axis.Horizontal;
+        int gapTotal = TotalGap(gap, children.Count);
         int totalFixed = 0, totalFlexWeight = 0;
         bool anyMeasured = false, anyBoundedFlex = false;
 
@@ -115,7 +123,7 @@ internal static class LayoutSolver
             }
         }
 
-        int freeSpace = Math.Max(0, available - totalFixed);
+        int freeSpace = Math.Max(0, available - totalFixed - gapTotal);
         if (anyBoundedFlex)
             DistributeBounded(children, horizontal, includeMargins, freeSpace, sizes);
         else
@@ -123,14 +131,14 @@ internal static class LayoutSolver
 
         int total = 0;
         for (int i = 0; i < children.Count; i++) total += Math.Max(0, sizes[i]);
-        if (scrollable || total <= available || total == 0) return;
+        if (scrollable || total + gapTotal <= available || total == 0) return;
 
         // Only an impossible *explicit* layout is an error. A container holding more
         // measured content than fits is ordinary — more text than rows, say — and must
         // scale back rather than throw.
         if (throwWhenImpossible && totalFlexWeight == 0 && !anyMeasured)
             throw new LayoutConstraintException(
-                $"Fixed children ({total}px) collectively exceed available space ({available}px) " +
+                $"Fixed children ({total}px{(gapTotal > 0 ? $" and {gapTotal}px of gaps" : "")}) collectively exceed available space ({available}px) " +
                 $"in a {axis} container with no flex children.");
 
         // Hand out space in order until it runs out, and clip whatever is left: the same
@@ -141,7 +149,7 @@ internal static class LayoutSolver
         for (int i = 0; i < children.Count; i++)
         {
             sizes[i]   = Math.Clamp(sizes[i], 0, remainder);
-            remainder -= sizes[i];
+            remainder  = Math.Max(0, remainder - sizes[i] - gap);
         }
     }
 
@@ -266,12 +274,15 @@ internal static class LayoutSolver
     /// <paramref name="sizes"/> in a viewport <paramref name="available"/> cells long: never
     /// negative, and never past the point where the content's end meets the viewport's.
     /// </summary>
-    internal static int ClampScroll(int offset, ReadOnlySpan<int> sizes, int available)
+    internal static int ClampScroll(int offset, ReadOnlySpan<int> sizes, int available, int gap = 0)
     {
-        int total = 0;
+        int total = TotalGap(gap, sizes.Length);
         foreach (int s in sizes) total += Math.Max(0, s);
         return Math.Clamp(offset, 0, Math.Max(0, total - available));
     }
+
+    /// <summary>The cells <paramref name="gap"/> takes between <paramref name="count"/> children.</summary>
+    internal static int TotalGap(int gap, int count) => count > 1 ? gap * (count - 1) : 0;
 
     /// <summary>
     /// The fixed cell count for a constraint, or -1 when it should take a share of the free

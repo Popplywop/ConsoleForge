@@ -89,6 +89,7 @@ public static class LayoutEngine
         bool isHorizontal = container.Direction == Axis.Horizontal;
         bool scrollable   = container is IScrollableContainer { Scrollable: true };
         int scrollOffset  = scrollable ? ((IScrollableContainer)container).ScrollOffset : 0;
+        int gap           = container.Gap;
 
         // ── Fast-path gate: no padding on container, no margins on children ────────────
         bool hasPad = container is IWidget cwp && cwp.Style.HasPadding;
@@ -110,18 +111,18 @@ public static class LayoutEngine
                         children, container.Direction, available,
                         crossAvailable: isHorizontal ? region.Height : region.Width,
                         includeMargins: false, throwWhenImpossible: true,
-                        sizes, scrollable);
+                        sizes, scrollable, gap);
 
                     var childClip = scrollable ? Intersect(region, clip ?? region) : clip;
                     int cursor = (isHorizontal ? region.Col : region.Row)
-                               - (scrollable ? LayoutSolver.ClampScroll(scrollOffset, sizes, available) : 0);
+                               - (scrollable ? LayoutSolver.ClampScroll(scrollOffset, sizes, available, gap) : 0);
                     for (var i = 0; i < children.Count; i++)
                     {
                         int size = Math.Max(0, resolved[i]);
                         Region childRegion = isHorizontal
                             ? new Region(cursor, region.Row, size, region.Height)
                             : new Region(region.Col, cursor, region.Width, size);
-                        cursor += size;
+                        cursor += size + gap;
                         Allocate(children[i], childRegion, target, childClip);
                     }
                 }
@@ -151,11 +152,11 @@ public static class LayoutEngine
                 children, container.Direction, avail2,
                 crossAvailable: isHorizontal ? layout.Height : layout.Width,
                 includeMargins: true, throwWhenImpossible: true,
-                sizes2, scrollable);
+                sizes2, scrollable, gap);
 
             var childClip2 = scrollable ? Intersect(layout, clip ?? layout) : clip;
             int cursor2 = (isHorizontal ? layout.Col : layout.Row)
-                        - (scrollable ? LayoutSolver.ClampScroll(scrollOffset, sizes2, avail2) : 0);
+                        - (scrollable ? LayoutSolver.ClampScroll(scrollOffset, sizes2, avail2, gap) : 0);
             int cross2 = isHorizontal ? layout.Height : layout.Width;
             for (var i = 0; i < children.Count; i++)
             {
@@ -170,7 +171,7 @@ public static class LayoutEngine
                 Region childRegion = isHorizontal
                     ? new Region(cursor2 + mS, xS, cm, cc)
                     : new Region(xS, cursor2 + mS, cc, cm);
-                cursor2 += ts;
+                cursor2 += ts + gap;
                 Allocate(children[i], childRegion, target, childClip2);
             }
         }
