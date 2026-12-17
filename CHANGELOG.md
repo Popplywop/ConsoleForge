@@ -40,7 +40,8 @@ marked **Breaking**.
   terminal's own cursor is restored on exit, `Cmd.Exec`, `Cmd.Suspend` and
   `AnsiTerminal.Dispose`; an app that sets no shape sends nothing, on exit either.
   `ITerminal.SetCursorShape` has a default that does nothing. `TextInput` and `TextArea`
-  do not take a shape yet.
+  take `CursorShape` and `CursorBlink` as `init` properties and pass them to the cursor
+  they place while focused; the defaults send nothing.
 - `Spring`: a damped spring as a pure value for animation, in the style of `TextInputState`.
   `Position`, `Velocity`, `Target`, `Stiffness` and `Damping` live in your model, `Step(TimeSpan)`
   returns the next state from the exact solution of the equation (so any step length is

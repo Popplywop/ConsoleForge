@@ -31,6 +31,16 @@ public sealed record TextInput : IFocusable
     public int CursorPosition { get; init; }
     /// <summary>Visual style for the input text. Inherits theme base style when no properties are set.</summary>
     public Style Style { get; init; } = Style.Default;
+    /// <summary>
+    /// Shape of the terminal cursor while the input has focus. <see cref="CursorShape.Default"/>
+    /// leaves it to the terminal's own setting.
+    /// </summary>
+    public CursorShape CursorShape { get; init; } = CursorShape.Default;
+    /// <summary>
+    /// Whether the terminal cursor blinks while the input has focus. Has no effect with
+    /// <see cref="CursorShape.Default"/>.
+    /// </summary>
+    public bool CursorBlink { get; init; }
 
     /// <summary>Object-initializer constructor; all properties default.</summary>
     public TextInput() { }
@@ -117,7 +127,11 @@ public sealed record TextInput : IFocusable
         }
 
         if (HasFocus)
-            ctx.SetCursorDescriptor(new(true, textCol + cursorCol - scroll, region.Row));
+            ctx.SetCursorDescriptor(new(true, textCol + cursorCol - scroll, region.Row)
+            {
+                Shape = CursorShape,
+                Blink = CursorBlink,
+            });
     }
 
     /// <summary>
