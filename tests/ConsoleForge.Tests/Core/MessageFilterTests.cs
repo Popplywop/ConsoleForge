@@ -139,7 +139,10 @@ public class MessageFilterTests
         });
         await terminal.WaitForFrames(1);
 
+        // The quit joins the queue when Update returns it. A key sent before then could be
+        // ahead of it, so wait for the quit before sending the key that shows the loop outlived it.
         terminal.EnqueueKey(Key('q'));
+        await WaitFor(() => Volatile.Read(ref asked) == 1);
         terminal.EnqueueKey(Key('p'));
         await WaitFor(() => seen.OfType<KeyMsg>().Count(k => k.Character == 'p') == 1);
         Assert.Equal(1, Volatile.Read(ref asked));
