@@ -95,7 +95,11 @@ internal static class LayoutSolver
                 anyMeasured = true;
             }
 
-            int size = ResolveFixed(constraint, measured);
+            // A share of the whole counts with the measured children: its size does not come
+            // from the layout the author wrote down alone, so overflow clips it, not throws.
+            if (ContainsRatio(constraint)) anyMeasured = true;
+
+            int size = ResolveFixed(constraint, measured, available);
             if (size >= 0)
             {
                 sizes[i]    = size + margin;
@@ -281,17 +285,23 @@ internal static class LayoutSolver
     /// so <c>Max(40, Auto)</c> is a content size capped at 40. Over a flex inner they
     /// leave the constraint flex: the bounds apply to its share, in <see cref="Clamp"/>.
     /// </param>
+    /// <param name="whole">
+    /// The container's whole extent along the axis, which <c>Percent</c> and <c>Ratio</c>
+    /// take their share of, rounded down. 0 for unlimited space, where there is no whole.
+    /// </param>
     [System.Runtime.CompilerServices.MethodImpl(
         System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal static int ResolveFixed(SizeConstraint constraint, int measured = -1) =>
+    internal static int ResolveFixed(SizeConstraint constraint, int measured = -1, int whole = 0) =>
         constraint switch
         {
             SizeConstraint.FixedConstraint f => f.Size,
+            // long: whole * numerator overflows int for a large whole.
+            SizeConstraint.RatioConstraint r => (int)((long)Math.Max(0, whole) * r.Numerator / r.Denominator),
             SizeConstraint.AutoConstraint    => measured,
-            SizeConstraint.MinConstraint m   => ResolveFixed(m.Inner, measured) is int inner and >= 0
+            SizeConstraint.MinConstraint m   => ResolveFixed(m.Inner, measured, whole) is int inner and >= 0
                                                    ? Math.Max(m.MinSize, inner)
                                                    : -1,
-            SizeConstraint.MaxConstraint mx  => ResolveFixed(mx.Inner, measured) is int inner and >= 0
+            SizeConstraint.MaxConstraint mx  => ResolveFixed(mx.Inner, measured, whole) is int inner and >= 0
                                                    ? Math.Min(mx.MaxSize, inner)
                                                    : -1,
             SizeConstraint.FlexConstraint    => -1,
@@ -324,8 +334,10 @@ internal static class LayoutSolver
         if ((autoWidth || autoHeight) && child is IMeasurable measurable)
             measured = measurable.Measure(availableWidth, availableHeight);
 
-        int width  = ResolveFixed(child.Width,  autoWidth  ? measured.Width  : -1);
-        int height = ResolveFixed(child.Height, autoHeight ? measured.Height : -1);
+        // The whole a share is taken of is what a flex child would fill, so it is nothing
+        // along the axis being summed and in unlimited space, as for flex.
+        int width  = ResolveFixed(child.Width,  autoWidth  ? measured.Width  : -1, Fill(flexWidth));
+        int height = ResolveFixed(child.Height, autoHeight ? measured.Height : -1, Fill(flexHeight));
 
         return new Size(width  < 0 ? Clamp(child.Width,  Fill(flexWidth))  : width,
                         height < 0 ? Clamp(child.Height, Fill(flexHeight)) : height);
@@ -338,6 +350,16 @@ internal static class LayoutSolver
             SizeConstraint.AutoConstraint   => true,
             SizeConstraint.MinConstraint m  => ContainsAuto(m.Inner),
             SizeConstraint.MaxConstraint mx => ContainsAuto(mx.Inner),
+            _                               => false,
+        };
+
+    /// <summary>True when the constraint is <c>Percent</c> or <c>Ratio</c>, or wraps one in Min/Max.</summary>
+    internal static bool ContainsRatio(SizeConstraint constraint) =>
+        constraint switch
+        {
+            SizeConstraint.RatioConstraint  => true,
+            SizeConstraint.MinConstraint m  => ContainsRatio(m.Inner),
+            SizeConstraint.MaxConstraint mx => ContainsRatio(mx.Inner),
             _                               => false,
         };
 

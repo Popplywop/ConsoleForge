@@ -324,6 +324,11 @@ Centring a fixed-size child currently takes flex spacers on both sides.
 `Container`, all resolved in `LayoutSolver` — the one solver — so `LayoutEngine` and
 `Container.Render` stay in agreement. Tier 3 applies.
 
+**Partly landed:** `Percent` and `Ratio`. `Justify` and `Gap` remain. Shares are of the
+container's whole extent, not of the space the fixed children leave, and they clip like
+measured children when over-full rather than throwing. Percent and ratio are one subtype,
+`RatioConstraint`, so `Percent(50)` and `Ratio(1, 2)` are not `Equals`.
+
 ### Developer experience
 
 ### 29. A public test harness
@@ -525,3 +530,4 @@ What each gap turned out to be, and what shipped.
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
+| Unreleased | Item 28, partly: sizes could only be exact, a flex share or content, so "a third of the width" took arithmetic by the caller. `SizeConstraint.Percent` and `Ratio` take a share of the container's whole extent in `LayoutSolver`. `Justify` and `Gap` are still open. |
