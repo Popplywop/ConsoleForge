@@ -225,6 +225,20 @@ public sealed class VirtualTerminal : ITerminal
     /// <summary>Counts the call; see <see cref="BeginSynchronizedUpdate"/>.</summary>
     public void EndSynchronizedUpdate() => SynchronizedUpdatesEnded++;
 
+    /// <summary>Texts passed to <see cref="SetClipboard"/>, in order. Nothing reaches the screen.</summary>
+    public IReadOnlyList<string> ClipboardWrites
+    {
+        get { lock (_frameGate) return [.. _clipboard]; }
+    }
+
+    private readonly List<string> _clipboard = [];
+
+    /// <summary>Records the text in <see cref="ClipboardWrites"/>.</summary>
+    public void SetClipboard(string text)
+    {
+        lock (_frameGate) _clipboard.Add(text);
+    }
+
     // ── ITerminal: Input stream ───────────────────────────────────────
     /// <summary>Observable stream of input events. Inject events via <see cref="EnqueueKey"/> or <see cref="SimulateResize"/>.</summary>
     public IObservable<InputEvent> Input => _input;

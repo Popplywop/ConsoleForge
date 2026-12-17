@@ -587,6 +587,7 @@ public sealed class App
             case RateLimitDispatchMsg rl: HandleRateLimit(rl); return true;
             case PreloadMsg p: HandlePreload(p); return true;
             case PrintAboveMsg p: HandlePrintAbove(p); return true;
+            case SetClipboardMsg c: HandleSetClipboard(c); return true;
             case ExecMsg e: HandleExec(e); return true;
             case SuspendMsg: HandleSuspend(); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
@@ -713,6 +714,17 @@ public sealed class App
         {
             if (!_viewport.IsInline || !Drawing) return;
             _renderer.PrintAbove(p.Text, ColorProfile);
+        }
+    }
+
+    private void HandleSetClipboard(SetClipboardMsg c)
+    {
+        // Under the render lock, like the other direct writes: the sequence must not land
+        // in the middle of a frame the frame timer is writing.
+        lock (_renderLock)
+        {
+            if (_terminal is null || !Drawing) return;
+            _terminal.SetClipboard(c.Text);
         }
     }
 

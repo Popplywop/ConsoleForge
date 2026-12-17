@@ -536,7 +536,13 @@ Cmd.Preload(KittyProtocol.CreatePayload(png, caps)) // upload an image ahead of 
 Cmd.Println("✓ built")                        // a permanent line above an inline viewport
 Cmd.Exec(new ProcessStartInfo("vim", path), r => new EditedMsg(r)) // hand the terminal to a process
 Cmd.Suspend()                                 // stop like Ctrl+Z; ResumeMsg after `fg`
+Cmd.SetClipboard("text")                      // system clipboard via OSC 52, best effort
 ```
+
+`Cmd.SetClipboard` asks the terminal to set the system clipboard (OSC 52), which also reaches
+the client over SSH or host streams. Terminals do not say whether they obeyed: some ask or
+refuse, tmux needs `set -g set-clipboard on`, and some limit the size. It sends no message and
+draws no frame, and does nothing while `Cmd.Exec` has the terminal.
 
 `Cmd.Exec` leaves raw mode and the alternate screen, runs the process with the real
 terminal, then takes the terminal back, redraws, and sends the message built from its

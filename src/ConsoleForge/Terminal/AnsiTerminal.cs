@@ -274,6 +274,16 @@ public sealed class AnsiTerminal : ITerminal
         _inSynchronizedUpdate = false;
     }
 
+    /// <summary>
+    /// Writes <c>ESC ] 52 ; c ; &lt;base64 of the UTF-8 text&gt; BEL</c> and flushes. The
+    /// caller holds off frames, so the sequence is not inside one.
+    /// </summary>
+    public void SetClipboard(string text)
+    {
+        _outputBuffer.Append("\x1b]52;c;").Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(text))).Append('\a');
+        Flush();
+    }
+
     // ── Cursor ───────────────────────────────────────────────────────
 
     /// <summary>

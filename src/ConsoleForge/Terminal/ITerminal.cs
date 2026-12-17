@@ -106,6 +106,16 @@ public interface ITerminal : IDisposable
     /// </summary>
     void EndSynchronizedUpdate() { }
 
+    // ── Clipboard ───────────────────────────────────────────────────
+    /// <summary>
+    /// Ask the terminal to put <paramref name="text"/> on the system clipboard (OSC 52).
+    /// Called by the event loop for <see cref="Core.Cmd.SetClipboard"/>, never during a
+    /// frame. Best effort: the terminal does not say whether it obeyed. The default does
+    /// nothing, for terminals that cannot.
+    /// </summary>
+    /// <param name="text">The text for the clipboard; may be empty.</param>
+    void SetClipboard(string text) { }
+
     // ── Input stream ─────────────────────────────────────────────────
     /// <summary>
     /// Observable stream of input events (keypresses, resize events).
