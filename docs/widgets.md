@@ -68,8 +68,14 @@ ctx.SetCursorDescriptor(new CursorDescriptor(true, col, row) { Shape = CursorSha
 The shape is sent to the terminal (DECSCUSR) only when it differs from the last one sent,
 and only while the cursor is visible. An app that never sets one sends nothing. The
 terminal's own cursor is restored when the app exits, runs `Cmd.Exec`, or suspends, and the
-shape is sent again with the next visible cursor. `TextInput` and `TextArea` do not expose
-the shape yet.
+shape is sent again with the next visible cursor.
+
+`TextInput` and `TextArea` take `CursorShape` and `CursorBlink` for the cursor they place
+while focused, for example a bar while typing:
+
+```csharp
+new TextInput(Filter.Value, cursorPosition: Filter.Cursor) { CursorShape = CursorShape.Bar, CursorBlink = true }
+```
 
 ## Selection
 
