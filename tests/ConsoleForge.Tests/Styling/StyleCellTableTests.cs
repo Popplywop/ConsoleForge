@@ -7,6 +7,12 @@ namespace ConsoleForge.Tests.Styling;
 /// <see cref="RenderContext.Write"/> looks a style up once per call and then indexes a
 /// table of cells by character; the cells must be what <see cref="Style.RenderChar"/> gives.
 /// </summary>
+/// <remarks>
+/// Runs by itself: the table cache is shared by the whole process, and a test drawing on
+/// another thread can add a table between this one's add and the clear that follows it,
+/// so the count it asserts on read one over the limit.
+/// </remarks>
+[Collection(StyleCacheCollection.Name)]
 public class StyleCellTableTests
 {
     private static RenderContext Context(int width, ColorProfile profile)
@@ -103,4 +109,12 @@ public class StyleCellTableTests
         long perCall = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
         Assert.True(perCall <= 8, $"{perCall} bytes per Write");
     }
+}
+
+/// <summary>Tests that count entries in the style caches every thread shares, run apart from all others.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class StyleCacheCollection
+{
+    /// <summary>The collection's name.</summary>
+    public const string Name = "Style caches";
 }
