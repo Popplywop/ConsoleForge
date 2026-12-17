@@ -11,6 +11,12 @@ marked **Breaking**.
 
 ### Added
 
+- `TraceLog.ToFile(path, timeProvider)` sends `System.Diagnostics.Trace` output to a file,
+  since standard output belongs to the renderer: `using var log = TraceLog.ToFile("app.log");`.
+  Lines are appended, flushed whole and prefixed with the local time (and the level for
+  `TraceInformation`, `TraceWarning` and `TraceError`); the file can be read with `tail -f`
+  while the app runs. A bad path throws from `ToFile`, a later failed write is dropped.
+  Disposing the returned handle removes the listener and closes the file.
 - `Cmd.Exec(ProcessStartInfo, Func<ExecResult, IMsg>)` hands the terminal to another
   process — `$EDITOR`, `less`, a shell — and takes it back when the process exits: the
   app leaves raw mode and the alternate screen (or erases its inline viewport), runs the

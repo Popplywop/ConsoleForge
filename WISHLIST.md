@@ -347,6 +347,14 @@ there is no supported way to trace a running program. Bubble Tea has `tea.LogToF
 debug-only guard or warning that catches writes to `Console.Out` while the app runs.
 BCL only — no logging dependency.
 
+**Partly landed (Unreleased):** `TraceLog.ToFile(path, timeProvider)` in `ConsoleForge.Core`,
+the helper for `Trace`. It is a `TraceListener` of its own rather than a
+`TextWriterTraceListener`, which has no timestamp, writes a trace event's header and
+message separately, and logs to a different file when the path is busy. Lines carry the
+local time and, for `TraceInformation`/`TraceWarning`/`TraceError`, the level. `ILogger` is
+not wrapped: an app using it adds its own file provider. Still open: the guard or warning
+for writes to `Console.Out` while the app runs.
+
 ### 31. Spring animation helper
 
 Smooth motion — a sliding panel, a progress bar easing to its value — needs per-frame
@@ -525,3 +533,4 @@ What each gap turned out to be, and what shipped.
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
+| Unreleased | There was no supported way to trace a running program, since stdout belongs to the renderer (first part of item 30). `TraceLog.ToFile` sends `Trace` output to a file, one timestamped, flushed line at a time. The guard against writes to `Console.Out` is still open. |

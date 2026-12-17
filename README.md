@@ -274,6 +274,28 @@ need the viewport's screen row. Images still draw in half-block cells: give `Ima
 RGBA data and capabilities without Kitty, such as `null`, when running inline. `Cmd.Println` does nothing on
 the alternate screen, so the same model can run either way.
 
+## Logging From a Running App
+
+Standard output belongs to the renderer, so a `Console.WriteLine` from a running app
+corrupts the frame. `TraceLog.ToFile` sends `System.Diagnostics.Trace` output to a file
+instead, which you can follow from a second terminal with `tail -f app.log`:
+
+```csharp
+using var log = TraceLog.ToFile("app.log");
+Trace.WriteLine("starting");
+Trace.TraceWarning("no config found, using defaults");
+await App.Run(model);
+```
+
+Each line starts with the local time, and with the level for `TraceInformation`,
+`TraceWarning` and `TraceError`. The file is appended to, created if missing (its
+directory is not), and every line is flushed as it is written. A path that cannot be
+opened throws from `ToFile`; a write that fails later is dropped, so logging never ends
+the app. Disposing the handle stops the logging and closes the file.
+
+An app that logs through `Microsoft.Extensions.Logging` does the same with a file
+provider of its own, since nothing in ConsoleForge writes log output.
+
 ## Running Over SSH or a Pseudo-Terminal
 
 `AnsiTerminal` normally drives the process console. Give it streams instead and the same
