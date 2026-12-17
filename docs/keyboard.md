@@ -106,6 +106,22 @@ case PasteMsg paste => (this with { Input = Input.Insert(paste.Text) }, null),
 
 Without it, a paste arrives as one `KeyMsg` per character.
 
+## Window focus
+
+Focus reporting is opt-in too. With it, the model hears when the terminal window gains or
+loses focus, which is the moment to pause a spinner or a poll:
+
+```csharp
+await App.Run(model, enableFocusReporting: true);
+
+// In Update:
+case TerminalFocusChangedMsg focus => (this with { WindowFocused = focus.Focused }, null),
+```
+
+A terminal without support sends nothing, so assume the window is focused until a message
+says otherwise. tmux needs `set -g focus-events on`. This is unrelated to
+`FocusRequestedMsg`, which moves focus between widgets.
+
 ## Windows
 
 Windows decodes the same VT input as Unix, so key values match the other platforms rather

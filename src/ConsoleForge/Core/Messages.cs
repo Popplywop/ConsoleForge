@@ -54,6 +54,19 @@ public sealed record KeyMsg(
 public sealed record PasteMsg(string Text) : IMsg;
 
 /// <summary>
+/// The terminal window gained or lost focus. Sent only when the app runs with focus
+/// reporting enabled (<c>App.Run(…, enableFocusReporting: true)</c>). Not related to
+/// <see cref="FocusRequestedMsg"/>, which moves focus between widgets.
+/// </summary>
+/// <remarks>
+/// Off by default. A terminal that does not support focus reporting sends nothing, so an
+/// app must assume it is focused until told otherwise. Inside tmux the option
+/// <c>set -g focus-events on</c> is needed for the reports to reach the app.
+/// </remarks>
+/// <param name="Focused">True when the window gained focus, false when it lost it.</param>
+public sealed record TerminalFocusChangedMsg(bool Focused) : IMsg;
+
+/// <summary>
 /// The region a focusable widget occupies, reported after the frame that first placed it
 /// there — when it appears, and whenever layout moves or resizes it. Keyed by the widget's
 /// <see cref="Layout.IFocusable.FocusKey"/>; widgets without one are not reported.

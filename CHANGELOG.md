@@ -34,6 +34,15 @@ marked **Breaking**.
   the terminal is taken back, the frame redrawn, and `ResumeMsg` sent. Ctrl+Z reaches the
   model as a `KeyMsg`, so an app maps it to `Cmd.Suspend()` itself. Does nothing on
   Windows or on host streams.
+- Terminal focus reporting: `App.Run(…, enableFocusReporting: true)` enables mode 1004 and
+  delivers `TerminalFocusChangedMsg(bool Focused)` when the terminal window gains or loses
+  focus, so an app can pause a spinner or a poll while it is in the background. Off by
+  default. A terminal without support sends nothing, so an app should assume it is focused
+  until told otherwise; tmux needs `set -g focus-events on`. The mode is switched off on
+  exit, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`, and works in
+  an inline viewport and on host streams. `ITerminal.EnableFocusReporting` and
+  `DisableFocusReporting` have defaults that do nothing; `InputDecoder` reads `CSI I` and
+  `CSI O` into the new `FocusInputEvent` instead of dropping them.
 - `CursorDescriptor.Shape` (`CursorShape.Default`, `Block`, `Underline`, `Bar`) and `Blink`
   set the hardware cursor's shape with DECSCUSR. It is sent when a visible cursor's shape
   differs from the last one sent, inside the frame's synchronized update, and the
@@ -56,7 +65,8 @@ marked **Breaking**.
 
 ### Changed
 
-- **Breaking:** `App.Run` takes a new optional `filter` parameter. Source that calls it
+- **Breaking:** `App.Run` takes two new optional parameters, `filter` and
+  `enableFocusReporting`. Source that calls it
   compiles unchanged; a library compiled against 0.7.x that calls `App.Run` must be
   rebuilt. `App.Run(model, filter: (model, msg) => ...)` runs a function on every message that
   would reach `Update`, before it does. Returning the message passes it on, another message

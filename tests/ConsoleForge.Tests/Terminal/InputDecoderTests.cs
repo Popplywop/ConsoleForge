@@ -222,7 +222,6 @@ public class InputDecoderTests
     [Fact]
     public void UnrequestedReports_AreDroppedNotTyped()
     {
-        Assert.Empty(Decode("\x1b[I"));      // focus in
         Assert.Empty(Decode("\x1b[?1u"));    // keyboard flags reply
         // Decoded now, as a size report the terminal keeps from the model; never as keys.
         Assert.DoesNotContain(Decode("\x1b[8;24;80t"), e => e is KeyInputEvent);
@@ -338,6 +337,65 @@ public class InputDecoderTests
         // CSI M, then button 0 (+32), column 5 (+32), row 3 (+32).
         var msg = Assert.IsType<MouseInputEvent>(Assert.Single(Decode("\x1b[M %#"))).Mouse;
         Assert.Equal(new MouseMsg(MouseButton.Left, MouseAction.Press, 4, 2), msg);
+    }
+
+    // ── Focus reports ──────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("\x1b[I", true)]
+    [InlineData("\x1b[O", false)]
+    public void FocusReport_IsDecoded(string input, bool focused)
+    {
+        var ev = Assert.IsType<FocusInputEvent>(Assert.Single(Decode(input)));
+        Assert.Equal(new TerminalFocusChangedMsg(focused), ev.Focus);
+    }
+
+    [Fact]
+    public void FocusReport_SplitAcrossReads()
+    {
+        var decoder = new InputDecoder();
+        var events = new List<InputEvent>();
+
+        decoder.Feed("\x1b", events);
+        decoder.Feed("[", events);
+        Assert.Empty(events);
+        decoder.Feed("I", events);
+
+        Assert.True(Assert.IsType<FocusInputEvent>(Assert.Single(events)).Focus.Focused);
+    }
+
+    [Fact]
+    public void FocusReport_AmongKeys()
+    {
+        var events = Decode("a\x1b[Ob\x1b[I");
+
+        Assert.Equal(4, events.Count);
+        Assert.Equal('a', Assert.IsType<KeyInputEvent>(events[0]).Key.Character);
+        Assert.False(Assert.IsType<FocusInputEvent>(events[1]).Focus.Focused);
+        Assert.Equal('b', Assert.IsType<KeyInputEvent>(events[2]).Key.Character);
+        Assert.True(Assert.IsType<FocusInputEvent>(events[3]).Focus.Focused);
+    }
+
+    [Theory]
+    [InlineData("\x1b[1I")]     // a parameter: not a focus report
+    [InlineData("\x1b[;I")]
+    [InlineData("\x1b[?I")]
+    [InlineData("\x1b[ I")]     // an intermediate byte
+    [InlineData("\x1b[1;2O")]
+    public void NearMissesOfFocusReports_AreNotFocus(string input)
+    {
+        Assert.DoesNotContain(Decode(input), e => e is FocusInputEvent);
+    }
+
+    [Fact]
+    public void Ss3O_AndTab_AreStillKeys()
+    {
+        // "ESC O" starts an SS3 key, "ESC [ O" a focus-out: the two must stay apart.
+        Assert.Equal(ConsoleKey.UpArrow, SingleKey("\x1bOA").Key);
+        Assert.Equal(ConsoleKey.F1, SingleKey("\x1bOP").Key);
+        Assert.Equal(new KeyMsg(ConsoleKey.O, 'O', Shift: true, Alt: true), SingleKey("\x1bO"));
+        Assert.Equal(ConsoleKey.Tab, SingleKey("\t").Key);
+        Assert.Equal(ConsoleKey.I, SingleKey("i").Key);
     }
 
     // ── Bracketed paste ────────────────────────────────────────────────────────
