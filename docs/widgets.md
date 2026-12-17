@@ -174,3 +174,9 @@ Style.Default.Foreground(Color.FromHex("#4EC9B0")).Bold(true).Padding(1)
 
 Colours you do not set fall through to the active `Theme`, so a widget that sets no
 foreground follows the theme when the user switches it at runtime.
+
+`Underline()` draws a plain line. `Underline(UnderlineStyle.Curly)` (or `Double`, `Dotted`,
+`Dashed`) picks another, the squiggle an editor puts under an error. The style travels with the
+underline: `UnsetUnderline` clears both, and `Inherit` copies both. Styles other than `Single` are
+sent as `SGR 4:n` at `ColorProfile.Ansi256` and `TrueColor`, and as a plain underline below that.
+A terminal without support for them may draw a plain underline or none.

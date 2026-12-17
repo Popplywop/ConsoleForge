@@ -75,6 +75,11 @@ public readonly struct Style : IEquatable<Style>
     private const uint FaintValueBit   = 1 << 25;
     private const uint BlinkValueBit   = 1 << 26;
     private const uint ReverseValueBit = 1 << 27;
+    // The underline style (an UnderlineStyle value, 0-4) lives in the top bits so the struct
+    // does not grow and equality, hashing and the caches see it as part of _props. Single is
+    // 0, so a style that never names one has the same _props it had before styles existed.
+    private const int UnderlineStyleShift = 28;
+    private const uint UnderlineStyleMask = 0x7u << UnderlineStyleShift;
 
     private readonly uint _props;
     private readonly IColor? _fg;
@@ -124,7 +129,19 @@ public readonly struct Style : IEquatable<Style>
     /// <summary>Returns a new style with italic enabled or disabled.</summary>
     public Style Italic(bool value = true) => With(ItalicBit | (value ? ItalicValueBit : 0), clearBits: value ? 0 : ItalicValueBit);
     /// <summary>Returns a new style with underline enabled or disabled.</summary>
-    public Style Underline(bool value = true) => With(UnderlineBit | (value ? UnderlineValueBit : 0), clearBits: value ? 0 : UnderlineValueBit);
+    public Style Underline(bool value = true) => With(UnderlineBit | (value ? UnderlineValueBit : 0), clearBits: (value ? 0 : UnderlineValueBit) | UnderlineStyleMask);
+    /// <summary>
+    /// Returns a new style with underline enabled in <paramref name="style"/>. At
+    /// <see cref="ColorProfile.Ansi"/> and below a plain underline is sent instead. A terminal
+    /// with more colours but no support for the style may draw a plain underline or none.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="style"/> is not a defined value.</exception>
+    public Style Underline(UnderlineStyle style)
+    {
+        if (!Enum.IsDefined(style)) throw new ArgumentOutOfRangeException(nameof(style), style, null);
+        var bits = (uint)style << UnderlineStyleShift;
+        return With(UnderlineBit | UnderlineValueBit | bits, clearBits: UnderlineStyleMask & ~bits);
+    }
     /// <summary>Returns a new style with strikethrough enabled or disabled.</summary>
     public Style Strikethrough(bool value = true) => With(StrikeBit | (value ? StrikeValueBit : 0), clearBits: value ? 0 : StrikeValueBit);
     /// <summary>Returns a new style with faint (dim) intensity enabled or disabled.</summary>
@@ -214,7 +231,7 @@ public readonly struct Style : IEquatable<Style>
     /// <summary>Returns a new style with the italic property cleared.</summary>
     public Style UnsetItalic() => new(_props & ~(ItalicBit | ItalicValueBit), _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align);
     /// <summary>Returns a new style with the underline property cleared.</summary>
-    public Style UnsetUnderline() => new(_props & ~(UnderlineBit | UnderlineValueBit), _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align);
+    public Style UnsetUnderline() => new(_props & ~(UnderlineBit | UnderlineValueBit | UnderlineStyleMask), _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align);
     /// <summary>Returns a new style with all border properties (sides, colors, spec) cleared.</summary>
     public Style UnsetBorder() => new(_props & ~(BorderBit | BorderTopBit | BorderRightBit | BorderBottomBit | BorderLeftBit | BorderFgBit | BorderBgBit), _fg, _bg, null, null, default, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align);
 
@@ -233,7 +250,9 @@ public readonly struct Style : IEquatable<Style>
         if ((_props & BgBit) == 0 && (parent._props & BgBit) != 0) result = result.Background(parent._bg!);
         if ((_props & BoldBit) == 0 && (parent._props & BoldBit) != 0) result = result.Bold((parent._props & BoldValueBit) != 0);
         if ((_props & ItalicBit) == 0 && (parent._props & ItalicBit) != 0) result = result.Italic((parent._props & ItalicValueBit) != 0);
-        if ((_props & UnderlineBit) == 0 && (parent._props & UnderlineBit) != 0) result = result.Underline((parent._props & UnderlineValueBit) != 0);
+        if ((_props & UnderlineBit) == 0 && (parent._props & UnderlineBit) != 0) result = (parent._props & UnderlineValueBit) != 0
+            ? result.Underline((UnderlineStyle)((parent._props & UnderlineStyleMask) >> UnderlineStyleShift))
+            : result.Underline(false);
         if ((_props & StrikeBit) == 0 && (parent._props & StrikeBit) != 0) result = result.Strikethrough((parent._props & StrikeValueBit) != 0);
         if ((_props & FaintBit) == 0 && (parent._props & FaintBit) != 0) result = result.Faint((parent._props & FaintValueBit) != 0);
         if ((_props & BlinkBit) == 0 && (parent._props & BlinkBit) != 0) result = result.Blink((parent._props & BlinkValueBit) != 0);
@@ -349,7 +368,8 @@ public readonly struct Style : IEquatable<Style>
         if ((_props & BoldBit) != 0 && (_props & BoldValueBit) != 0) codesBuf[count++] = "1";
         if ((_props & FaintBit) != 0 && (_props & FaintValueBit) != 0) codesBuf[count++] = "2";
         if ((_props & ItalicBit) != 0 && (_props & ItalicValueBit) != 0) codesBuf[count++] = "3";
-        if ((_props & UnderlineBit) != 0 && (_props & UnderlineValueBit) != 0) codesBuf[count++] = "4";
+        if ((_props & UnderlineBit) != 0 && (_props & UnderlineValueBit) != 0)
+            codesBuf[count++] = UnderlineCode((UnderlineStyle)((_props & UnderlineStyleMask) >> UnderlineStyleShift), colorProfile);
         if ((_props & BlinkBit) != 0 && (_props & BlinkValueBit) != 0) codesBuf[count++] = "5";
         if ((_props & ReverseBit) != 0 && (_props & ReverseValueBit) != 0) codesBuf[count++] = "7";
         if ((_props & StrikeBit) != 0 && (_props & StrikeValueBit) != 0) codesBuf[count++] = "9";
@@ -363,6 +383,19 @@ public readonly struct Style : IEquatable<Style>
         sb.Append('m');
         return (sb.ToString(), "\x1b[0m");
     }
+
+    // The colon form (4:n) is for terminals that can tell it from a plain 4. Below 256
+    // colours the terminal is old enough that it may read "4:3" as a different code, so it
+    // gets the plain underline it has always had.
+    private static string UnderlineCode(UnderlineStyle style, ColorProfile profile) =>
+        profile < ColorProfile.Ansi256 ? "4" : style switch
+        {
+            UnderlineStyle.Double => "4:2",
+            UnderlineStyle.Curly => "4:3",
+            UnderlineStyle.Dotted => "4:4",
+            UnderlineStyle.Dashed => "4:5",
+            _ => "4",
+        };
 
     // ── Expose accessors needed by border rendering ───────────────────
     internal bool HasBorder => (_props & BorderBit) != 0;
@@ -474,6 +507,21 @@ public readonly struct Style : IEquatable<Style>
         if (lines.Count > height) lines = lines[..height];
         return string.Join('\n', lines);
     }
+}
+
+/// <summary>How an underline is drawn, set with <see cref="Style.Underline(UnderlineStyle)"/>.</summary>
+public enum UnderlineStyle
+{
+    /// <summary>A plain line (SGR 4), the default.</summary>
+    Single,
+    /// <summary>Two lines (SGR 4:2).</summary>
+    Double,
+    /// <summary>A wavy line, as editors use for errors (SGR 4:3).</summary>
+    Curly,
+    /// <summary>A dotted line (SGR 4:4).</summary>
+    Dotted,
+    /// <summary>A dashed line (SGR 4:5).</summary>
+    Dashed
 }
 
 /// <summary>Horizontal text alignment options used by <see cref="Style.Align"/>.</summary>
