@@ -129,7 +129,12 @@ public class PrintlnTests
         await Run(8, new Model(OnInit: Cmd.Println("starting")), async t =>
         {
             await t.WaitForWrite(w => w.Contains("starting"));
-            await Press(t, ConsoleKey.P);
+            // Not Press: the frame carrying "starting" may not be counted as flushed yet, so a
+            // frame count taken here could be satisfied by it instead of by the key's frame.
+            // "built 0" is written by the frame that follows the key, together with the viewport redraw.
+            var drawn = t.WaitForWrite(w => w.Contains("built 0"));
+            t.EnqueueKey(new KeyMsg(ConsoleKey.P, 'p'));
+            await drawn;
             Assert.Equal("$ build|starting|built 0|[viewport]|printed 1|||", Screen(t));
         });
     }
