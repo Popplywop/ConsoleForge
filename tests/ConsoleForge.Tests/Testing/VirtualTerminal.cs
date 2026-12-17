@@ -268,6 +268,17 @@ public sealed class VirtualTerminal : ITerminal
         lock (_frameGate) _clipboard.Add(text);
     }
 
+    /// <summary>How many times the loop called <see cref="RequestClipboard"/>.</summary>
+    public int ClipboardRequests { get { lock (_frameGate) return _clipboardRequests; } }
+
+    private int _clipboardRequests;
+
+    /// <summary>Counts the call in <see cref="ClipboardRequests"/>.</summary>
+    public void RequestClipboard()
+    {
+        lock (_frameGate) _clipboardRequests++;
+    }
+
     // ── ITerminal: Input stream ───────────────────────────────────────
     /// <summary>Observable stream of input events. Inject events via <see cref="EnqueueKey"/> or <see cref="SimulateResize"/>.</summary>
     public IObservable<InputEvent> Input => _input;

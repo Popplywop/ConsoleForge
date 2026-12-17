@@ -179,6 +179,11 @@ public sealed class App
     // drawn, and the loop ends as soon as no command is left running.
     private volatile bool _inputClosed;
 
+    // 1 from the moment the terminal is asked for the clipboard until a reply arrives: only
+    // then is a reply delivered, so text a program printed to the terminal cannot pose as one.
+    // Written on the loop thread, taken on the terminal's input thread.
+    private int _clipboardRequested;
+
     // Commands awaited off the loop thread. Read with the channel empty to decide whether
     // anything can still arrive after the terminal has gone.
     private int _commandsRunning;
@@ -232,6 +237,9 @@ public sealed class App
                 // Only when asked for: a program that ran earlier may have left the mode on.
                 else if (ev is FocusInputEvent f && _enableFocusReporting)
                     _channel.Writer.TryWrite(f.Focus);
+                // Only when asked for, and only the first: see _clipboardRequested.
+                else if (ev is ClipboardInputEvent clip && Interlocked.Exchange(ref _clipboardRequested, 0) == 1)
+                    _channel.Writer.TryWrite(clip.Clipboard);
                 else if (ev is KittyGraphicsReplyEvent { ImageId: { } imageId } reply)
                     _channel.Writer.TryWrite(new GraphicsReplyMsg(imageId, reply.Message));
             },
@@ -681,6 +689,7 @@ public sealed class App
             case PreloadMsg p: HandlePreload(p); return true;
             case PrintAboveMsg p: HandlePrintAbove(p); return true;
             case SetClipboardMsg c: HandleSetClipboard(c); return true;
+            case RequestClipboardMsg: HandleRequestClipboard(); return true;
             case ExecMsg e: HandleExec(e); return true;
             case SuspendMsg: HandleSuspend(); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
@@ -822,6 +831,18 @@ public sealed class App
         {
             if (_terminal is null || !Drawing) return;
             _terminal.SetClipboard(c.Text);
+        }
+    }
+
+    private void HandleRequestClipboard()
+    {
+        // Under the render lock for the same reason as HandleSetClipboard.
+        lock (_renderLock)
+        {
+            if (_terminal is null || !Drawing) return;
+            // Before the request goes out, so a reply that comes at once is expected.
+            Volatile.Write(ref _clipboardRequested, 1);
+            _terminal.RequestClipboard();
         }
     }
 

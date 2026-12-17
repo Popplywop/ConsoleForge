@@ -350,14 +350,27 @@ which also works over SSH.
 answered by `ClipboardMsg` where the terminal allows reads. Then copy and cut can come to
 `TextInputState` / `TextAreaState` as pure operations whose result is the command.
 
-**Partly landed (Unreleased):** `Cmd.SetClipboard(string)`, an OSC 52 write
+**Partly landed (Unreleased):** `Cmd.SetClipboard(string)` and `Cmd.RequestClipboard()`.
+`Cmd.SetClipboard` is an OSC 52 write
 (`ESC ] 52 ; c ; <base64 of UTF-8> BEL`) through a new `ITerminal.SetClipboard` default
 no-op. Like `Cmd.Println` it resolves to a message the loop consumes, so it never reaches
 `Update` and draws no frame; it is written under the render lock, and not at all once the
 input has closed or while `Cmd.Exec` has the terminal. Best effort: terminals do not say
 whether they obeyed, some ask or refuse, tmux needs `set-clipboard on`, and some limit the
-size. No tmux passthrough, truncation or platform clipboard API. Still open:
-`Cmd.RequestClipboard` / `ClipboardMsg`, and copy and cut in the text reducers.
+size. No tmux passthrough, truncation or platform clipboard API.
+
+`Cmd.RequestClipboard()` resolves to a loop message the same way, and calls the new
+`ITerminal.RequestClipboard` default no-op; `AnsiTerminal` writes `ESC ] 52 ; c ; ? BEL`.
+The reply is `ClipboardMsg(string Text)`, delivered through the filter to `Update` from a new
+public `ClipboardInputEvent`. It differs from the proposal in having no timeout and no
+failure message, because most terminals refuse or ignore reads: the app may never hear back.
+A reply is delivered only while a request is outstanding, and one request allows one reply;
+requests made before a reply share it. `InputDecoder` gained general OSC decoding: the OSC
+52 reply with strict base64 (anything else is dropped, never typed), UTF-8 with invalid bytes
+replaced, up to 1 MiB; any other OSC reply is consumed and dropped. Once `ESC ] number ;` has
+arrived, a reply that goes quiet (3 seconds) or is cut off is dropped and never typed, so its
+base64 cannot reach the app's hotkeys; a lone `ESC ]`, or `ESC ]` and a number without `;`, is
+still Alt+] and keys. Still open: copy and cut in the text reducers, which need text selection.
 
 ### Layout
 
@@ -595,7 +608,7 @@ What each gap turned out to be, and what shipped.
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
 | Unreleased | A cursor's shape could not be set (item 26): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` take `CursorShape` and `CursorBlink`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
-| Unreleased | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams. Reading the clipboard and copy and cut in the text reducers stay open. |
+| Unreleased | There was no way to set the system clipboard from a TUI except the terminal's own selection, which mouse mode takes away (item 27, partly). `Cmd.SetClipboard` writes it through the terminal with OSC 52, so it also reaches the client over SSH or host streams, and `Cmd.RequestClipboard` asks for it back as a `ClipboardMsg`, where the terminal allows. Copy and cut in the text reducers stay open. |
 | Unreleased | Only a plain underline could be drawn, so an editor-style error squiggle was out of reach (item 25, partly). `Style.Underline(UnderlineStyle)` draws double, curly, dotted and dashed underlines with `SGR 4:n`, dropped to a plain underline below `Ansi256`. The underline colour stays open. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
 | Unreleased | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |
