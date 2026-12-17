@@ -117,6 +117,23 @@ public sealed class VirtualTerminal : ITerminal
         lock (_screenGate) _screen.MoveCursor(row, col);
     }
 
+    /// <summary>Every <see cref="SetCursorShape"/> call, in order, so a test can see what was sent and what was not.</summary>
+    public List<(Layout.CursorShape Shape, bool Blink)> CursorShapeCalls { get; } = [];
+
+    /// <summary>
+    /// Records the call and applies DECSCUSR to the screen, as <c>AnsiTerminal</c> writes it:
+    /// 0 for the default, then 1/2 block, 3/4 underline, 5/6 bar, odd blinking.
+    /// </summary>
+    public void SetCursorShape(Layout.CursorShape shape, bool blink)
+    {
+        lock (_screenGate)
+        {
+            CursorShapeCalls.Add((shape, blink));
+            int ps = shape == Layout.CursorShape.Default ? 0 : ((int)shape * 2) - (blink ? 1 : 0);
+            _screen.Apply($"\x1b[{ps} q");
+        }
+    }
+
     // ── ITerminal: Title ──────────────────────────────────────────────
     /// <summary>Sets the title, as <c>AnsiTerminal</c> does with OSC 0.</summary>
     public void SetTitle(string title)

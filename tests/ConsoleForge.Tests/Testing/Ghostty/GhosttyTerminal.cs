@@ -136,6 +136,9 @@ public sealed class GhosttyTerminal : ITerminal
     public void SetCursorPosition(int col, int row) => _terminal.SetCursorPosition(col, row);
 
     /// <inheritdoc/>
+    public void SetCursorShape(ConsoleForge.Layout.CursorShape shape, bool blink) => _terminal.SetCursorShape(shape, blink);
+
+    /// <inheritdoc/>
     public void SetTitle(string title) => _terminal.SetTitle(title);
 
     /// <inheritdoc/>

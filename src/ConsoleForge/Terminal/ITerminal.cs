@@ -38,6 +38,16 @@ public interface ITerminal : IDisposable
     /// <summary>Move the terminal cursor to the given zero-based column and row.</summary>
     void SetCursorPosition(int col, int row);
 
+    /// <summary>
+    /// Set the cursor's shape (DECSCUSR). <paramref name="blink"/> is ignored with
+    /// <see cref="Layout.CursorShape.Default"/>, which returns the cursor to the terminal's
+    /// own setting. The renderer calls it only when the shape it last sent changes, inside
+    /// the frame's synchronized update, and with <see cref="Layout.CursorShape.Default"/>
+    /// whenever the app gives the terminal back. The default does nothing, for terminals
+    /// with no cursor shape to set.
+    /// </summary>
+    void SetCursorShape(Layout.CursorShape shape, bool blink) { }
+
     // ── Title ────────────────────────────────────────────────────────
     /// <summary>Set the terminal window title. No-op if not supported.</summary>
     void SetTitle(string title);

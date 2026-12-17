@@ -301,6 +301,16 @@ a shape and blink.
 with `DECSCUSR`, and reset to the terminal default on exit, as cursor visibility already
 is.
 
+**Partly landed (Unreleased):** `CursorDescriptor` has `Shape` (`CursorShape.Default`,
+`Block`, `Underline`, `Bar`) and `Blink` as `init` properties, not positional parameters,
+so the constructor and deconstruction keep their binary shape. `Default` is the terminal's
+own cursor, and `Blink` means nothing with it. `ITerminal.SetCursorShape` has a default
+that does nothing; `AnsiTerminal` buffers `CSI Ps SP q` inside the frame's synchronized
+update. `Renderer` sends it only when a visible cursor's shape differs from what it last
+sent, so an app that never sets one sends nothing, and restores the default on exit, after
+an exception, around `Cmd.Exec` and `Cmd.Suspend`, and from `AnsiTerminal.Dispose`. Still
+open: `Shape` and `Blink` on `TextInput` and `TextArea`.
+
 ### 27. Clipboard
 
 There is no way to copy text out of a TUI except by the terminal's own selection, which
@@ -525,3 +535,4 @@ What each gap turned out to be, and what shipped.
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
+| Unreleased | A cursor's shape could not be set (item 26, first slice): a text field could not show a bar while typing and a block while overwriting. `CursorDescriptor` has `Shape` and `Blink`, sent as DECSCUSR through `ITerminal.SetCursorShape` inside the frame's synchronized update, only when a visible cursor's shape differs from the last one sent, and taken back to the terminal's default on exit, after an exception, around `Cmd.Exec` and `Cmd.Suspend`, and in `AnsiTerminal.Dispose`. Checked against libghostty-vt's cursor style; its blink state is not bound, so blink is pinned by the bytes. `TextInput` and `TextArea` do not expose it yet. |

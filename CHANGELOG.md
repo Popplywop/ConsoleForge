@@ -23,6 +23,13 @@ marked **Breaking**.
   the terminal is taken back, the frame redrawn, and `ResumeMsg` sent. Ctrl+Z reaches the
   model as a `KeyMsg`, so an app maps it to `Cmd.Suspend()` itself. Does nothing on
   Windows or on host streams.
+- `CursorDescriptor.Shape` (`CursorShape.Default`, `Block`, `Underline`, `Bar`) and `Blink`
+  set the hardware cursor's shape with DECSCUSR. It is sent when a visible cursor's shape
+  differs from the last one sent, inside the frame's synchronized update, and the
+  terminal's own cursor is restored on exit, `Cmd.Exec`, `Cmd.Suspend` and
+  `AnsiTerminal.Dispose`; an app that sets no shape sends nothing, on exit either.
+  `ITerminal.SetCursorShape` has a default that does nothing. `TextInput` and `TextArea`
+  do not take a shape yet.
 
 ### Fixed
 
