@@ -409,6 +409,11 @@ of a given size, send messages and keys, advance a fake `TimeProvider`, and read
 screen as plain text or styled cells for snapshot tests. A new package to publish, so
 decide its shape and dependencies (whether it references Verify) before building it.
 
+**Shelved (2026-12-17):** not being built for now. The options weighed were a project
+kept inside the repo, which would not reach applications; a published package, which
+is public and permanent; and a reference to Verify, which would make it a dependency
+of every app that uses the package. Reopen it as a decision, not as a task.
+
 ### 30. Logging to a file
 
 stdout belongs to the renderer, so a stray `Console.WriteLine` corrupts the frame, and
