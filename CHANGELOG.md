@@ -11,12 +11,6 @@ marked **Breaking**.
 
 ### Added
 
-- `TraceLog.ToFile(path, timeProvider)` sends `System.Diagnostics.Trace` output to a file,
-  since standard output belongs to the renderer: `using var log = TraceLog.ToFile("app.log");`.
-  Lines are appended, flushed whole and prefixed with the local time (and the level for
-  `TraceInformation`, `TraceWarning` and `TraceError`); the file can be read with `tail -f`
-  while the app runs. A bad path throws from `ToFile`, a later failed write is dropped.
-  Disposing the returned handle removes the listener and closes the file.
 - `Cmd.Exec(ProcessStartInfo, Func<ExecResult, IMsg>)` hands the terminal to another
   process — `$EDITOR`, `less`, a shell — and takes it back when the process exits: the
   app leaves raw mode and the alternate screen (or erases its inline viewport), runs the
@@ -29,6 +23,25 @@ marked **Breaking**.
   the terminal is taken back, the frame redrawn, and `ResumeMsg` sent. Ctrl+Z reaches the
   model as a `KeyMsg`, so an app maps it to `Cmd.Suspend()` itself. Does nothing on
   Windows or on host streams.
+- `Spring`: a damped spring as a pure value for animation, in the style of `TextInputState`.
+  `Position`, `Velocity`, `Target`, `Stiffness` and `Damping` live in your model, `Step(TimeSpan)`
+  returns the next state from the exact solution of the equation (so any step length is
+  stable, and two half steps equal one whole one), and `IsSettled` tells you when to drop the
+  `Sub.Interval`. A settled spring snaps onto its target. Retarget with
+  `spring with { Target = x }`.
+- `TraceLog.ToFile(path, timeProvider)` sends `System.Diagnostics.Trace` output to a file,
+  since standard output belongs to the renderer: `using var log = TraceLog.ToFile("app.log");`.
+  Lines are appended, flushed whole and prefixed with the local time (and the level for
+  `TraceInformation`, `TraceWarning` and `TraceError`); the file can be read with `tail -f`
+  while the app runs. A bad path throws from `ToFile`, a later failed write is dropped.
+  Disposing the returned handle removes the listener and closes the file.
+
+### Changed
+
+- A frame sends less. Cells in the same style share one opening escape sequence and one
+  reset instead of carrying a pair each. Measured with the dark theme: a full 80x24 frame
+  went from 73,119 to 2,116 characters, and moving the selection in a 40x24 list from
+  3,132 to 168. The screen is unchanged.
 
 ### Fixed
 

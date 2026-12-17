@@ -635,6 +635,12 @@ public sealed class RenderContext : IRenderContext
         int lastEmittedRow = -1;
         int lastEmittedCol = -1;
 
+        // The opening SGR currently in force on the terminal; empty when none is. Cells are
+        // stored as complete open + glyph + reset strings, and a row in one style would send
+        // the same pair per cell, so the open goes out when it changes and the reset when a
+        // different or no style follows.
+        ReadOnlySpan<char> active = default;
+
         for (int r = 0; r < h; r++)
         {
             for (int c = 0; c < w; c++)
@@ -696,7 +702,9 @@ public sealed class RenderContext : IRenderContext
                     sb.Append('H');
                 }
 
-                sb.Append(cellContent);
+                // A style may stay open across the cursor move above: CUP and the relative
+                // moves erase and scroll nothing, and no cell emits anything but glyphs.
+                AppendCell(sb, cellContent, ref active);
                 lastEmittedRow = r;
 
                 // After emitting a wide glyph the hardware cursor is 2 columns ahead.
@@ -705,6 +713,10 @@ public sealed class RenderContext : IRenderContext
                 lastEmittedCol = c + (isWide ? 2 : 1);
             }
         }
+
+        // Nothing stays open past the cells: raw payloads and whatever the caller appends
+        // next must not inherit a style.
+        if (active.Length > 0) sb.Append(SgrReset);
 
         // ── Raw escape regions ─────────────────────────────────────────────────────
         // 1. Emit cleanup for payloads that are gone this frame, and for those that moved.
@@ -808,6 +820,54 @@ public sealed class RenderContext : IRenderContext
         _cells = oldPrev ?? new string[w * h];
 
         return sb.ToString();
+    }
+
+    private const string SgrReset = "\x1b[0m";
+
+    /// <summary>
+    /// Appends one stored cell, merging runs of one style. A cell of the shape the style
+    /// renderer produces — opening SGR, glyph, <see cref="SgrReset"/> — contributes only its
+    /// glyph when its opening is already active; anything else (an unstyled glyph, or text
+    /// of another shape) closes the active style and goes out as stored. Works on spans,
+    /// so a frame allocates nothing per cell.
+    /// </summary>
+    internal static void AppendCell(StringBuilder sb, string cell, ref ReadOnlySpan<char> active)
+    {
+        var span = cell.AsSpan();
+        ReadOnlySpan<char> open = default;
+        ReadOnlySpan<char> glyph = span;
+        bool styled = false;
+
+        if (span.Length > 4 + SgrReset.Length && span[0] == '\x1b' && span[1] == '['
+            && span.EndsWith(SgrReset.AsSpan()))
+        {
+            int m = span.IndexOf('m');
+            if (m > 1 && m < span.Length - SgrReset.Length)
+            {
+                open  = span[..(m + 1)];
+                glyph = span.Slice(m + 1, span.Length - SgrReset.Length - m - 1);
+                styled = true;
+            }
+        }
+
+        if (styled)
+        {
+            if (!active.SequenceEqual(open))
+            {
+                if (active.Length > 0) sb.Append(SgrReset);
+                sb.Append(open);
+                active = open;
+            }
+            sb.Append(glyph);
+            return;
+        }
+
+        if (active.Length > 0)
+        {
+            sb.Append(SgrReset);
+            active = default;
+        }
+        sb.Append(span);
     }
 
     /// <summary>

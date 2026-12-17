@@ -364,6 +364,12 @@ physics. Charm's `harmonica` provides damped springs.
 with `Step(TimeSpan dt)`, driven by `Sub.Interval` while not settled. A reducer like
 `TextInputState`, so it lives in the model and tests without timers.
 
+**Landed:** `Spring` in `ConsoleForge.Core`, as proposed, with `Stiffness` 170 and
+`Damping` 26 by default and unit mass. `Step` evaluates the closed-form solution, so it is
+stable at any step length, rather than integrating. `IsSettled` uses a fixed `RestThreshold`
+of 0.01 for both distance and speed, and `Step` snaps a settled spring onto its target so the
+subscription can stop. Stiffness and damping are validated when set.
+
 ### Correctness
 
 ### 32. `TextUtils.VisualWidth` doesn't cluster graphemes (ZWJ sequences, emoji modifiers, regional-indicator pairs)
@@ -533,4 +539,5 @@ What each gap turned out to be, and what shipped.
 | Unreleased | Ctrl+Z either did nothing or stopped the app with the terminal still raw and on the alternate screen (item 17). `Cmd.Suspend()` restores the terminal, stops the process group, and takes the terminal back with a `ResumeMsg` after `fg`. |
 | Unreleased | A box sized to its content hung the app inside a scrolling container when its body fills the space on offer, such as a `List` (item 36): it measured 536,870,911 rows, and drawing its border did not finish. `LayoutSolver.DesiredSize` counts a flex child as nothing when the space is unlimited, as `Container.Measure` does along its own axis. |
 | Unreleased | A focused input scrolled out of view still placed the terminal cursor, over another widget or at a negative position, which is a malformed `CSI H` (item 37). `SetCursorDescriptor` clips as `Write` does. The render cache now also compares the part of a widget in view: matching on region alone, it replayed the old cursor and cells after the scrolling container around it was resized. |
+| Unreleased | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |
 | Unreleased | There was no supported way to trace a running program, since stdout belongs to the renderer (first part of item 30). `TraceLog.ToFile` sends `Trace` output to a file, one timestamped, flushed line at a time. The guard against writes to `Console.Out` is still open. |
