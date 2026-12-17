@@ -212,6 +212,9 @@ public sealed class RenderContext : IRenderContext
     public void Write(int col, int row, string text, Style style)
         => WriteClipped(col, row, text, style, Region.Col, Region.Col + Region.Width);
 
+    /// <summary>The pre-rendered cell at (<paramref name="col"/>, <paramref name="row"/>) of the current buffer, for tests.</summary>
+    internal string? CellAt(int col, int row) => _cells[row * Region.Width + col];
+
     /// <summary>
     /// <see cref="Write"/>, clipped to columns <c>[clipLeft, clipRight)</c> as well as to
     /// <see cref="Region"/>. <see cref="SubRenderContext"/> writes through this, so text
@@ -238,6 +241,10 @@ public sealed class RenderContext : IRenderContext
         // ASCII fast path: no surrogate pairs, no wide chars — tight inner loop
         if (IsAscii(text))
         {
+            // One style lookup for the whole string. A single char keeps the per-char
+            // cache: a gradient writes one char per style, and each style would otherwise
+            // build a table it uses once.
+            var table = text.Length > 1 ? style.AsciiCells(ColorProfile) : null;
             for (int i = 0; i < text.Length; i++)
             {
                 char ch = text[i];
@@ -257,7 +264,9 @@ public sealed class RenderContext : IRenderContext
 
                 int idx = rowStart + cellCol;
                 if (_anyWide) Displace(idx, rowStart);
-                _cells[idx]  = style.RenderChar(ch, ColorProfile);
+                _cells[idx] = table is null
+                    ? style.RenderChar(ch, ColorProfile)
+                    : table[ch] ?? (table[ch] = style.RenderChar(ch, ColorProfile));
                 if (_stamps is not null) _stamps[idx] = stamp;
             }
             return;

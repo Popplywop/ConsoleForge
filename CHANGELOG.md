@@ -71,6 +71,8 @@ marked **Breaking**.
   reset instead of carrying a pair each. Measured with the dark theme: a full 80x24 frame
   went from 73,119 to 2,116 characters, and moving the selection in a 40x24 list from
   3,132 to 168. The screen is unchanged.
+- Writing text looks its style up once per string instead of once per character. The
+  screen is unchanged.
 
 ### Fixed
 

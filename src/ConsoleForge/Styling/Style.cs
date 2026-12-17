@@ -43,6 +43,20 @@ public readonly struct Style : IEquatable<Style>
         Interlocked.Exchange(ref count, 0);
     }
 
+    // Per-style tables of the ASCII cells, so RenderContext.Write hashes the style once per
+    // call and indexes by character instead of hashing it once per cell. Slots fill lazily
+    // from RenderChar, so a table holds references to the strings _charCache holds and adds
+    // none of its own. Bounded like the caches above, in the same unit: at 128 slots a
+    // table, MaxCellTables tables keep at most as many cells alive as _charCache may hold.
+    private const int MaxCellTables = MaxCharEntries / 128;
+    private static readonly ConcurrentDictionary<(uint props, IColor? fg, IColor? bg, ColorProfile profile), string?[]>
+        _cellTables = new();
+    private static int _cellTableCount;
+
+    /// <summary>Tables in the cell table cache and the most it holds, for tests that pin the bound.</summary>
+    internal static int CellTableCount => _cellTables.Count;
+    internal const int MaxCellTablesForTests = MaxCellTables;
+
     /// <summary>Entries in the two style caches, for tests that pin the bound.</summary>
     internal static (int Ansi, int Char) CacheCounts => (_ansiCache.Count, _charCache.Count);
 
@@ -289,6 +303,23 @@ public readonly struct Style : IEquatable<Style>
 
         AddBounded(_charCache, ref _charCount, MaxCharEntries, key, result);
         return result;
+    }
+
+    /// <summary>
+    /// The cells of this style for the 128 ASCII characters, indexed by character; a slot is
+    /// null until <see cref="RenderChar"/> fills it. One lookup serves a whole string.
+    /// Slots are references written whole, so racing threads store the same string.
+    /// </summary>
+    internal string?[] AsciiCells(ColorProfile colorProfile)
+    {
+        if (_props == 0) return _asciiStrings;
+
+        var key = (_props, _fg, _bg, colorProfile);
+        if (_cellTables.TryGetValue(key, out var table)) return table;
+
+        table = new string?[128];
+        AddBounded(_cellTables, ref _cellTableCount, MaxCellTables, key, table);
+        return table;
     }
 
     /// <summary>
