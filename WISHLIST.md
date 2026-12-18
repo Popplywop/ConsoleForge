@@ -446,6 +446,59 @@ stable at any step length, rather than integrating. `IsSettled` uses a fixed `Re
 of 0.01 for both distance and speed, and `Step` snaps a settled spring onto its target so the
 subscription can stop. Stiffness and damping are validated when set.
 
+### 38. Record, replay and time travel
+
+A bug in a running app is hard to reproduce: the user describes what they pressed, and
+the developer guesses at the timer ticks, replies and resizes that arrived in between.
+Elm's debugger answered this with a message history you can scrub. No TUI framework
+we surveyed offers it — Bubble Tea, Textual, ratatui, Spectre.Console and Terminal.Gui
+all let state live in widgets or change in place, so a log of inputs does not rebuild
+the session. ConsoleForge's rules make the log enough: `Update` is the only place state
+changes, it is pure, and everything from outside — keys, resizes, the result of every
+`Cmd` — arrives as an `IMsg`. Replaying the messages that reached `Update`, in order,
+from the same initial model, yields the same models and, since `View` and `Render` are
+pure, the same frames. Commands are not run again: their results are already in the log.
+
+**Proposal**, in three parts that each stand alone:
+
+1. **Record.** `App.Run(..., record: MessageLog.ToFile(path))` writes each message as it
+   reaches `Update` — after the filter, so a dropped message is not in the log, and
+   replay needs no filter. One JSON line per message, with its type and a sequence
+   number, flushed per line so a crash leaves a usable log. `System.Text.Json` only, no
+   new dependency.
+2. **Replay.** A pure `Replay` helper: `Replay.Load(path).Run(initialModel)` folds the
+   messages through `Update` and yields each step's model, discarding the returned
+   commands. A step's frame comes from the existing `View` and `Renderer`, so a recorded
+   bug becomes a regression test — including against libghostty-vt.
+3. **Time travel.** A debug overlay, opened by a key, with a slider over the history.
+   Moving it shows the app as it was at that step. The overlay's state lives in the
+   loop's own wrapper model, not the app's, and it never sends a message to the app.
+
+**Open decisions**, to settle before building:
+
+- *Where serializers come from.* Reflection over each message's runtime type is
+  simplest but breaks under trimming and AOT. The source generator already knows the
+  message types a `[DispatchUpdate]` model handles and could emit a
+  `JsonSerializerContext`. Or the app supplies one. Framework messages (`KeyMsg`,
+  `WindowResizeMsg`, `ClipboardMsg`, `ExecResult`, …) need converters either way.
+- *Messages that do not serialize.* A message carrying a `Func`, a stream or an
+  `Exception` cannot be replayed faithfully. Options: refuse to record (fail loudly at
+  the first one), record a placeholder and stop replay there, or let the message type
+  opt out. Large `byte[]` payloads such as image bytes serialize, but bloat the log;
+  storing them once by hash is an option.
+- *Proving determinism.* An `Update` that reads `DateTime.Now`, `Random.Shared` or a
+  file breaks replay silently. Recording a hash of each frame's cells next to its
+  message would let `Replay` report the first step where the frames diverge, which
+  turns the purity rule from a convention into something checked.
+- *Version drift.* A log recorded against an older model or message shape may not load.
+  Recordings are for debugging, not archives: fail with the step and the type, and do
+  not attempt migration.
+- *Privacy.* A log holds everything typed, passwords included. Recording must be off by
+  default, opt-in per run, and the docs must say so; whether a message type can mark
+  fields as redacted is part of the serializer decision.
+
+Parts 1 and 2 are the value; part 3 is the showcase and can follow in a later release.
+
 ### Correctness
 
 ### 32. `TextUtils.VisualWidth` doesn't cluster graphemes (ZWJ sequences, emoji modifiers, regional-indicator pairs)
