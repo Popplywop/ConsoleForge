@@ -30,6 +30,11 @@ marked **Breaking**.
   mapped to `new QuitMsg()` never quit, because `Handle` only renames the message inside
   `Update`; the README's own example did that. `[DispatchUpdate]` emits the `Command` line
   for a model with a `Keys` map.
+- `Loadable<T>`, a pure reducer for data fetched asynchronously: status, last value, last
+  error and the latest request. `Load` returns the next state and the command; `Handle`
+  applies a `LoadResult<T>` only when it answers the latest request, so a slow old reply
+  cannot overwrite a newer one, and a throwing fetch becomes a failed result. `Loading` and
+  `Fetch` load at start without the first model and `Init` disagreeing on the request.
 
 ### Changed
 
