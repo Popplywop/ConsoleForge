@@ -9,11 +9,12 @@ namespace ConsoleForge.Core;
 /// static readonly KeyMap Nav = new KeyMap()
 ///     .On(ConsoleKey.UpArrow,   () => new NavUpMsg())
 ///     .On(ConsoleKey.DownArrow, () => new NavDownMsg())
-///     .On(ConsoleKey.Escape,    () => new QuitMsg())
+///     .On(ConsoleKey.Escape,    Cmd.Quit())
 ///     .OnScroll(m => m.Button == MouseButton.ScrollUp
 ///         ? new NavUpMsg() : new NavDownMsg());
 ///
 /// // In Update:
+/// if (Nav.Command(msg) is { } cmd) return (this, cmd);
 /// if (Nav.Handle(msg) is { } result)
 ///     return ProcessAction(result);
 /// </code>
@@ -26,7 +27,9 @@ namespace ConsoleForge.Core;
 /// </remarks>
 public sealed class KeyMap
 {
-    private readonly List<(KeyPattern Pattern, Func<KeyMsg, IMsg> Handler)> _keys = [];
+    // An entry sends a message (Handler) or runs a command (Command), never both. One list
+    // for the two, so a key matches its first entry whichever kind that is.
+    private readonly List<(KeyPattern Pattern, Func<KeyMsg, IMsg>? Handler, ICmd? Command)> _keys = [];
     private readonly List<(Func<MouseMsg, bool> Predicate, Func<MouseMsg, IMsg> Handler)> _mouse = [];
     private readonly List<KeyBinding> _bindings = [];
 
@@ -35,14 +38,14 @@ public sealed class KeyMap
     /// <summary>Bind a key (any modifiers) to a message factory.</summary>
     public KeyMap On(ConsoleKey key, Func<IMsg> handler)
     {
-        _keys.Add((KeyPattern.Of(key), _ => handler()));
+        _keys.Add((KeyPattern.Of(key), _ => handler(), null));
         return this;
     }
 
     /// <summary>Bind a key (any modifiers) to a message factory that receives the original <see cref="KeyMsg"/>.</summary>
     public KeyMap On(ConsoleKey key, Func<KeyMsg, IMsg> handler)
     {
-        _keys.Add((KeyPattern.Of(key), handler));
+        _keys.Add((KeyPattern.Of(key), handler, null));
         return this;
     }
 
@@ -53,7 +56,7 @@ public sealed class KeyMap
     /// </summary>
     public KeyMap On(char key, Func<IMsg> handler)
     {
-        _keys.Add((KeyPattern.OfChar(key), _ => handler()));
+        _keys.Add((KeyPattern.OfChar(key), _ => handler(), null));
         return this;
     }
 
@@ -64,21 +67,21 @@ public sealed class KeyMap
     /// </summary>
     public KeyMap On(char key, Func<KeyMsg, IMsg> handler)
     {
-        _keys.Add((KeyPattern.OfChar(key), handler));
+        _keys.Add((KeyPattern.OfChar(key), handler, null));
         return this;
     }
 
     /// <summary>Bind a <see cref="KeyPattern"/> to a message factory.</summary>
     public KeyMap On(KeyPattern pattern, Func<IMsg> handler)
     {
-        _keys.Add((pattern, _ => handler()));
+        _keys.Add((pattern, _ => handler(), null));
         return this;
     }
 
     /// <summary>Bind a <see cref="KeyPattern"/> to a message factory that receives the original <see cref="KeyMsg"/>.</summary>
     public KeyMap On(KeyPattern pattern, Func<KeyMsg, IMsg> handler)
     {
-        _keys.Add((pattern, handler));
+        _keys.Add((pattern, handler, null));
         return this;
     }
 
@@ -100,7 +103,7 @@ public sealed class KeyMap
         if (!binding.Enabled) return this;
 
         foreach (var pattern in binding.Patterns)
-            _keys.Add((pattern, handler));
+            _keys.Add((pattern, handler, null));
         _bindings.Add(binding);
         return this;
     }
@@ -111,6 +114,63 @@ public sealed class KeyMap
     /// Bindings registered from bare keys or patterns carry no help text and are not included.
     /// </summary>
     public IReadOnlyList<KeyBinding> Bindings => _bindings;
+
+    // ── Command bindings ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Bind <paramref name="key"/> to <paramref name="command"/>, which <see cref="Command"/>
+    /// returns for it: a key that quits is <c>.On('q', Cmd.Quit())</c>.
+    /// </summary>
+    /// <remarks>
+    /// A key bound to a command is not a message: <see cref="Handle"/> returns null for it.
+    /// <c>Update</c> asks for the command first:
+    /// <code>
+    /// if (Keys.Command(msg) is { } cmd) return (this, cmd);
+    /// if (Keys.Handle(msg) is { } action) msg = action;
+    /// </code>
+    /// </remarks>
+    public KeyMap On(ConsoleKey key, ICmd command) => On(KeyPattern.Of(key), command);
+
+    /// <inheritdoc cref="On(ConsoleKey, ICmd)"/>
+    public KeyMap On(char key, ICmd command) => On(KeyPattern.OfChar(key), command);
+
+    /// <inheritdoc cref="On(ConsoleKey, ICmd)"/>
+    public KeyMap On(KeyPattern pattern, ICmd command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        _keys.Add((pattern, null, command));
+        return this;
+    }
+
+    /// <summary>
+    /// Bind every pattern of <paramref name="binding"/> to <paramref name="command"/>, and list
+    /// the binding in <see cref="Bindings"/> for a help bar. A disabled binding adds nothing.
+    /// </summary>
+    /// <remarks><inheritdoc cref="On(ConsoleKey, ICmd)" path="/remarks"/></remarks>
+    public KeyMap On(KeyBinding binding, ICmd command)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(command);
+        if (!binding.Enabled) return this;
+
+        foreach (var pattern in binding.Patterns)
+            _keys.Add((pattern, null, command));
+        _bindings.Add(binding);
+        return this;
+    }
+
+    /// <summary>
+    /// The command bound to <paramref name="msg"/>'s key, or null when its first matching
+    /// binding sends a message instead, or nothing matches.
+    /// </summary>
+    public ICmd? Command(IMsg msg)
+    {
+        if (msg is not KeyMsg key) return null;
+        for (int i = 0; i < _keys.Count; i++)
+            if (_keys[i].Pattern.Matches(key))
+                return _keys[i].Command;
+        return null;
+    }
 
     // ── Mouse bindings ────────────────────────────────────────────────────────
 
@@ -161,7 +221,7 @@ public sealed class KeyMap
     {
         for (int i = 0; i < _keys.Count; i++)
             if (_keys[i].Pattern.Matches(key))
-                return _keys[i].Handler(key);
+                return _keys[i].Handler?.Invoke(key);
         return null;
     }
 

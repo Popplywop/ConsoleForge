@@ -25,6 +25,11 @@ marked **Breaking**.
   `this with { Count = Count + 1 }` for no command, a tuple when there is one. C# has no
   implicit conversion from an interface, which is why a base type is needed for this.
   `[DispatchUpdate]` emits `override` on such a record and leaves its `Init` alone.
+- `KeyMap.On(key, ICmd)` binds a key to a command, and `KeyMap.Command(msg)` returns it:
+  `.On('q', Cmd.Quit())` and `if (Keys.Command(msg) is { } cmd) return (this, cmd);`. A key
+  mapped to `new QuitMsg()` never quit, because `Handle` only renames the message inside
+  `Update`; the README's own example did that. `[DispatchUpdate]` emits the `Command` line
+  for a model with a `Keys` map.
 - `Loadable<T>`, a pure reducer for data fetched asynchronously: status, last value, last
   error and the latest request. `Load` returns the next state and the command; `Handle`
   applies a `LoadResult<T>` only when it answers the latest request, so a slow old reply

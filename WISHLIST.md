@@ -596,6 +596,8 @@ to that interface. The TodoApp sample is rewritten on the reducers (121 lines, f
 Finding 1: `Update` returns `Step`, which converts from the old tuple, and a record built
 on the new `Model` base returns `this with { … }` for no command — the Todo sample has no
 `, null)` left. Breaking in the signature only: bodies and callers compile unchanged.
+Finding 6: `KeyMap.On(key, ICmd)` and `KeyMap.Command(msg)`; the README examples that mapped
+keys to `QuitMsg` now bind `Cmd.Quit()`.
 Findings 3 and 4: `Loadable<T>` carries the request id, the status and the error, and turns
 a throwing fetch into a failed result; `Loading` with `Fetch` covers loading at start.
 `App.Run(Step)` and a `Cmd.Run` overload with an error message were not taken.

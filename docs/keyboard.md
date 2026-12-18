@@ -15,11 +15,16 @@ static readonly KeyMap SidebarKeys = new KeyMap()
     .On(ConsoleKey.DownArrow, () => new NavDownMsg())
     .On(ConsoleKey.Enter,     () => new SelectMsg())
     .On('?',                  () => new ShowHelpMsg())
-    .On(KeyPattern.WithCtrl(ConsoleKey.C), () => new QuitMsg());
+    .On(KeyPattern.WithCtrl(ConsoleKey.C), Cmd.Quit());
 
-// In Update: translate the key, then handle the message it stands for.
+// In Update: run a key's command, or translate the key and handle the message it stands for.
+if (SidebarKeys.Command(msg) is { } cmd) return (this, cmd);
 if (SidebarKeys.Handle(msg) is { } action) msg = action;
 ```
+
+A key bound to a command, such as `Cmd.Quit()`, is not a message, so `Handle` returns null for
+it and `Command` returns the command. Binding a key to `new QuitMsg()` instead would not quit:
+`Handle` only renames the message inside `Update`, and the loop never sees it.
 
 `globalKeys.Merge(pageKeys)` combines maps; the first map's bindings take priority.
 
@@ -49,7 +54,6 @@ it.
 
 <!-- doccheck: snippet -->
 ```csharp
-public sealed record QuitMsg : IMsg;
 public sealed record SaveMsg : IMsg;
 
 public static class EditorKeys
@@ -61,7 +65,7 @@ public static class EditorKeys
 
     // Build the map from the model's state; Save is only live while there is something to save.
     public static KeyMap For(bool isDirty) => new KeyMap()
-        .On(Quit, () => new QuitMsg())
+        .On(Quit, Cmd.Quit())
         .On(Save with { Enabled = isDirty }, () => new SaveMsg());
 
     // In View: renders "q quit · ctrl+s save", or just "q quit" when nothing is dirty.

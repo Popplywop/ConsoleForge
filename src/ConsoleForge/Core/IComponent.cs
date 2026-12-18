@@ -19,12 +19,13 @@ namespace ConsoleForge.Core;
 /// public sealed record MyPage : IComponent
 /// {
 ///     static readonly KeyMap Keys = new KeyMap()
-///         .On(ConsoleKey.Escape, () => new QuitMsg());
+///         .On(ConsoleKey.Escape, Cmd.Quit());
 ///
 ///     public int Counter { get; init; }
 ///
 ///     public Step Update(IMsg msg)
 ///     {
+///         if (Keys.Command(msg) is { } cmd) return (this, cmd);
 ///         if (Keys.Handle(msg) is { } action) msg = action;
 ///         return msg switch
 ///         {

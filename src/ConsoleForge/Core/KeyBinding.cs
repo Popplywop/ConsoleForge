@@ -17,10 +17,11 @@ namespace ConsoleForge.Core;
 ///
 /// // One map per state: Save only does anything — and only shows — when there is something to save.
 /// KeyMap Keys => new KeyMap()
-///     .On(Quit, () => new QuitMsg())
+///     .On(Quit, Cmd.Quit())
 ///     .On(Save with { Enabled = IsDirty }, () => new SaveMsg());
 ///
-/// // In Update:  if (Keys.Handle(msg) is { } action) msg = action;
+/// // In Update:  if (Keys.Command(msg) is { } cmd) return (this, cmd);
+/// //             if (Keys.Handle(msg) is { } action) msg = action;
 /// // In View:    new HelpBar(Keys.Bindings)
 /// </code>
 /// </remarks>
