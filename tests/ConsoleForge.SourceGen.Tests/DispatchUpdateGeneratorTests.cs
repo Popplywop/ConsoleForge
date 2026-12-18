@@ -227,6 +227,9 @@ public class DispatchUpdateGeneratorTests
         var generated = GetGeneratedSource(comp, "ModelWithKeys.g.cs");
 
         Assert.Contains("Keys.Handle(msg)", generated);
+        // A key bound to a command runs before any key is renamed to a message.
+        Assert.Contains("if (Keys.Command(msg) is { } __cmd) return new global::ConsoleForge.Core.Step(this, __cmd);", generated);
+        Assert.True(generated.IndexOf("Keys.Command(msg)") < generated.IndexOf("Keys.Handle(msg)"));
     }
 
     [Fact]

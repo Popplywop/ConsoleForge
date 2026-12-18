@@ -596,6 +596,8 @@ to that interface. The TodoApp sample is rewritten on the reducers (121 lines, f
 Finding 1: `Update` returns `Step`, which converts from the old tuple, and a record built
 on the new `Model` base returns `this with { … }` for no command — the Todo sample has no
 `, null)` left. Breaking in the signature only: bodies and callers compile unchanged.
+Finding 6: `KeyMap.On(key, ICmd)` and `KeyMap.Command(msg)`; the README examples that mapped
+keys to `QuitMsg` now bind `Cmd.Quit()`.
 
 ### Correctness
 

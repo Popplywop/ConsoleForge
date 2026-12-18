@@ -63,20 +63,18 @@ public sealed record TodoModel(
             .On(TodoKeys.Toggle with { Enabled = Items.Count > 0 }, () => new ToggleMsg())
             .On(TodoKeys.Add, () => new StartAddMsg())
             .On(TodoKeys.Delete with { Enabled = Items.Count > 0 }, () => new DeleteMsg())
-            .On(TodoKeys.Quit, () => new QuitMsg())
+            .On(TodoKeys.Quit, Cmd.Quit())
         : new KeyMap()
             .On(TodoKeys.Save, () => new ConfirmAddMsg())
             .On(TodoKeys.Cancel, () => new CancelAddMsg());
 
     public override Step Update(IMsg msg)
     {
+        if (Keys.Command(msg) is { } cmd) return (this, cmd);
         if (Keys.Handle(msg) is { } action) msg = action;
 
         return msg switch
         {
-            // A KeyMap only renames the message, so the quit it maps to is sent from here.
-            QuitMsg => (this, Cmd.Quit()),
-
             // The list's height comes from layout, so paging and scrolling know the viewport.
             RegionChangedMsg { FocusKey: "items" } r => this with { Rows = Rows.WithViewport(r.Region.Height) },
 

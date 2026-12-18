@@ -6,6 +6,91 @@ public class KeyMapTests
 {
     private sealed record TestMsg(string Value) : IMsg;
 
+    // ── Command bindings ──────────────────────────────────────────────────────
+
+    private static readonly KeyMsg Q = new(ConsoleKey.Q, 'q');
+
+    [Fact]
+    public void Command_ReturnsTheBoundCommand_AndHandleReturnsNoMessage()
+    {
+        var quit = Cmd.Quit();
+        var keys = new KeyMap().On('q', quit);
+
+        Assert.Same(quit, keys.Command(Q));
+        Assert.Null(keys.Handle(Q));
+    }
+
+    [Fact]
+    public void Command_IsNull_ForAKeyBoundToAMessage()
+    {
+        var keys = new KeyMap().On('q', () => new TestMsg("q"));
+
+        Assert.Null(keys.Command(Q));
+        Assert.Equal(new TestMsg("q"), keys.Handle(Q));
+    }
+
+    [Fact]
+    public void TheFirstMatchingBinding_Wins_WhicheverKindItIs()
+    {
+        var quit = Cmd.Quit();
+        var messageFirst = new KeyMap().On('q', () => new TestMsg("q")).On('q', quit);
+        var commandFirst = new KeyMap().On('q', quit).On('q', () => new TestMsg("q"));
+
+        Assert.Null(messageFirst.Command(Q));
+        Assert.Same(quit, commandFirst.Command(Q));
+        Assert.Null(commandFirst.Handle(Q));
+    }
+
+    [Fact]
+    public void ACommandBinding_IsListedForHelp_UnlessDisabled()
+    {
+        var quit = new KeyBinding("q", "quit", KeyPattern.OfChar('q'));
+        var keys = new KeyMap().On(quit, Cmd.Quit());
+        var off  = new KeyMap().On(quit with { Enabled = false }, Cmd.Quit());
+
+        Assert.Equal([quit], keys.Bindings);
+        Assert.Empty(off.Bindings);
+        Assert.Null(off.Command(Q));
+    }
+
+    [Fact]
+    public void Command_IgnoresWhatIsNotAKey()
+    {
+        var keys = new KeyMap().On(KeyPattern.Of(ConsoleKey.Q), Cmd.Quit());
+
+        Assert.Null(keys.Command(new TestMsg("x")));
+        Assert.Null(keys.Command(new KeyMsg(ConsoleKey.W, 'w')));
+    }
+
+    [Fact]
+    public void Merge_KeepsCommandBindings_InOrder()
+    {
+        var quit = Cmd.Quit();
+        var merged = new KeyMap().On(ConsoleKey.Q, quit).Merge(new KeyMap().On('q', () => new TestMsg("q")));
+
+        Assert.Same(quit, merged.Command(Q));
+    }
+
+    [Fact]
+    public async Task AKeyBoundToQuit_EndsTheApp()
+    {
+        var terminal = new ConsoleForge.Testing.VirtualTerminal(20, 5);
+        var run = App.Run(new Quitter(), terminal, ConsoleForge.Styling.Theme.Dark);
+
+        terminal.EnqueueKey(Q);
+        await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    private sealed record Quitter : Model
+    {
+        private static readonly KeyMap Keys = new KeyMap().On('q', Cmd.Quit());
+
+        public override Step Update(IMsg msg) =>
+            Keys.Command(msg) is { } cmd ? (this, cmd) : this;
+
+        public override ConsoleForge.Layout.IWidget View() => new ConsoleForge.Widgets.TextBlock("q quits");
+    }
+
     // ── KeyPattern matching ───────────────────────────────────────────────────
 
     [Fact]
