@@ -73,7 +73,7 @@ public class AppColorProfileTests
     private sealed record Red : IModel
     {
         public ICmd? Init() => null;
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) =>
+        public Step Update(IMsg msg) =>
             msg is KeyMsg { Key: ConsoleKey.Q } ? (this, Cmd.Quit()) : (this, null);
         public IWidget View() => new TextBlock("red", Style.Default.Foreground(Color.FromHex("#ff0000")));
     }

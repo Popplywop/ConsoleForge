@@ -15,7 +15,7 @@ namespace ConsoleForge.Core;
 /// <code>
 /// sealed record Form(FocusState Focus, TextInputState Name) : IModel
 /// {
-///     public (IModel, ICmd?) Update(IMsg msg) => msg switch
+///     public Step Update(IMsg msg) => msg switch
 ///     {
 ///         _ when Focus.Handles(msg)              => (this with { Focus = Focus.Handle(msg) }, null),
 ///         KeyMsg k when Focus.IsFocused("name") => (this with { Name = Name.HandleKey(k) }, null),

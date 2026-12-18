@@ -19,7 +19,7 @@ sealed record TextAreaComponent(
 
     public ICmd? Init() => null;
 
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+    public Step Update(IMsg msg)
     {
         // Laid out: the rows it really shows, which is what scrolling needs (0 until then).
         if (msg is RegionChangedMsg { FocusKey: TextAreaKey } region)

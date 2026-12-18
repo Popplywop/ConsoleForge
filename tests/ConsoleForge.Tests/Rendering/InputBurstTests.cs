@@ -31,7 +31,7 @@ public class InputBurstTests
 
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             KeyMsg { Key: ConsoleKey.DownArrow } => Move(1),
             KeyMsg { Key: ConsoleKey.UpArrow } => Move(-1),

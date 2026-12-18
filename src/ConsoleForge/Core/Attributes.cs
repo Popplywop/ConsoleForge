@@ -5,7 +5,7 @@ namespace ConsoleForge.Core;
 /// <c>Update(IMsg)</c> dispatch method for this partial record or class.
 /// <para>
 /// The generator scans for methods matching the pattern
-/// <c>(IModel Model, ICmd? Cmd) On{MsgType}(...)</c> and emits a
+/// <c>Step On{MsgType}(...)</c> (or the older <c>(IModel, ICmd?)</c> tuple) and emits a
 /// <c>switch</c> that routes each message type to its handler.
 /// The type must be declared <c>partial</c>.
 /// </para>

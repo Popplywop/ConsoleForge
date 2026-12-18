@@ -198,7 +198,7 @@ public class RegionReporterTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             switch (msg)
             {
@@ -235,7 +235,7 @@ public class RegionReporterTests
 
     private sealed record FormModel(FocusState Focus, TaskCompletionSource Ordered, TaskCompletionSource<string> Reached) : IModel
     {
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             if (Focus.Handles(msg))
             {

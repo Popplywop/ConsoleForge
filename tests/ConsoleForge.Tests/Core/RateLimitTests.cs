@@ -107,7 +107,7 @@ public class RateLimitTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             Log.RecordMsg(msg);
 

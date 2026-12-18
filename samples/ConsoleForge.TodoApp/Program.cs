@@ -37,12 +37,13 @@ public static class TodoKeys
 // ── Model ────────────────────────────────────────────────────────────────────
 
 // The model holds state, not widgets: the draft is a TextInputState and the selection a
-// ListState, and View builds the widgets from them each frame.
+// ListState, and View builds the widgets from them each frame. Deriving from Model lets a
+// branch that sends no command return the next model alone.
 public sealed record TodoModel(
     IReadOnlyList<TodoItem> Items,
     ListState Rows,
     AppMode Mode,
-    TextInputState Draft) : IModel
+    TextInputState Draft) : Model
 {
     public static TodoModel Initial()
     {
@@ -67,7 +68,7 @@ public sealed record TodoModel(
             .On(TodoKeys.Save, () => new ConfirmAddMsg())
             .On(TodoKeys.Cancel, () => new CancelAddMsg());
 
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+    public override Step Update(IMsg msg)
     {
         if (Keys.Handle(msg) is { } action) msg = action;
 
@@ -77,19 +78,19 @@ public sealed record TodoModel(
             QuitMsg => (this, Cmd.Quit()),
 
             // The list's height comes from layout, so paging and scrolling know the viewport.
-            RegionChangedMsg { FocusKey: "items" } r => (this with { Rows = Rows.WithViewport(r.Region.Height) }, null),
+            RegionChangedMsg { FocusKey: "items" } r => this with { Rows = Rows.WithViewport(r.Region.Height) },
 
-            StartAddMsg   => (this with { Mode = AppMode.Add }, null),
-            CancelAddMsg  => (this with { Mode = AppMode.Browse, Draft = Draft.Clear() }, null),
-            ConfirmAddMsg => (Add(), null),
-            ToggleMsg     => (Toggle(), null),
-            DeleteMsg     => (Delete(), null),
-            PasteMsg p when Mode == AppMode.Add => (this with { Draft = Draft.Insert(p.Text) }, null),
+            StartAddMsg   => this with { Mode = AppMode.Add },
+            CancelAddMsg  => this with { Mode = AppMode.Browse, Draft = Draft.Clear() },
+            ConfirmAddMsg => Add(),
+            ToggleMsg     => Toggle(),
+            DeleteMsg     => Delete(),
+            PasteMsg p when Mode == AppMode.Add => this with { Draft = Draft.Insert(p.Text) },
 
-            KeyMsg k when Mode == AppMode.Add => (this with { Draft = Draft.HandleKey(k) }, null),
-            KeyMsg k                          => (this with { Rows = Rows.HandleKey(k) }, null),
+            KeyMsg k when Mode == AppMode.Add => this with { Draft = Draft.HandleKey(k) },
+            KeyMsg k                          => this with { Rows = Rows.HandleKey(k) },
 
-            _ => (this, null),
+            _ => this,
         };
     }
 
@@ -116,7 +117,7 @@ public sealed record TodoModel(
         return this with { Items = items, Rows = Rows.WithCount(items.Length) };
     }
 
-    public IWidget View()
+    public override IWidget View()
     {
         var adding = Mode == AppMode.Add;
         var selectedDone = Items.Count > 0 && Items[Rows.SelectedIndex].Done;

@@ -85,10 +85,73 @@ public class DispatchUpdateGeneratorTests
         Assert.Empty(errors);
 
         var generated = GetGeneratedSource(comp, "MyModel.g.cs");
-        Assert.Contains("Update(global::ConsoleForge.Core.IMsg msg)", generated);
+        Assert.Contains("public global::ConsoleForge.Core.Step Update(global::ConsoleForge.Core.IMsg msg)", generated);
         Assert.Contains("global::MyApp.NavUpMsg => OnNavUp()", generated);
         Assert.Contains("global::MyApp.NavDownMsg => OnNavDown()", generated);
-        Assert.Contains("_ => (this, null)", generated);
+        Assert.Contains("_ => new global::ConsoleForge.Core.Step(this, null)", generated);
+    }
+
+    [Fact]
+    public void HappyPath_HandlersReturningStepOrTuple_DispatchAndCompile()
+    {
+        // Step replaced the tuple as Update's return type; a handler written either way is
+        // dispatched, and the generated switch compiles with both kinds of arm.
+        const string source = """
+            using ConsoleForge.Core;
+            using ConsoleForge.Layout;
+            namespace MyApp;
+
+            public record NavUpMsg : IMsg;
+            public record NavDownMsg : IMsg;
+
+            [DispatchUpdate]
+            public sealed partial record MyModel(int Index = 0) : Model
+            {
+                public override IWidget View() => null!;
+
+                public Step OnNavUp() => this with { Index = Index - 1 };
+                public (IModel Model, ICmd? Cmd) OnNavDown() => (this with { Index = Index + 1 }, null);
+            }
+            """;
+
+        var (comp, diags) = RunGenerator(source);
+
+        Assert.DoesNotContain(diags, d => d.Id == "CFG003");
+        var generated = GetGeneratedSource(comp, "MyModel.g.cs");
+        Assert.Contains("global::MyApp.NavUpMsg => OnNavUp()", generated);
+        Assert.Contains("global::MyApp.NavDownMsg => OnNavDown()", generated);
+
+        var errors = comp.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.True(errors.Length == 0, string.Join("\n", errors.Select(e => e.ToString())));
+    }
+
+    [Fact]
+    public void Component_OnAModelRecord_InheritsInit_AndCompiles()
+    {
+        // Model declares a virtual Init; emitting another would hide it.
+        const string source = """
+            using ConsoleForge.Core;
+            using ConsoleForge.Layout;
+            namespace MyApp;
+
+            public record DoneMsg : IMsg;
+
+            [DispatchUpdate, Component]
+            public sealed partial record Page : Model, IComponent
+            {
+                public override IWidget View() => null!;
+                public Step OnDone() => this;
+            }
+            """;
+
+        var (comp, _) = RunGenerator(source);
+
+        var generated = GetGeneratedSource(comp, "Page.g.cs");
+        Assert.DoesNotContain("Init()", generated);
+        Assert.Contains("public override global::ConsoleForge.Core.Step Update(", generated);
+
+        var problems = comp.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        Assert.True(problems.Length == 0, string.Join("\n", problems.Select(e => e.ToString())));
     }
 
     [Fact]
@@ -134,7 +197,7 @@ public class DispatchUpdateGeneratorTests
         var (comp, diags) = RunGenerator(source);
         var generated = GetGeneratedSource(comp, "EmptyModel.g.cs");
 
-        Assert.Contains("_ => (this, null)", generated);
+        Assert.Contains("_ => new global::ConsoleForge.Core.Step(this, null)", generated);
         // No concrete arms
         Assert.DoesNotContain("Msg => On", generated);
         Assert.DoesNotContain("Msg __m =>", generated);
@@ -203,7 +266,7 @@ public class DispatchUpdateGeneratorTests
                 public ConsoleForge.Core.ICmd? Init() => null;
                 public IWidget View() => null!;
                 
-                public (IModel Model, ICmd? Cmd) Update(IMsg msg) => (this, null);
+                public Step Update(IMsg msg) => (this, null);
             }
             """;
 

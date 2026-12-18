@@ -10,7 +10,7 @@ Built for developers who want the predictability of Bubble Tea in C#: no mutable
 
 ## Features
 
-- **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy. `View` is pure.
+- **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy — on a `Model` record, just `this with { … }`. `View` is pure.
 - **16 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar
 - **Inline mode** — `Viewport.Inline()` draws a few rows under the shell prompt instead of taking the screen, sized to content, and `Cmd.Println` prints permanent lines above them.
 - **6 named themes** — Dark, Light, Dracula, Nord, Monokai, Tokyo Night. Switch at runtime with one message.
@@ -44,17 +44,17 @@ using ConsoleForge.Widgets;
 
 await App.Run(new HelloModel(), theme: Theme.Dark);
 
-sealed record HelloModel(int Count = 0) : IModel
+sealed record HelloModel(int Count = 0) : Model
 {
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    public override Step Update(IMsg msg) => msg switch
     {
-        KeyMsg { Key: ConsoleKey.UpArrow }   => (this with { Count = Count + 1 }, null),
-        KeyMsg { Key: ConsoleKey.DownArrow } => (this with { Count = Count - 1 }, null),
+        KeyMsg { Key: ConsoleKey.UpArrow }   => this with { Count = Count + 1 },
+        KeyMsg { Key: ConsoleKey.DownArrow } => this with { Count = Count - 1 },
         KeyMsg { Key: ConsoleKey.Q }         => (this, Cmd.Quit()),
-        _ => (this, null),
+        _ => this,
     };
 
-    public IWidget View() =>
+    public override IWidget View() =>
         new BorderBox("ConsoleForge",
             body: new Container(Axis.Vertical, [
                 new TextBlock($"Count: {Count}"),
@@ -443,7 +443,7 @@ sealed record CounterPage(int Count = 0) : IComponent
         .On(ConsoleKey.UpArrow,   () => new IncrMsg())
         .On(ConsoleKey.DownArrow, () => new DecrMsg());
 
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+    public Step Update(IMsg msg)
     {
         if (Keys.Handle(msg) is { } action) msg = action;
         return msg switch
@@ -463,7 +463,7 @@ Embed in a parent model:
 ```csharp
 record AppModel(CounterPage Counter) : IModel
 {
-    public (IModel, ICmd?) Update(IMsg msg)
+    public Step Update(IMsg msg)
     {
         var (next, cmd) = Component.Delegate(Counter, msg);
         return (this with { Counter = next! }, cmd);
@@ -498,7 +498,7 @@ widget and storing the state behave identically — they cannot drift:
 ```csharp
 sealed record Model(TextInputState Filter) : IModel
 {
-    public (IModel, ICmd?) Update(IMsg msg) => msg switch
+    public Step Update(IMsg msg) => msg switch
     {
         KeyMsg k => (this with { Filter = Filter.HandleKey(k) }, null),
         _        => (this, null),
@@ -541,7 +541,7 @@ virtualized pages equally. The model keeps the data and indexes it:
 ```csharp
 sealed record Model(ListState Rows, string[] Items) : IModel
 {
-    public (IModel, ICmd?) Update(IMsg msg) => msg switch
+    public Step Update(IMsg msg) => msg switch
     {
         RegionChangedMsg { FocusKey: "rows" } r => (this with { Rows = Rows.WithViewport(r.Region.Height) }, null),
         KeyMsg k          => (this with { Rows = Rows.HandleKey(k) }, null),
@@ -575,7 +575,7 @@ order the widgets appear, so nothing lists the fields twice.
 ```csharp
 sealed record Form(FocusState Focus, TextInputState Name, TextInputState Email) : IModel
 {
-    public (IModel, ICmd?) Update(IMsg msg) => msg switch
+    public Step Update(IMsg msg) => msg switch
     {
         _ when Focus.Handles(msg)               => (this with { Focus = Focus.Handle(msg) }, null),
         KeyMsg k when Focus.IsFocused("name")  => (this with { Name = Name.HandleKey(k) }, null),
@@ -655,7 +655,7 @@ re-dispatching under the same key supersedes the pending window no matter how ma
 command instances were built along the way:
 
 ```csharp
-public (IModel, ICmd?) Update(IMsg msg) => msg switch
+public Step Update(IMsg msg) => msg switch
 {
     // One fetch after the selection settles, not one per keypress. The URL differs
     // per row, so the closure differs per call — only the key is stable.

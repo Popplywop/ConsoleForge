@@ -45,7 +45,7 @@ without filtering it first.
 arrives — which is how a spinner animates:
 
 ```csharp
-private (IModel, ICmd?) OnTick() => (
+private Step OnTick() => (
     this with { Frame = Frame + 1 },
     Cmd.Tick(TimeSpan.FromMilliseconds(80), _ => new TickMsg()));
 ```
@@ -103,7 +103,7 @@ public sealed record Loader(Spring Bar, double Done) : IModel, IHasSubscriptions
 {
     static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(16);
 
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    public Step Update(IMsg msg) => msg switch
     {
         FrameMsg => (this with { Bar = Bar.Step(Frame) }, null),
         // Retargeting keeps the position and velocity, so the bar bends toward 80.

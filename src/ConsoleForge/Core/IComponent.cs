@@ -23,7 +23,7 @@ namespace ConsoleForge.Core;
 ///
 ///     public int Counter { get; init; }
 ///
-///     public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+///     public Step Update(IMsg msg)
 ///     {
 ///         if (Keys.Handle(msg) is { } action) msg = action;
 ///         return msg switch
@@ -39,7 +39,7 @@ namespace ConsoleForge.Core;
 /// // In the parent model:
 /// record AppModel(MyPage Page, ...) : IModel
 /// {
-///     public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+///     public Step Update(IMsg msg)
 ///     {
 ///         var (next, cmd) = Component.Delegate(Page, msg);
 ///         return (this with { Page = next }, cmd);
@@ -77,7 +77,7 @@ public interface IComponent : IModel
 /// // Parent model embeds the picker and handles its result
 /// record AppModel(FilePicker? Picker, string? ChosenFile) : IModel
 /// {
-///     public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+///     public Step Update(IMsg msg)
 ///     {
 ///         if (Picker is not null)
 ///         {

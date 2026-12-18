@@ -21,9 +21,20 @@ marked **Breaking**.
   focus instead of one per key. The order comes from the view: after a frame whose
   `FocusKey`s changed, the framework sends `FocusOrderMsg` with every key in the order the
   widgets appear. A frame with the same keys sends nothing and allocates nothing.
+- `Model`, an optional base record whose `Update` may return the model itself:
+  `this with { Count = Count + 1 }` for no command, a tuple when there is one. C# has no
+  implicit conversion from an interface, which is why a base type is needed for this.
+  `[DispatchUpdate]` emits `override` on such a record and leaves its `Init` alone.
 
 ### Changed
 
+- **Breaking:** `IModel.Update` returns `Step` instead of the tuple `(IModel Model, ICmd? Cmd)`.
+  A `Step` converts from that tuple, deconstructs into it and back, and has `Model` and `Cmd`,
+  so an `Update` body stays as it is and only its declared return type changes:
+  `public Step Update(IMsg msg)`. Code calling `Update` compiles unchanged when it reads
+  the result by name or deconstructs it; `.Item1` and `.Item2` are gone. A library
+  compiled against 0.8.x must be rebuilt. `[DispatchUpdate]` emits the new signature and
+  takes handlers returning either.
 - The TodoApp sample keeps a `TextInputState` and a `ListState` in its model instead of a
   `TextInput` widget, takes its help bar from its key bindings, and pastes into the
   draft: 121 lines where it had 159. Samples get copied, and it taught the older style.

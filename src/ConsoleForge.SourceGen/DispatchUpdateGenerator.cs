@@ -83,10 +83,9 @@ public sealed class DispatchUpdateGenerator : IIncrementalGenerator
         }
 
         // ── Update dispatch ──────────────────────────────────────────────────
-        sb.AppendLine("    public ("
-            + "global::ConsoleForge.Core.IModel Model, "
-            + "global::ConsoleForge.Core.ICmd? Cmd)");
-        sb.AppendLine("        Update(global::ConsoleForge.Core.IMsg msg)");
+        sb.AppendLine(target.OverridesUpdate
+            ? "    public override global::ConsoleForge.Core.Step Update(global::ConsoleForge.Core.IMsg msg)"
+            : "    public global::ConsoleForge.Core.Step Update(global::ConsoleForge.Core.IMsg msg)");
         sb.AppendLine("    {");
 
         if (target.HasKeyMap)
@@ -104,7 +103,7 @@ public sealed class DispatchUpdateGenerator : IIncrementalGenerator
                 sb.AppendLine($"            {h.MsgTypeName} => {h.MethodName}(),");
         }
 
-        sb.AppendLine("            _ => (this, null),");
+        sb.AppendLine("            _ => new global::ConsoleForge.Core.Step(this, null),");
         sb.AppendLine("        };");
         sb.AppendLine("    }");
         sb.AppendLine("}");
@@ -165,6 +164,9 @@ public sealed class DispatchUpdateGenerator : IIncrementalGenerator
         bool emitResultProperty = false;
         bool emitInit = false;
 
+        // A record built on ConsoleForge.Core.Model inherits Init and must override Update.
+        bool derivesFromModel = DerivesFromModel(typeSymbol);
+
         if (hasComponentAttr)
         {
             // Check for IComponent<T> (generic) — emits Result property + Init
@@ -186,7 +188,7 @@ public sealed class DispatchUpdateGenerator : IIncrementalGenerator
             bool implementsAnyIComponent = typeSymbol.AllInterfaces
                 .Any(i => i.Name == "IComponent");
 
-            if (implementsAnyIComponent)
+            if (implementsAnyIComponent && !derivesFromModel)
             {
                 emitInit = !typeSymbol.GetMembers("Init")
                     .OfType<IMethodSymbol>()
@@ -281,13 +283,27 @@ public sealed class DispatchUpdateGenerator : IIncrementalGenerator
                 ns, typeName, typeKind, hasKeyMap,
                 new EquatableArray<HandlerInfo>(handlers),
                 emitInit, emitResultProperty, resultTypeName,
-                HandlerDiagnostics: new EquatableArray<Diagnostic>(handlerDiags));
+                HandlerDiagnostics: new EquatableArray<Diagnostic>(handlerDiags),
+                OverridesUpdate: derivesFromModel);
     }
 
-    // Return type validity: must be a 2-element tuple whose first element is IModel
-    // and second is ICmd? (nullable annotation required)
+    private static bool DerivesFromModel(INamedTypeSymbol type)
+    {
+        for (var b = type.BaseType; b is not null; b = b.BaseType)
+            if (b.Name == "Model" && b.ContainingNamespace.ToDisplayString() == "ConsoleForge.Core")
+                return true;
+        return false;
+    }
+
+    // Return type validity: ConsoleForge.Core.Step, or the tuple Update returned before it —
+    // two elements, IModel then ICmd? (nullable annotation required). Step converts from
+    // the tuple, so a handler written either way dispatches the same.
     private static bool IsValidHandlerReturnType(ITypeSymbol returnType)
     {
+        if (returnType is INamedTypeSymbol { Name: "Step", IsTupleType: false } step
+            && step.ContainingNamespace.ToDisplayString() == "ConsoleForge.Core")
+            return true;
+
         if (returnType is not INamedTypeSymbol { IsTupleType: true } tuple)
             return false;
         if (tuple.TupleElements.Length != 2)
@@ -311,7 +327,8 @@ public sealed class DispatchUpdateGenerator : IIncrementalGenerator
         bool EmitResultProperty,           // from [Component] — only if user hasn't written explicit Result already
         string? ResultTypeName,            // fully-qualified, e.g. "global::System.String"
         Diagnostic? Diagnostic = null,     // fatal/skip diagnostic (CFG001, CFG004) — blocks emit when set
-        EquatableArray<Diagnostic> HandlerDiagnostics = default); // per-handler warnings (CFG002, CFG003)
+        EquatableArray<Diagnostic> HandlerDiagnostics = default, // per-handler warnings (CFG002, CFG003)
+        bool OverridesUpdate = false);     // derives from ConsoleForge.Core.Model, whose Update is abstract
 
     private sealed record HandlerInfo(
         string MethodName,             // e.g. "OnNavUp"

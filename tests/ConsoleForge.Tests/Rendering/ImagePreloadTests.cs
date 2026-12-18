@@ -216,7 +216,7 @@ public class ImagePreloadTests
 
         // The shape an application has: the bytes arrive in a message, the model stores
         // them, and the same Update preloads them.
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             KeyMsg { Key: ConsoleKey.L } =>
                 (this with { Poster = Bytes }, Cmd.Preload(KittyProtocol.CreatePayload(Bytes, Kitty))),

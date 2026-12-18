@@ -4,7 +4,7 @@ _layout: landing
 
 # ConsoleForge
 
-An Elm-architecture TUI framework for .NET 8. Immutable model → pure update → declarative view.
+An Elm-architecture TUI framework for .NET 10. Immutable model → pure update → declarative view.
 
 ```bash
 dotnet add package ConsoleForge
@@ -19,18 +19,16 @@ using ConsoleForge.Widgets;
 
 await App.Run(new HelloModel(), theme: Theme.Dark);
 
-sealed record HelloModel(int Count = 0) : IModel
+sealed record HelloModel(int Count = 0) : Model
 {
-    public ICmd? Init() => null;
-
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    public override Step Update(IMsg msg) => msg switch
     {
-        KeyMsg { Key: ConsoleKey.UpArrow } => (this with { Count = Count + 1 }, null),
+        KeyMsg { Key: ConsoleKey.UpArrow } => this with { Count = Count + 1 },
         KeyMsg { Key: ConsoleKey.Q }       => (this, Cmd.Quit()),
-        _ => (this, null),
+        _ => this,
     };
 
-    public IWidget View() => new TextBlock($"Count: {Count}");
+    public override IWidget View() => new TextBlock($"Count: {Count}");
 }
 ```
 

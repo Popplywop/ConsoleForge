@@ -14,7 +14,7 @@ namespace ConsoleForge.Core;
 /// <code>
 /// sealed record Model(ListState Rows) : IModel
 /// {
-///     public (IModel, ICmd?) Update(IMsg msg) => msg switch
+///     public Step Update(IMsg msg) => msg switch
 ///     {
 ///         WindowResizeMsg r => (this with { Rows = Rows.WithViewport(r.Height - Chrome) }, null),
 ///         KeyMsg k          => (this with { Rows = Rows.HandleKey(k) }, null),

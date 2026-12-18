@@ -65,7 +65,8 @@ public sealed class ComponentGenerator : IIncrementalGenerator
                 .OfType<IPropertySymbol>()
                 .Any(p => !p.IsImplicitlyDeclared && p.ExplicitInterfaceImplementations.Length > 0);
 
-            emitInit = !typeSymbol.GetMembers("Init")
+            // A record built on ConsoleForge.Core.Model inherits Init; emitting one would hide it.
+            emitInit = !InheritsInit(typeSymbol) && !typeSymbol.GetMembers("Init")
                 .OfType<IMethodSymbol>()
                 .Any(m => !m.IsImplicitlyDeclared);
         }
@@ -121,4 +122,12 @@ public sealed class ComponentGenerator : IIncrementalGenerator
         bool EmitResultProperty,
         string? ResultTypeName,
         bool HasWork);
+
+    private static bool InheritsInit(INamedTypeSymbol type)
+    {
+        for (var b = type.BaseType; b is not null; b = b.BaseType)
+            if (b.Name == "Model" && b.ContainingNamespace.ToDisplayString() == "ConsoleForge.Core")
+                return true;
+        return false;
+    }
 }
