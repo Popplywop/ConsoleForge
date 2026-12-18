@@ -77,7 +77,7 @@ sealed record Model(ListState Rows, string[] Items) : IModel
     };
 
     public IWidget View() =>
-        new List(Items, selectedIndex: Rows.SelectedIndex, scrollOffset: Rows.ScrollOffset) { FocusKey = "rows" };
+        new List(Items, Rows) { FocusKey = "rows" };
 }
 ```
 
@@ -90,3 +90,36 @@ list, not just the terminal, and nothing has to subtract the chrome by hand.
 
 Keep `Count` in step with the collection you are actually rendering. `WithCount` clamps the
 selection for you when the list shrinks.
+
+## FocusState
+
+Which widget has focus belongs to the model too, and `FocusState` keeps it: the focused
+key, and the order Tab visits keys in. The order comes from the view. After each frame
+whose keys changed, the framework sends `FocusOrderMsg` with every `FocusKey` in the order
+the widgets appear, so the order a model tabs through cannot drift from what it draws:
+
+```csharp
+sealed record Form(FocusState Focus, TextInputState Name, TextInputState Email) : IModel
+{
+    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    {
+        // Tab, Shift+Tab, a click on a keyed widget, and the order itself.
+        _ when Focus.Handles(msg)               => (this with { Focus = Focus.Handle(msg) }, null),
+        KeyMsg k when Focus.IsFocused("name")  => (this with { Name = Name.HandleKey(k) }, null),
+        KeyMsg k when Focus.IsFocused("email") => (this with { Email = Email.HandleKey(k) }, null),
+        _ => (this, null),
+    };
+
+    public IWidget View() => new Container(Axis.Vertical,
+    [
+        new TextInput(Name)  { FocusKey = "name",  HasFocus = Focus.IsFocused("name") },
+        new TextInput(Email) { FocusKey = "email", HasFocus = Focus.IsFocused("email") },
+    ]);
+}
+```
+
+Start it with `new FocusState()` to focus the first key the first frame draws, or
+`new FocusState("email")` to pick one. Until the first `FocusOrderMsg` the order is empty
+and Tab does nothing. When the focused widget leaves the view, focus moves to the key now
+in its place; a key the view has never drawn stays focused, since the next frame may draw
+it. Ctrl+Tab and Alt+Tab are not handled, so a model can bind them to something else.

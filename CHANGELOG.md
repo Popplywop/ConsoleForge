@@ -16,6 +16,11 @@ marked **Breaking**.
   copying its fields across by name.
 - `IModel.Init` has a default that returns null, so a model with nothing to do at start
   leaves it out.
+- `FocusState`, a pure reducer for which keyed widget has focus. `Handle` takes Tab,
+  Shift+Tab, a click (`FocusRequestedMsg`) and the order, so a form needs one case for
+  focus instead of one per key. The order comes from the view: after a frame whose
+  `FocusKey`s changed, the framework sends `FocusOrderMsg` with every key in the order the
+  widgets appear. A frame with the same keys sends nothing and allocates nothing.
 
 ## [0.8.0]
 
