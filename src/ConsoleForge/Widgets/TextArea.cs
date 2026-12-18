@@ -99,6 +99,16 @@ public sealed record TextArea : IFocusable
         if (style is not null) Style = style.Value;
     }
 
+    /// <summary>
+    /// Show <paramref name="state"/>: its lines, cursor and line limit, as a model holding
+    /// a <see cref="TextAreaState"/> stores them.
+    /// </summary>
+    /// <param name="state">The text and cursor to show.</param>
+    /// <param name="scrollRow">First visible line; the state does not hold one.</param>
+    /// <param name="style">Optional visual style override.</param>
+    public TextArea(TextAreaState state, int scrollRow = 0, Style? style = null)
+        : this(state.Lines, state.CursorRow, state.CursorCol, scrollRow, state.MaxLines, style) { }
+
     // ── Key handling ─────────────────────────────────────────────────────────
 
     /// <summary>

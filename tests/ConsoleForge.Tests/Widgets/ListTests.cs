@@ -8,6 +8,20 @@ namespace ConsoleForge.Tests.Widgets;
 /// <summary>Unit tests for <see cref="List"/>.</summary>
 public class ListTests
 {
+    [Fact]
+    public void Constructor_FromState_ShowsItsSelectionAndScroll()
+    {
+        string[] items = ["a", "b", "c", "d", "e"];
+        var state = new ListState(items.Length, viewportHeight: 2).MoveTo(4);
+
+        var list = new List(items, state);
+
+        Assert.Equal(items, list.Items);
+        Assert.Equal(4, list.SelectedIndex);
+        Assert.Equal(state.ScrollOffset, list.ScrollOffset);
+        Assert.Equal(3, list.ScrollOffset);
+    }
+
     // ── Constructor ───────────────────────────────────────────────────────────
 
     [Fact]

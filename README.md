@@ -46,8 +46,6 @@ await App.Run(new HelloModel(), theme: Theme.Dark);
 
 sealed record HelloModel(int Count = 0) : IModel
 {
-    public ICmd? Init() => null;
-
     public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
     {
         KeyMsg { Key: ConsoleKey.UpArrow }   => (this with { Count = Count + 1 }, null),
@@ -445,8 +443,6 @@ sealed record CounterPage(int Count = 0) : IComponent
         .On(ConsoleKey.UpArrow,   () => new IncrMsg())
         .On(ConsoleKey.DownArrow, () => new DecrMsg());
 
-    public ICmd? Init() => null;
-
     public (IModel Model, ICmd? Cmd) Update(IMsg msg)
     {
         if (Keys.Handle(msg) is { } action) msg = action;
@@ -508,7 +504,7 @@ sealed record Model(TextInputState Filter) : IModel
         _        => (this, null),
     };
 
-    public IWidget View() => new TextInput(Filter.Value, cursorPosition: Filter.Cursor);
+    public IWidget View() => new TextInput(Filter);
 }
 ```
 

@@ -102,6 +102,25 @@ public sealed record List : IFocusable
         ScrollOffset = Math.Max(0, scrollOffset);
     }
 
+    /// <summary>
+    /// Show <paramref name="items"/> with the selection and scroll of
+    /// <paramref name="state"/>, as a model holding a <see cref="ListState"/> keeps them.
+    /// </summary>
+    /// <param name="items">Display strings to show; <paramref name="state"/> should count them.</param>
+    /// <param name="state">The selected row and the first visible row.</param>
+    /// <param name="style">Optional style for unselected rows.</param>
+    /// <param name="selectedItemStyle">Optional style for the highlighted row.</param>
+    /// <param name="paddingLeft">Blank columns to the left of each item's text.</param>
+    /// <param name="paddingRight">Blank columns reserved to the right of each item's text.</param>
+    public List(
+        IReadOnlyList<string> items,
+        ListState state,
+        Style? style = null,
+        Style? selectedItemStyle = null,
+        int paddingLeft = 1,
+        int paddingRight = 0)
+        : this(items, state.SelectedIndex, style, selectedItemStyle, paddingLeft, paddingRight, state.ScrollOffset) { }
+
     // ── Key handling ─────────────────────────────────────────────────────────
     /// <inheritdoc/>
     /// <remarks>

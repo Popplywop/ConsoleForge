@@ -23,8 +23,6 @@ namespace ConsoleForge.Core;
 ///
 ///     public int Counter { get; init; }
 ///
-///     public ICmd? Init() => null;
-///
 ///     public (IModel Model, ICmd? Cmd) Update(IMsg msg)
 ///     {
 ///         if (Keys.Handle(msg) is { } action) msg = action;

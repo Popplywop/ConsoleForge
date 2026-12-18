@@ -52,7 +52,7 @@ nothing else — the cursor arithmetic belongs to the reducers in
 [State reducers](state-reducers.md), which the widgets delegate to so the two cannot drift:
 
 ```csharp
-new TextInput(Filter.Value, cursorPosition: Filter.Cursor)
+new TextInput(Filter)
 ```
 
 ### The cursor's shape
@@ -74,7 +74,7 @@ shape is sent again with the next visible cursor.
 while focused, for example a bar while typing:
 
 ```csharp
-new TextInput(Filter.Value, cursorPosition: Filter.Cursor) { CursorShape = CursorShape.Bar, CursorBlink = true }
+new TextInput(Filter) { CursorShape = CursorShape.Bar, CursorBlink = true }
 ```
 
 ## Selection
