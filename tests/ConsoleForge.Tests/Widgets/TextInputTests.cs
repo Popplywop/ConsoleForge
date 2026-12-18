@@ -8,6 +8,31 @@ namespace ConsoleForge.Tests.Widgets;
 /// <summary>Unit tests for <see cref="TextInput"/>.</summary>
 public class TextInputTests
 {
+    [Fact]
+    public void Constructor_FromState_ShowsItsTextAndCursor()
+    {
+        var state = new TextInputState("hello", cursor: 2);
+
+        var input = new TextInput(state, placeholder: "name");
+
+        Assert.Equal("hello", input.Value);
+        Assert.Equal(2, input.CursorPosition);
+        Assert.Equal("name", input.Placeholder);
+    }
+
+    [Fact]
+    public void Constructor_FromState_EditsLikeTheState()
+    {
+        var state = new TextInputState("ab", cursor: 1);
+        var key = new KeyMsg(ConsoleKey.X, 'x');
+
+        var (next, _) = new TextInput(state).Update(key);
+        var edited = state.HandleKey(key);
+
+        Assert.Equal(edited.Value, ((TextInput)next).Value);
+        Assert.Equal(edited.Cursor, ((TextInput)next).CursorPosition);
+    }
+
     // ── Constructor ───────────────────────────────────────────────────────────
 
     [Fact]

@@ -583,6 +583,13 @@ only place it changes, the helper a pure function — and each a decision before
 - *Samples.* Rewrite the TodoApp on the reducers before any of the above, so the
   before-and-after is measured against the best of today's API, not its oldest corner.
 
+**Decided (2026-12-18):** a struct return type for `Update` with an optional base record,
+shipping as a breaking change; `FocusState` takes its order from the view; `KeyMap`
+handlers may return a command; small additive fixes land first.
+
+**Partly landed (Unreleased):** finding 5 — `TextInput`, `TextArea` and `List` take the
+state record — and `IModel.Init` defaults to null.
+
 ### Correctness
 
 ### 32. `TextUtils.VisualWidth` doesn't cluster graphemes (ZWJ sequences, emoji modifiers, regional-indicator pairs)

@@ -103,8 +103,6 @@ public sealed record Loader(Spring Bar, double Done) : IModel, IHasSubscriptions
 {
     static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(16);
 
-    public ICmd? Init() => null;
-
     public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
     {
         FrameMsg => (this with { Bar = Bar.Step(Frame) }, null),

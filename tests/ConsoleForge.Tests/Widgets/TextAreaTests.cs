@@ -8,6 +8,20 @@ namespace ConsoleForge.Tests.Widgets;
 /// <summary>Unit tests for <see cref="TextArea"/>.</summary>
 public class TextAreaTests
 {
+    [Fact]
+    public void Constructor_FromState_ShowsItsLinesCursorAndLimit()
+    {
+        var state = new TextAreaState(["one", "two"], cursorRow: 1, cursorCol: 2) { MaxLines = 5 };
+
+        var area = new TextArea(state, scrollRow: 1);
+
+        Assert.Equal(["one", "two"], area.Lines);
+        Assert.Equal(1, area.CursorRow);
+        Assert.Equal(2, area.CursorCol);
+        Assert.Equal(5, area.MaxLines);
+        Assert.Equal(1, area.ScrollRow);
+    }
+
     // ── Constructor ───────────────────────────────────────────────────────────
 
     [Fact]

@@ -29,8 +29,6 @@ await App.Run(new HelloModel(), theme: Theme.Dark);
 
 sealed record HelloModel(int Count = 0) : IModel
 {
-    public ICmd? Init() => null;
-
     public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
     {
         KeyMsg { Key: ConsoleKey.UpArrow }   => (this with { Count = Count + 1 }, null),
@@ -57,7 +55,8 @@ Arrow keys change the count; `Q` exits. The terminal is restored on exit even if
 
 ## What just happened
 
-`App.Run` put the terminal in raw mode, called `Init()`, then began the loop: each keystroke arrived as a
+`App.Run` put the terminal in raw mode, called `Init()` (which `HelloModel` leaves to its default:
+no command), then began the loop: each keystroke arrived as a
 `KeyMsg`, `Update` folded it into a new `HelloModel`, and `View` rebuilt the widget tree. The renderer
 diffed that tree against the previous frame and wrote only the cells that changed.
 
@@ -103,8 +102,6 @@ sealed record NavDownMsg : IMsg;
 [DispatchUpdate]
 sealed partial record HelloModel(int Count = 0) : IModel
 {
-    public ICmd? Init() => null;
-
     private (IModel, ICmd?) OnNavUp()   => (this with { Count = Count + 1 }, null);
     private (IModel, ICmd?) OnNavDown() => (this with { Count = Count - 1 }, null);
 

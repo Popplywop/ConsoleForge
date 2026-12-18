@@ -23,7 +23,7 @@ namespace ConsoleForge.Core;
 ///         _        => (this, null),
 ///     };
 ///
-///     public IWidget View() => new TextInput(Filter.Value, cursorPosition: Filter.Cursor);
+///     public IWidget View() => new TextInput(Filter);
 /// }
 /// </code>
 /// <para>

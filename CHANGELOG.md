@@ -9,6 +9,14 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `new TextInput(TextInputState)`, `new TextArea(TextAreaState)` and
+  `new List(items, ListState)` build a widget from the state a model keeps, instead of
+  copying its fields across by name.
+- `IModel.Init` has a default that returns null, so a model with nothing to do at start
+  leaves it out.
+
 ## [0.8.0]
 
 ### Added

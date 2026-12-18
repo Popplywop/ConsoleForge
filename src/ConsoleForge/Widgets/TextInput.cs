@@ -65,6 +65,16 @@ public sealed record TextInput : IFocusable
     }
 
     /// <summary>
+    /// Show <paramref name="state"/>: its text and cursor, as a model holding a
+    /// <see cref="TextInputState"/> stores them.
+    /// </summary>
+    /// <param name="state">The text and cursor to show.</param>
+    /// <param name="placeholder">Placeholder shown when the text is empty.</param>
+    /// <param name="style">Optional visual style override.</param>
+    public TextInput(TextInputState state, string placeholder = "", Style? style = null)
+        : this(state.Value, placeholder, state.Cursor, style) { }
+
+    /// <summary>
     /// Apply one key press to <see cref="Value"/> and <see cref="CursorPosition"/> and
     /// return the edited widget — this instance is never mutated, so the model must store
     /// what comes back.

@@ -23,15 +23,13 @@ Store it in your model, fold keys into it, and read it back out in `View()`:
 ```csharp
 sealed record Model(TextInputState Filter) : IModel
 {
-    public ICmd? Init() => null;
-
     public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
     {
         KeyMsg k => (this with { Filter = Filter.HandleKey(k) }, null),
         _        => (this, null),
     };
 
-    public IWidget View() => new TextInput(Filter.Value, cursorPosition: Filter.Cursor);
+    public IWidget View() => new TextInput(Filter);
 }
 ```
 
@@ -70,8 +68,6 @@ selection visible whenever any of them change:
 ```csharp
 sealed record Model(ListState Rows, string[] Items) : IModel
 {
-    public ICmd? Init() => null;
-
     public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
     {
         // The viewport is a layout result: the framework reports it for keyed widgets.

@@ -12,7 +12,11 @@ public interface IModel
     /// Called once at program start. Return a command to execute on startup,
     /// or null for no initial side-effect.
     /// </summary>
-    ICmd? Init();
+    /// <remarks>
+    /// Optional: a model that does nothing at start leaves it out, and the default returns
+    /// null.
+    /// </remarks>
+    ICmd? Init() => null;
 
     /// <summary>
     /// Pure update function. Given the current message, return the new model
