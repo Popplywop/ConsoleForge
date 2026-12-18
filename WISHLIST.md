@@ -499,6 +499,90 @@ pure, the same frames. Commands are not run again: their results are already in 
 
 Parts 1 and 2 are the value; part 3 is the showcase and can follow in a later release.
 
+**Parked (2026-12-18)** behind item 39: the ceremony of a first app decides whether anyone
+stays long enough to want replay.
+
+### 39. Ceremony audit — what a small app costs to write
+
+The strictness that makes the guarantees above possible is paid for in ceremony, and a
+newcomer pays it in their first fifty lines. To find where, four small apps were written
+against 0.8.0 the way the README recommends — `TextInputState`, `ListState`, `KeyMap`
+with `KeyBinding` and `HelpBar`, `FocusKey` and `RegionChangedMsg` — and every line that
+exists only to satisfy the framework was marked. All four ran correctly under a pty.
+
+| App | What it does | Code lines | `, null)` returns |
+|---|---|---|---|
+| Counter | ↑/↓/reset/quit with a help bar | 34 | 4 |
+| Form | name, email, checkbox, submit; Tab focus, click focus, validation | 68 | 13 |
+| Filtered list | type to filter 583 cultures, arrows select, Enter picks | 59 | 7 |
+| Fetch | async load with spinner, error and retry, stale replies ignored | 65 | 4 |
+
+Code lines exclude blanks, comments, `using` and `namespace`. The findings, grouped,
+largest first:
+
+1. **Update's return shape, in every app.** 28 of 226 lines end in `, null)`, and every
+   model writes `Init() => null`. The tuple is right for the branch that sends a command
+   and noise for the four in five that do not.
+2. **Focus, in every form.** The form spends about 16 of its 68 lines on it: a
+   hand-written order that must match the view, Tab and Shift+Tab cases, a
+   `FocusRequestedMsg` case, `HasFocus = Focus == key, FocusKey = key` on every focusable,
+   and a `when Focus == …` case per field for keys and again for paste.
+3. **Async work.** Fetch needs three message types for one call and one animation, request
+   ids by hand so a slow old reply cannot overwrite a newer one (there is no way to cancel
+   a `Cmd.Run`), a try/catch in the command because `CmdErrorMsg` carries no context to
+   tell which call failed, and four fields whose valid combinations — idle, loading,
+   loaded, failed — live only in the author's head.
+4. **`Init` returns only a command.** The state that command implies is written apart, in
+   the initial model, and the two must agree. Fetch's first draft got this wrong: it
+   started at request 0, `Init` loaded request 1, the stale-reply guard dropped the reply,
+   and the app spun forever. It compiled and ran.
+5. **Reducer and widget speak different names.** `new TextInput(s.Value, cursorPosition:
+   s.Cursor)`, and `new List(items, rows.SelectedIndex) { ScrollOffset = rows.ScrollOffset }`.
+   The state exists so the widget can be built from it; the widget does not take it.
+6. **A `KeyMap` that maps to `QuitMsg` does not quit.** The documented idiom rewrites the
+   local `msg`, so the loop never sees the `QuitMsg`; the model must map it back to
+   `Cmd.Quit()`. The README's own `KeyMap` example maps Escape to `QuitMsg` and does not
+   show that case. A trap, not only ceremony.
+7. **Layout.** Pushing a help line to the bottom takes an empty `Container` as a spacer
+   (`Justify` is still open in item 28); a label beside an input takes a horizontal
+   `Container` with an explicit `Fixed(1)` height, since a container defaults to a flex
+   share; and there is no `Button`, so a submit control is a styled `TextBlock` that
+   cannot take a click or a `FocusKey`.
+8. **Smaller.** A spinner needs a subscription, a tick message, a frame field and an
+   `Update` case; `ListState` holds a count that every change to the data must sync with
+   `WithCount`; a filtered view is recomputed per access or cached in another field kept
+   in step by hand.
+
+The `samples/ConsoleForge.TodoApp` sample predates the reducers: it stores a `TextInput`
+widget in its model, sets `HasFocus` by hand and copies the widget back in `View`. Samples
+get copied, so it teaches the ceremony this item is trying to remove.
+
+**Candidate helpers**, each to pass the `AGENTS.md` test — state in the model, `Update` the
+only place it changes, the helper a pure function — and each a decision before code:
+
+- *Return shape (1).* A default `Init() => null` on `IModel` costs nothing. Removing the
+  tuple noise needs a return type with an implicit conversion from `IModel`, which changes
+  `IModel.Update` and every model: **breaking**, the largest saving, and the one to decide
+  first since several helpers below return it.
+- *Focus (2).* A `FocusState` reducer in `ConsoleForge.Core`, like `ListState`: holds the
+  focused key, handles Tab, Shift+Tab and `FocusRequestedMsg`, and takes its order from
+  the keys `RegionChangedMsg` already reports, so the order cannot drift from the view.
+  Plus a way to set `HasFocus` and `FocusKey` from it in one call.
+- *Async (3, 4).* A `Cmd.Run` overload that maps an exception to a message of the
+  caller's choosing; a `Remote<T>` record (idle, loading with a request id, loaded,
+  failed) whose reducer drops stale replies; and either `Init` returning a model too, or a
+  documented pattern that builds the initial model and its command from one function.
+- *Bridging (5).* `new TextInput(TextInputState)` and `new List(items, ListState)`.
+  Additive, small.
+- *`KeyMap` and quit (6).* Either the loop treats a `QuitMsg` returned from `Update`'s
+  rewritten message specially (it cannot see it), or `KeyMap` handlers may return a
+  command, or the README shows the case. At minimum, the README.
+- *Layout (7).* `Justify` from item 28, a `Spacer`, `Auto` height for a horizontal
+  container of one-row children, and a focusable `Button` that sends a message on Enter
+  or click.
+- *Samples.* Rewrite the TodoApp on the reducers before any of the above, so the
+  before-and-after is measured against the best of today's API, not its oldest corner.
+
 ### Correctness
 
 ### 32. `TextUtils.VisualWidth` doesn't cluster graphemes (ZWJ sequences, emoji modifiers, regional-indicator pairs)
