@@ -22,6 +22,12 @@ marked **Breaking**.
   `FocusKey`s changed, the framework sends `FocusOrderMsg` with every key in the order the
   widgets appear. A frame with the same keys sends nothing and allocates nothing.
 
+### Changed
+
+- The TodoApp sample keeps a `TextInputState` and a `ListState` in its model instead of a
+  `TextInput` widget, takes its help bar from its key bindings, and pastes into the
+  draft: 121 lines where it had 159. Samples get copied, and it taught the older style.
+
 ## [0.8.0]
 
 ### Added
