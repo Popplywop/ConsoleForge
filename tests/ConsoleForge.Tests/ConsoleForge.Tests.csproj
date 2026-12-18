@@ -54,6 +54,8 @@
     <ProjectReference Include="..\..\samples\ConsoleForge.Gallery\ConsoleForge.Gallery.csproj" />
     <!-- End-to-end test of serving an app over TCP. -->
     <ProjectReference Include="..\..\samples\ConsoleForge.SocketServer\ConsoleForge.SocketServer.csproj" />
+    <!-- The Todo sample is the one people copy first; its behaviour is pinned here. -->
+    <ProjectReference Include="..\..\samples\ConsoleForge.TodoApp\ConsoleForge.TodoApp.csproj" />
   </ItemGroup>
 
 </Project>

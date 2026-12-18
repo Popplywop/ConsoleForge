@@ -7,198 +7,144 @@ namespace ConsoleForge.TodoApp;
 
 // ── Domain ───────────────────────────────────────────────────────────────────
 
-record TodoItem(string Text, bool Done);
+public sealed record TodoItem(string Text, bool Done);
 
-enum AppMode { Browse, Add }
+public enum AppMode { Browse, Add }
 
 // ── Messages ─────────────────────────────────────────────────────────────────
 
-record AddTodoMsg(string Text) : IMsg;
-record ToggleTodoMsg(int Index) : IMsg;
-record DeleteTodoMsg(int Index) : IMsg;
-record SetModeMsg(AppMode Mode) : IMsg;
+public sealed record StartAddMsg : IMsg;
+public sealed record ConfirmAddMsg : IMsg;
+public sealed record CancelAddMsg : IMsg;
+public sealed record ToggleMsg : IMsg;
+public sealed record DeleteMsg : IMsg;
+
+// ── Keys ─────────────────────────────────────────────────────────────────────
+
+// Each binding carries its help text, so the status bar lists exactly the keys the
+// current mode handles.
+public static class TodoKeys
+{
+    public static readonly KeyBinding Move   = new("↑↓", "move", KeyPattern.Of(ConsoleKey.UpArrow), KeyPattern.Of(ConsoleKey.DownArrow));
+    public static readonly KeyBinding Toggle = new("space", "toggle", KeyPattern.Of(ConsoleKey.Spacebar));
+    public static readonly KeyBinding Add    = new("a", "add", KeyPattern.OfChar('a'));
+    public static readonly KeyBinding Delete = new("d", "delete", KeyPattern.OfChar('d'));
+    public static readonly KeyBinding Quit   = new("q", "quit", KeyPattern.OfChar('q'));
+    public static readonly KeyBinding Save   = new("enter", "add", KeyPattern.Of(ConsoleKey.Enter));
+    public static readonly KeyBinding Cancel = new("esc", "cancel", KeyPattern.Of(ConsoleKey.Escape));
+}
 
 // ── Model ────────────────────────────────────────────────────────────────────
 
-record TodoModel(
+// The model holds state, not widgets: the draft is a TextInputState and the selection a
+// ListState, and View builds the widgets from them each frame.
+public sealed record TodoModel(
     IReadOnlyList<TodoItem> Items,
-    int SelectedIndex,
+    ListState Rows,
     AppMode Mode,
-    TextInput Input) : IModel
+    TextInputState Draft) : IModel
 {
-    public static TodoModel Initial() => new(
-        Items: [
-            new TodoItem("Buy groceries", false),
-            new TodoItem("Read the ConsoleForge docs", true),
-            new TodoItem("Write a TUI app", false),
-        ],
-        SelectedIndex: 0,
-        Mode: AppMode.Browse,
-        Input: new TextInput(placeholder: "New todo…")
-    );
+    public static TodoModel Initial()
+    {
+        TodoItem[] items =
+        [
+            new("Buy groceries", false),
+            new("Read the ConsoleForge docs", true),
+            new("Write a TUI app", false),
+        ];
+        return new(items, new ListState(items.Length), AppMode.Browse, new TextInputState());
+    }
 
-    public ICmd? Init() => null;
+    // Built per call so Enabled can follow the model; the map is a handful of objects.
+    public KeyMap Keys => Mode == AppMode.Browse
+        ? new KeyMap()
+            .On(TodoKeys.Move, k => k)    // passed through to ListState below
+            .On(TodoKeys.Toggle with { Enabled = Items.Count > 0 }, () => new ToggleMsg())
+            .On(TodoKeys.Add, () => new StartAddMsg())
+            .On(TodoKeys.Delete with { Enabled = Items.Count > 0 }, () => new DeleteMsg())
+            .On(TodoKeys.Quit, () => new QuitMsg())
+        : new KeyMap()
+            .On(TodoKeys.Save, () => new ConfirmAddMsg())
+            .On(TodoKeys.Cancel, () => new CancelAddMsg());
 
     public (IModel Model, ICmd? Cmd) Update(IMsg msg)
     {
-        switch (msg)
+        if (Keys.Handle(msg) is { } action) msg = action;
+
+        return msg switch
         {
-            // ── Quit ─────────────────────────────────────────────
-            case KeyMsg { Key: ConsoleKey.Q } when Mode == AppMode.Browse:
-                return (this, Cmd.Quit());
+            // A KeyMap only renames the message, so the quit it maps to is sent from here.
+            QuitMsg => (this, Cmd.Quit()),
 
-            // ── Enter add mode ───────────────────────────────────
-            case KeyMsg { Key: ConsoleKey.A } when Mode == AppMode.Browse:
-                return (this with { Mode = AppMode.Add }, null);
+            // The list's height comes from layout, so paging and scrolling know the viewport.
+            RegionChangedMsg { FocusKey: "items" } r => (this with { Rows = Rows.WithViewport(r.Region.Height) }, null),
 
-            // ── Escape: cancel add ───────────────────────────────
-            case KeyMsg { Key: ConsoleKey.Escape } when Mode == AppMode.Add:
-                return (this with
-                {
-                    Mode = AppMode.Browse,
-                    Input = new TextInput(placeholder: "New todo…")
-                }, null);
+            StartAddMsg   => (this with { Mode = AppMode.Add }, null),
+            CancelAddMsg  => (this with { Mode = AppMode.Browse, Draft = Draft.Clear() }, null),
+            ConfirmAddMsg => (Add(), null),
+            ToggleMsg     => (Toggle(), null),
+            DeleteMsg     => (Delete(), null),
+            PasteMsg p when Mode == AppMode.Add => (this with { Draft = Draft.Insert(p.Text) }, null),
 
-            // ── Confirm add ──────────────────────────────────────
-            case KeyMsg { Key: ConsoleKey.Enter } when Mode == AppMode.Add:
-            {
-                if (string.IsNullOrWhiteSpace(Input.Value))
-                    return (this with { Mode = AppMode.Browse, Input = new TextInput(placeholder: "New todo…") }, null);
+            KeyMsg k when Mode == AppMode.Add => (this with { Draft = Draft.HandleKey(k) }, null),
+            KeyMsg k                          => (this with { Rows = Rows.HandleKey(k) }, null),
 
-                var newItems = Items.Append(new TodoItem(Input.Value.Trim(), false)).ToArray();
-                return (this with
-                {
-                    Items = newItems,
-                    SelectedIndex = newItems.Length - 1,
-                    Mode = AppMode.Browse,
-                    Input = new TextInput(placeholder: "New todo…")
-                }, null);
-            }
+            _ => (this, null),
+        };
+    }
 
-            // ── Text input keystrokes ────────────────────────────
-            case KeyMsg keyMsg when Mode == AppMode.Add:
-            {
-                var (next, _) = Input.Update(keyMsg);
-                if (ReferenceEquals(Input, next)) return (this, null);
-                return (this with { Input = (TextInput)next }, null);
-            }
+    private TodoModel Add()
+    {
+        var text = Draft.Value.Trim();
+        var done = this with { Mode = AppMode.Browse, Draft = Draft.Clear() };
+        if (text.Length == 0) return done;
 
-            // ── Navigation ───────────────────────────────────────
-            case KeyMsg { Key: ConsoleKey.UpArrow } when Mode == AppMode.Browse:
-                return (this with { SelectedIndex = Math.Max(0, SelectedIndex - 1) }, null);
+        TodoItem[] items = [.. Items, new TodoItem(text, false)];
+        return done with { Items = items, Rows = Rows.WithCount(items.Length).MoveTo(items.Length - 1) };
+    }
 
-            case KeyMsg { Key: ConsoleKey.DownArrow } when Mode == AppMode.Browse:
-                return (this with { SelectedIndex = Math.Min(Items.Count - 1, SelectedIndex + 1) }, null);
+    private TodoModel Toggle()
+    {
+        var i = Rows.SelectedIndex;
+        return this with { Items = [.. Items.Select((t, j) => j == i ? t with { Done = !t.Done } : t)] };
+    }
 
-            // ── Toggle done (Space) ──────────────────────────────
-            case KeyMsg { Key: ConsoleKey.Spacebar } when Mode == AppMode.Browse && Items.Count > 0:
-            {
-                var item = Items[SelectedIndex];
-                var updated = Items.Select((t, i) =>
-                    i == SelectedIndex ? t with { Done = !t.Done } : t
-                ).ToArray();
-                return (this with { Items = updated }, null);
-            }
-
-            // ── Delete (D) ───────────────────────────────────────
-            case KeyMsg { Key: ConsoleKey.D } when Mode == AppMode.Browse && Items.Count > 0:
-            {
-                var updated = Items.Where((_, i) => i != SelectedIndex).ToArray();
-                var newSel = Math.Clamp(SelectedIndex, 0, Math.Max(0, updated.Length - 1));
-                return (this with { Items = updated, SelectedIndex = newSel }, null);
-            }
-
-            default:
-                return (this, null);
-        }
+    private TodoModel Delete()
+    {
+        var i = Rows.SelectedIndex;
+        TodoItem[] items = [.. Items.Where((_, j) => j != i)];
+        return this with { Items = items, Rows = Rows.WithCount(items.Length) };
     }
 
     public IWidget View()
     {
-        var doneStyle   = Style.Default.Foreground(Color.Green);
-        var todoStyle   = Style.Default;
-        var selStyle    = Style.Default.Background(Color.Blue).Foreground(Color.White);
-        var selDoneStyle = Style.Default.Background(Color.Blue).Foreground(Color.Green);
+        var adding = Mode == AppMode.Add;
+        var selectedDone = Items.Count > 0 && Items[Rows.SelectedIndex].Done;
 
-        // Build list items: checkbox prefix + text
-        var listItems = Items.Select((item, i) =>
-        {
-            var prefix = item.Done ? "[x] " : "[ ] ";
-            return prefix + item.Text;
-        }).ToArray();
+        IWidget body = Items.Count > 0
+            ? new List([.. Items.Select(t => (t.Done ? "[x] " : "[ ] ") + t.Text)], Rows,
+                selectedItemStyle: Style.Default.Background(Color.Blue)
+                    .Foreground(selectedDone ? Color.Green : Color.White))
+                { FocusKey = "items" }
+            : new TextBlock("No todos yet! Press A to add one.", style: Style.Default.Foreground(Color.DarkGray));
 
-        var listWidget = new List(
-            items: listItems,
-            selectedIndex: SelectedIndex,
-            selectedItemStyle: Items.Count > 0 && Items[SelectedIndex].Done
-                ? selDoneStyle
-                : selStyle
-        );
-
-        // Status bar — Container carries the background so it fills the full row width,
-        // then the TextBlock renders the text on top of it.
-        var statusBg = Mode == AppMode.Browse ? Color.Blue : Color.DarkGray;
-        var status = Mode == AppMode.Browse
-            ? " ↑↓ Navigate   Space Toggle   A Add   D Delete   Q Quit"
-            : " Type new todo — Enter to add, Esc to cancel";
-
-        var statusWidget = new Container(Axis.Horizontal,
-            height: SizeConstraint.Fixed(1),
-            style: Style.Default.Background(statusBg),
-            children: [
-                new TextBlock(status,
-                    style: Style.Default.Background(statusBg).Foreground(Color.White))
-            ]);
-
-        // Input area (only visible in Add mode, but always present to keep layout stable)
-        var promptText = Mode == AppMode.Add ? "> " : "  ";
-        var promptWidget = new TextBlock(
-            promptText,
-            style: Style.Default.Foreground(Color.Yellow)
-        );
-
-        // We render the input inline: prompt + input side by side in a horizontal container
-        var inputRow = new Container(Axis.Horizontal,
-            height: SizeConstraint.Fixed(1),
-            children: [
-                new Container(Axis.Vertical,
-                    width: SizeConstraint.Fixed(2),
-                    children: [promptWidget]),
-                new Container(Axis.Vertical,
-                    width: SizeConstraint.Flex(1),
-                    children: [new TextInput(Input.Value, Input.Placeholder, Input.CursorPosition) { HasFocus = Mode == AppMode.Add }])
-            ]
-        );
-
-        // Empty-state message
-        IWidget bodyWidget = Items.Count > 0
-            ? listWidget
-            : new TextBlock("No todos yet! Press A to add one.",
-                  style: Style.Default.Foreground(Color.DarkGray));
-
-        var content = new Container(Axis.Vertical, [
-            // Main list area fills available space
-            new Container(Axis.Vertical,
-                height: SizeConstraint.Flex(1),
-                children: [bodyWidget]),
-            // Divider
-            new TextBlock(new string('─', 1),
-                style: Style.Default.Foreground(Color.DarkGray)),
-            // Input row (fixed 1 line)
-            inputRow,
-            // Status bar (fixed 1 line, background spans full inner width)
-            statusWidget,
+        var inputRow = new Container(Axis.Horizontal, height: SizeConstraint.Fixed(1), children:
+        [
+            new TextBlock(adding ? "> " : "  ", style: Style.Default.Foreground(Color.Yellow))
+                { Width = SizeConstraint.Fixed(2) },
+            new TextInput(Draft, placeholder: adding ? "New todo…" : "") { HasFocus = adding },
         ]);
 
-        var header = Mode == AppMode.Add ? "Todo List — Add Mode" : "Todo List";
-        var root = new BorderBox(
-            title: header,
-            body: content,
-            style: Style.Default.BorderForeground(
-                Mode == AppMode.Add ? Color.Yellow : Color.Cyan)
-        );
-
-        return root;
+        return new BorderBox(
+            title: adding ? "Todo List — Add Mode" : "Todo List",
+            body: new Container(Axis.Vertical,
+            [
+                new Container(Axis.Vertical, [body]),
+                new TextBlock("─", style: Style.Default.Foreground(Color.DarkGray)),
+                inputRow,
+                new HelpBar(Keys.Bindings) { Style = Style.Default.Faint(true) },
+            ]),
+            style: Style.Default.BorderForeground(adding ? Color.Yellow : Color.Cyan));
     }
 }
 
@@ -215,6 +161,6 @@ static class EntryPoint
             focusedStyle: Style.Default.BorderForeground(Color.Yellow)
         );
 
-        await App.Run(TodoModel.Initial(), theme: theme);
+        await App.Run(TodoModel.Initial(), theme: theme, enableBracketedPaste: true);
     }
 }
