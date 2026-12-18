@@ -172,7 +172,7 @@ record GalleryModel(
 
     // ── Update ────────────────────────────────────────────────────────────────
 
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+    public Step Update(IMsg msg)
     {
         // 1. Try KeyMap resolution (replaces the giant switch for key/mouse input)
         var map = ActiveKeyMap();

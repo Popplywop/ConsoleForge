@@ -23,7 +23,7 @@ Store it in your model, fold keys into it, and read it back out in `View()`:
 ```csharp
 sealed record Model(TextInputState Filter) : IModel
 {
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    public Step Update(IMsg msg) => msg switch
     {
         KeyMsg k => (this with { Filter = Filter.HandleKey(k) }, null),
         _        => (this, null),
@@ -68,7 +68,7 @@ selection visible whenever any of them change:
 ```csharp
 sealed record Model(ListState Rows, string[] Items) : IModel
 {
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    public Step Update(IMsg msg) => msg switch
     {
         // The viewport is a layout result: the framework reports it for keyed widgets.
         RegionChangedMsg { FocusKey: "rows" } r => (this with { Rows = Rows.WithViewport(r.Region.Height) }, null),
@@ -101,7 +101,7 @@ the widgets appear, so the order a model tabs through cannot drift from what it 
 ```csharp
 sealed record Form(FocusState Focus, TextInputState Name, TextInputState Email) : IModel
 {
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    public Step Update(IMsg msg) => msg switch
     {
         // Tab, Shift+Tab, a click on a keyed widget, and the order itself.
         _ when Focus.Handles(msg)               => (this with { Focus = Focus.Handle(msg) }, null),

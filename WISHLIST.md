@@ -593,6 +593,9 @@ with the order from a new `FocusOrderMsg` rather than from `RegionChangedMsg`, w
 not report a key that leaves the view. Still open there: setting `HasFocus` and `FocusKey`
 in one call, which needs a way to copy an `IFocusable` with both changed, and so a change
 to that interface. The TodoApp sample is rewritten on the reducers (121 lines, from 159).
+Finding 1: `Update` returns `Step`, which converts from the old tuple, and a record built
+on the new `Model` base returns `this with { … }` for no command — the Todo sample has no
+`, null)` left. Breaking in the signature only: bodies and callers compile unchanged.
 
 ### Correctness
 

@@ -23,7 +23,7 @@ public class ResizeCoalescingTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             WindowResizeMsg r => (this with { Width = r.Width }, null),
             KeyMsg { Key: ConsoleKey.Q } => (this, Cmd.Quit()),

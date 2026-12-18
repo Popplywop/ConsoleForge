@@ -181,7 +181,7 @@ public sealed class GhosttyKittyGraphicsTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             if (msg is WindowResizeMsg) Resized.TrySetResult();
             return msg switch

@@ -20,7 +20,7 @@ public class InlineViewportTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             Seen?.Enqueue(msg);
             return msg switch
@@ -150,7 +150,7 @@ public class InlineViewportTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             KeyMsg { Key: ConsoleKey.Q } => (this, Cmd.Quit()),
             KeyMsg { Key: ConsoleKey.N } => (this with { Count = Count + 1 }, null),
@@ -307,7 +307,7 @@ public class InlineViewportTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) =>
+        public Step Update(IMsg msg) =>
             msg is KeyMsg { Key: ConsoleKey.Q } ? (this, Cmd.Quit()) : (this, null);
 
         public IWidget View()

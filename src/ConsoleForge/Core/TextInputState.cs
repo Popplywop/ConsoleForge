@@ -17,7 +17,7 @@ namespace ConsoleForge.Core;
 /// <code>
 /// sealed record Model(TextInputState Filter) : IModel
 /// {
-///     public (IModel, ICmd?) Update(IMsg msg) => msg switch
+///     public Step Update(IMsg msg) => msg switch
 ///     {
 ///         KeyMsg k => (this with { Filter = Filter.HandleKey(k) }, null),
 ///         _        => (this, null),

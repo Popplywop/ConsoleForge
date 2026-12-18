@@ -234,7 +234,7 @@ public class ImageReuseTests
     {
         public static readonly byte[] Poster = Png(9);
         public ICmd? Init() => null;
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             KeyMsg { Key: ConsoleKey.T } => (this with { Shown = !Shown }, null),
             KeyMsg { Key: ConsoleKey.Q } => (this, Cmd.Quit()),

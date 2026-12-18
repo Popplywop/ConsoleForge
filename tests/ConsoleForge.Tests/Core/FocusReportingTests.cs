@@ -14,7 +14,7 @@ public class FocusReportingTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             switch (msg)
             {
@@ -127,7 +127,7 @@ public class FocusReportingTests
     private sealed record Throwing : IModel
     {
         public ICmd? Init() => null;
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) =>
+        public Step Update(IMsg msg) =>
             msg is KeyMsg ? throw new InvalidOperationException("boom") : (this, null);
         public IWidget View() => new TextBlock("x");
     }

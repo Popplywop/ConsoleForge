@@ -32,7 +32,7 @@ sealed record BuildModel(int Step = 0, int Tick = 0, bool Done = false) : IModel
 
     public ICmd? Init() => Cmd.Println(StyledText.Of(new StyledSpan("Building", Style.Default.Bold()), " 7 steps"));
 
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+    public Step Update(IMsg msg)
     {
         switch (msg)
         {

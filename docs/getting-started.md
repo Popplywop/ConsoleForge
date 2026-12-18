@@ -27,17 +27,17 @@ using ConsoleForge.Widgets;
 
 await App.Run(new HelloModel(), theme: Theme.Dark);
 
-sealed record HelloModel(int Count = 0) : IModel
+sealed record HelloModel(int Count = 0) : Model
 {
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+    public override Step Update(IMsg msg) => msg switch
     {
-        KeyMsg { Key: ConsoleKey.UpArrow }   => (this with { Count = Count + 1 }, null),
-        KeyMsg { Key: ConsoleKey.DownArrow } => (this with { Count = Count - 1 }, null),
+        KeyMsg { Key: ConsoleKey.UpArrow }   => this with { Count = Count + 1 },
+        KeyMsg { Key: ConsoleKey.DownArrow } => this with { Count = Count - 1 },
         KeyMsg { Key: ConsoleKey.Q }         => (this, Cmd.Quit()),
-        _ => (this, null),
+        _ => this,
     };
 
-    public IWidget View() =>
+    public override IWidget View() =>
         new BorderBox("ConsoleForge",
             body: new Container(Axis.Vertical, [
                 new TextBlock($"Count: {Count}"),
@@ -62,6 +62,12 @@ diffed that tree against the previous frame and wrote only the cells that change
 
 Note that `HelloModel` is a `record` and `Update` returns `this with { … }`. Nothing is mutated, including
 the widgets — they are rebuilt every frame and thrown away.
+
+`Update` returns a `Step`: the next model, and a command to run, if any. `HelloModel` derives from
+`Model`, a base record that lets a branch return the model itself — `this with { … }` or `this` —
+when it sends nothing, and a tuple, `(this, Cmd.Quit())`, when it does. A model that is a class, or
+that already has a base type, implements `IModel` directly and returns `(model, cmd)` from every
+branch, `(this, null)` for no command. The two kinds compose freely.
 
 ## Adding options
 
@@ -100,12 +106,12 @@ sealed record NavUpMsg   : IMsg;
 sealed record NavDownMsg : IMsg;
 
 [DispatchUpdate]
-sealed partial record HelloModel(int Count = 0) : IModel
+sealed partial record HelloModel(int Count = 0) : Model
 {
-    private (IModel, ICmd?) OnNavUp()   => (this with { Count = Count + 1 }, null);
-    private (IModel, ICmd?) OnNavDown() => (this with { Count = Count - 1 }, null);
+    private Step OnNavUp()   => this with { Count = Count + 1 };
+    private Step OnNavDown() => this with { Count = Count - 1 };
 
-    public IWidget View() => new TextBlock($"Count: {Count}");
+    public override IWidget View() => new TextBlock($"Count: {Count}");
 }
 ```
 

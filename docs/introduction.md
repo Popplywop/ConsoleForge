@@ -14,7 +14,7 @@ Three members, defined by <xref:ConsoleForge.Core.IModel>:
 | Member | Signature | Role |
 |---|---|---|
 | `Init()` | `ICmd?` | Optional startup work, run once before the first frame. |
-| `Update(IMsg)` | `(IModel, ICmd?)` | Fold a message into the next model. Pure. |
+| `Update(IMsg)` | `Step` | Fold a message into the next model, and say what command to run. Pure. |
 | `View()` | `IWidget` | Describe the frame. Pure. |
 
 <xref:ConsoleForge.Core.App> drives it: input events and command results arrive as `IMsg` on an unbounded
@@ -23,13 +23,17 @@ channel, `Update` folds each one into a new model, and `View` is re-rendered at 
 `Update` returns a *new* model — never a mutated one. Records and `with` expressions make that cheap:
 
 ```csharp
-public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+public override Step Update(IMsg msg) => msg switch
 {
-    KeyMsg { Key: ConsoleKey.UpArrow } => (this with { Count = Count + 1 }, null),
+    KeyMsg { Key: ConsoleKey.UpArrow } => this with { Count = Count + 1 },
     KeyMsg { Key: ConsoleKey.Q }       => (this, Cmd.Quit()),
-    _ => (this, null),
+    _ => this,
 };
 ```
+
+A `Step` is the next model and an optional command. On a record derived from `Model` a branch
+returns the model alone when it sends nothing; a model that implements `IModel` directly returns
+`(model, cmd)` tuples, `(this, null)` for none.
 
 ## Widgets hold no state
 

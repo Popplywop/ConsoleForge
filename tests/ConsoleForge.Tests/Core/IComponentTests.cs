@@ -21,7 +21,7 @@ public class IComponentTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             IncrMsg   => (this with { Count = Count + 1 }, null),
             DecrMsg => (this with { Count = Math.Max(0, Count - 1) }, null),
@@ -44,7 +44,7 @@ public class IComponentTests
 
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             ConfirmMsg => (this with { Answer = true  }, null),
             CancelMsg  => (this with { Answer = false }, null),
@@ -64,7 +64,7 @@ public class IComponentTests
 
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             IncrMsg   => (this with { SelectedIndex = Math.Max(0, SelectedIndex - 1) }, null),
             DecrMsg => (this with { SelectedIndex = Math.Min(Items.Length - 1, SelectedIndex + 1) }, null),
@@ -266,7 +266,7 @@ public class IComponentTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             // Delegate to dialog when open
             if (Dialog is not null)

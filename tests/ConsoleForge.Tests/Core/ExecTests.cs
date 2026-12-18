@@ -25,7 +25,7 @@ public class ExecTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             switch (msg)
             {

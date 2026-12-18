@@ -25,11 +25,11 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
-    /// <summary>CFG003: handler return type must be (IModel, ICmd?).</summary>
+    /// <summary>CFG003: handler return type must be Step or (IModel, ICmd?).</summary>
     public static readonly DiagnosticDescriptor HandlerReturnTypeMismatch = new(
         id: "CFG003",
         title: "Handler return type mismatch",
-        messageFormat: "Handler '{0}' return type must be (IModel, ICmd?) to be included in dispatch",
+        messageFormat: "Handler '{0}' return type must be Step or (IModel, ICmd?) to be included in dispatch",
         category: "ConsoleForge.SourceGen",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);

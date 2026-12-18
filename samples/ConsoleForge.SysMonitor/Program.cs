@@ -47,7 +47,7 @@ record SysMonitorModel(
 
     public ICmd? Init() => Cmd.Tick(TimeSpan.FromSeconds(1), at => new TickMsg(at));
 
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+    public Step Update(IMsg msg)
     {
         switch (msg)
         {

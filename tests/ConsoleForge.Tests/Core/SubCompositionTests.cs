@@ -34,7 +34,7 @@ public class SubCompositionTests
     private sealed record Page(bool Loading) : IComponent, IHasSubscriptions
     {
         public ICmd? Init() => null;
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => (this, null);
+        public Step Update(IMsg msg) => (this, null);
         public IWidget View() => new TextBlock("page");
         public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() =>
             Loading ? [("spinner", Yields(new TickMsg(1)))] : [];
@@ -43,7 +43,7 @@ public class SubCompositionTests
     private sealed record Plain : IComponent
     {
         public ICmd? Init() => null;
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => (this, null);
+        public Step Update(IMsg msg) => (this, null);
         public IWidget View() => new TextBlock("plain");
     }
 
@@ -110,7 +110,7 @@ public class SubCompositionTests
     private sealed record Child(Channel<IMsg> Feed, TaskCompletionSource Cancelled) : IComponent, IHasSubscriptions
     {
         public ICmd? Init() => null;
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => (this, null);
+        public Step Update(IMsg msg) => (this, null);
         public IWidget View() => new TextBlock("child");
 
         public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() =>
@@ -127,7 +127,7 @@ public class SubCompositionTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             if (msg is TickMsg) SawTick.TrySetResult(msg);
             return msg switch

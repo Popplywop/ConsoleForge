@@ -24,7 +24,12 @@ public interface IModel
     /// Convention: return a new record copy (C# 'with' expression).
     /// MUST NOT return a null IModel.
     /// </summary>
-    (IModel Model, ICmd? Cmd) Update(IMsg msg);
+    /// <remarks>
+    /// A <see cref="Step"/> converts from <c>(model, cmd)</c>, and from a model built on
+    /// <see cref="Core.Model"/>, so most branches return <c>this with { … }</c> or
+    /// <c>(this, cmd)</c>.
+    /// </remarks>
+    Step Update(IMsg msg);
 
     /// <summary>
     /// Produce the root widget for the current model state.

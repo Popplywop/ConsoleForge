@@ -218,7 +218,7 @@ internal sealed class StaticModel(IWidget root) : IModel
 {
     public ICmd?  Init()              => null;
     public IWidget View()             => root;
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg) => (this, null);
+    public Step Update(IMsg msg) => (this, null);
 }
 
 // ---------------------------------------------------------------------------

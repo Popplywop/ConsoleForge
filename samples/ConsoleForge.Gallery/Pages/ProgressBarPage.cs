@@ -13,7 +13,7 @@ sealed record ProgressBarComponent(double Value = 42) : IComponent
 
     public ICmd? Init() => null;
 
-    public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+    public Step Update(IMsg msg)
     {
         if (Keys.Handle(msg) is { } action) msg = action;
         return msg switch

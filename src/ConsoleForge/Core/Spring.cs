@@ -29,7 +29,7 @@ namespace ConsoleForge.Core;
 /// <code>
 /// sealed record Model(Spring Bar) : IModel
 /// {
-///     public (IModel, ICmd?) Update(IMsg msg) => msg switch
+///     public Step Update(IMsg msg) => msg switch
 ///     {
 ///         FrameMsg => (this with { Bar = Bar.Step(TimeSpan.FromMilliseconds(16)) }, null),
 ///         _        => (this, null),

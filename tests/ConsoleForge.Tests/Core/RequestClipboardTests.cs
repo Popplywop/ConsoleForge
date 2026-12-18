@@ -20,7 +20,7 @@ public class RequestClipboardTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg)
+        public Step Update(IMsg msg)
         {
             Seen.Enqueue(msg);
             return msg switch

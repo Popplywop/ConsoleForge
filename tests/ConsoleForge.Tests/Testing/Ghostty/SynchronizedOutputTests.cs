@@ -79,7 +79,7 @@ public sealed class SynchronizedOutputTests
     {
         public ICmd? Init() => null;
 
-        public (IModel Model, ICmd? Cmd) Update(IMsg msg) => msg switch
+        public Step Update(IMsg msg) => msg switch
         {
             KeyMsg { Key: ConsoleKey.Q } => (this, Cmd.Quit()),
             KeyMsg { Key: ConsoleKey.N } => (this with { Count = Count + 1 }, null),
