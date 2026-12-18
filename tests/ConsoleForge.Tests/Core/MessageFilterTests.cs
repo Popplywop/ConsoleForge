@@ -284,6 +284,11 @@ public class MessageFilterTests
     {
         var types = typeof(App).Assembly.GetTypes()
             .Where(t => typeof(IMsg).IsAssignableFrom(t) && t is { IsClass: true, IsAbstract: false })
+            // A generic message (LoadResult<T>) is checked as one closed over object: whether
+            // the loop owns it cannot depend on its type argument.
+            .Select(t => t.IsGenericTypeDefinition
+                ? t.MakeGenericType([.. t.GetGenericArguments().Select(_ => typeof(object))])
+                : t)
             .ToList();
         Assert.Contains(typeof(PrintAboveMsg), types);
 

@@ -669,6 +669,48 @@ public Step Update(IMsg msg) => msg switch
 Keys are plain strings, namespaced by the application the same way subscription keys
 are (`"shelf/poster"`). A superseded or throttled call produces no message at all.
 
+### Loading data — `Loadable<T>`
+
+`Loadable<T>` is data fetched asynchronously, as a pure value in the model: its `Status`
+(`Idle`, `Loading`, `Loaded`, `Failed`), the last `Value`, the last `Error`, and which
+`Request` is the latest. `Load` returns the next state and the command that fetches; the
+reply comes back as a `LoadResult<T>`, and `Handle` applies it only if it answers the latest
+request, so a slow reply to an earlier load cannot overwrite a newer one. An exception from
+the fetch becomes a failed result, not a `CmdErrorMsg` that cannot say which load it was.
+
+```csharp
+sealed record Feed(Loadable<string[]> Posts) : Model
+{
+    static Task<string[]> FetchPosts(CancellationToken ct) => Api.GetPostsAsync(ct);
+
+    // Loading at start: the first model is the request's state, Init sends its command.
+    public static Feed Initial() => new(new Loadable<string[]>("posts").Loading());
+    public override ICmd? Init() => Posts.Fetch(FetchPosts);
+
+    public override Step Update(IMsg msg)
+    {
+        if (Posts.Handles(msg)) return this with { Posts = Posts.Handle(msg) };
+        if (msg is KeyMsg { Key: ConsoleKey.R })
+        {
+            var (posts, cmd) = Posts.Load(FetchPosts);
+            return (this with { Posts = posts }, cmd);
+        }
+        return this;
+    }
+
+    public override IWidget View() => Posts.Status switch
+    {
+        LoadStatus.Loading => new TextBlock("Loading…"),
+        LoadStatus.Failed  => new TextBlock($"Failed: {Posts.Error!.Message}. r to retry."),
+        _                  => new List(Posts.Value ?? []),
+    };
+}
+```
+
+The key names the loadable in its results, so two of the same type in one model take only
+their own. The last value is kept while a reload is out and after one fails, so the view can
+keep showing it.
+
 ## Subscriptions
 
 For continuous data streams, implement `IHasSubscriptions`:
