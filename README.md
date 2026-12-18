@@ -387,15 +387,21 @@ static readonly KeyMap SidebarKeys = new KeyMap()
     .On(ConsoleKey.UpArrow,   () => new NavUpMsg())
     .On(ConsoleKey.DownArrow, () => new NavDownMsg())
     .On(ConsoleKey.Enter,     () => new SelectMsg())
-    .On(ConsoleKey.Escape,    () => new QuitMsg())
+    .On(ConsoleKey.Escape,    Cmd.Quit())
     .On('?',                  () => new ShowHelpMsg())
-    .On(KeyPattern.WithCtrl(ConsoleKey.C), () => new QuitMsg())
+    .On(KeyPattern.WithCtrl(ConsoleKey.C), Cmd.Quit())
     .OnScroll(m => m.Button == MouseButton.ScrollUp
         ? new NavUpMsg() : new NavDownMsg());
 
 // In Update:
+if (SidebarKeys.Command(msg) is { } cmd) return (this, cmd);
 if (SidebarKeys.Handle(msg) is { } action) msg = action;
 ```
+
+A key bound to a message is renamed to that message, which the rest of `Update` handles. A key
+bound to a command, such as `Cmd.Quit()`, is not a message: `Command` returns the command for it,
+and `Update` returns it unchanged. Mapping a key to `new QuitMsg()` would not quit — `Handle`
+only renames the message inside `Update`, and the loop never sees it.
 
 `KeyPattern` matches a key two ways. `Of(key)`, `WithCtrl(key)`, `WithAlt(key)`, `WithShift(key)` and `Plain(key)` match a `ConsoleKey` with the named modifiers — the right choice for keys that produce no character, such as arrows, Enter, Tab and function keys.
 
@@ -421,10 +427,11 @@ static readonly KeyBinding Save = new("ctrl+s", "save", KeyPattern.WithCtrl(Cons
 
 // Enabled is part of the value: derive it from the model instead of toggling it.
 KeyMap Keys => new KeyMap()
-    .On(Quit, () => new QuitMsg())
+    .On(Quit, Cmd.Quit())
     .On(Save with { Enabled = IsDirty }, () => new SaveMsg());
 
-// Update:  if (Keys.Handle(msg) is { } action) msg = action;
+// Update:  if (Keys.Command(msg) is { } cmd) return (this, cmd);
+//          if (Keys.Handle(msg) is { } action) msg = action;
 // View:    new HelpBar(Keys.Bindings)        →  q quit · ctrl+s save
 ```
 

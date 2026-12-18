@@ -89,7 +89,12 @@ public sealed class DispatchUpdateGenerator : IIncrementalGenerator
         sb.AppendLine("    {");
 
         if (target.HasKeyMap)
+        {
+            // A key bound to a command runs it with the model unchanged; one bound to a
+            // message is dispatched like any other.
+            sb.AppendLine("        if (Keys.Command(msg) is { } __cmd) return new global::ConsoleForge.Core.Step(this, __cmd);");
             sb.AppendLine("        if (Keys.Handle(msg) is { } action) msg = action;");
+        }
 
         sb.AppendLine("        return msg switch");
         sb.AppendLine("        {");
