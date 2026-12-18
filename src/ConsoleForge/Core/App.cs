@@ -621,11 +621,12 @@ public sealed class App
 
     // Touched only under the render lock, right after a frame.
     private readonly RegionReporter _regionReporter = new();
-    private Action<RegionChangedMsg>? _postRegion; // cached: a lambda per frame would allocate
+    private Action<IMsg>? _postRegion; // cached: a lambda per frame would allocate
 
     /// <summary>
     /// Post a <see cref="RegionChangedMsg"/> for every keyed focusable the last frame moved,
-    /// resized or placed for the first time. Call under the render lock, right after a frame.
+    /// resized or placed for the first time, and a <see cref="FocusOrderMsg"/> when its keys
+    /// differ from the frame before. Call under the render lock, right after a frame.
     /// </summary>
     private void ReportRegions()
     {

@@ -588,8 +588,11 @@ shipping as a breaking change; `FocusState` takes its order from the view; `KeyM
 handlers may return a command; small additive fixes land first.
 
 **Partly landed (Unreleased):** finding 5 — `TextInput`, `TextArea` and `List` take the
-state record — and `IModel.Init` defaults to null. The TodoApp sample is rewritten on
-the reducers (121 lines, from 159).
+state record — and `IModel.Init` defaults to null. Finding 2's `Update` side: `FocusState`,
+with the order from a new `FocusOrderMsg` rather than from `RegionChangedMsg`, which does
+not report a key that leaves the view. Still open there: setting `HasFocus` and `FocusKey`
+in one call, which needs a way to copy an `IFocusable` with both changed, and so a change
+to that interface. The TodoApp sample is rewritten on the reducers (121 lines, from 159).
 
 ### Correctness
 

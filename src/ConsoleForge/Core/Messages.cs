@@ -111,6 +111,32 @@ public sealed record ClipboardMsg(string Text) : IMsg;
 /// <param name="Region">Its allocated region, in absolute terminal cells.</param>
 public sealed record RegionChangedMsg(string FocusKey, Layout.Region Region) : IMsg;
 
+/// <summary>
+/// The <see cref="Layout.IFocusable.FocusKey"/>s of the last frame, in the order Tab should
+/// visit them: the order the widgets appear in the tree, each key once. Sent after a frame
+/// whose keys differ from the frame before, and so after the first frame with any.
+/// </summary>
+/// <remarks>
+/// <see cref="FocusState"/> keeps the order from it, so the order a model tabs through
+/// cannot drift from the view. A widget that has a key but no region in the layout is left
+/// out, as it is from <see cref="RegionChangedMsg"/>.
+/// </remarks>
+/// <param name="Keys">The keys, first to last.</param>
+public sealed record FocusOrderMsg(IReadOnlyList<string> Keys) : IMsg
+{
+    /// <inheritdoc/>
+    public bool Equals(FocusOrderMsg? other) =>
+        other is not null && Keys.SequenceEqual(other.Keys, StringComparer.Ordinal);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var key in Keys) hash.Add(key, StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
+}
+
 /// <summary>Terminal was resized.</summary>
 public sealed record WindowResizeMsg(int Width, int Height) : IMsg;
 

@@ -24,7 +24,7 @@ Built for developers who want the predictability of Bubble Tea in C#: no mutable
 - **Double-buffered renderer** — Cell-level diff with per-widget dirty tracking. Only changed cells hit the terminal.
 - **Margin & padding** — `Style.Padding(1)` and `Style.Margin(1)` enforced by the layout engine.
 - **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed`, `Flex`, `Percent` and `Ratio` cover the rest.
-- **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`: editing, cursor movement and selection as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
+- **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`, `FocusState`: editing, cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
 - **Spring animation** — `Spring` is a damped spring as a pure value: `Step(dt)` solves it exactly, so any frame time is stable, and a `Sub.Interval` runs only while it is not settled.
 - **Async commands** — `Cmd.Run`, `Cmd.Batch`, `Cmd.Sequence`, `Cmd.Tick`, and `Cmd.Debounce` / `Cmd.Throttle`, which rate-limit by key so a cmd built fresh in `Update` still coalesces.
 - **Subscriptions** — `Sub.Interval`, `Sub.FromAsyncEnumerable`, `Sub.FromObservable` for continuous data streams.
@@ -487,7 +487,7 @@ if (next.IsCompleted())
     return (this with { Picker = null, ChosenFile = next.Result }, cmd);
 ```
 
-## State Reducers — `TextInputState`, `TextAreaState`, `ListState`
+## State Reducers — `TextInputState`, `TextAreaState`, `ListState`, `FocusState`
 
 Editing and selection rules as pure values, so a model owns its state and never needs a
 stateful sub-program to manage it. Each widget delegates to its reducer, so storing the
@@ -565,6 +565,35 @@ region of every focusable widget with a `FocusKey` that appeared, moved or resiz
 > **Note:** the `List` widget itself cannot use the viewport half — a widget learns its
 > region only at render time — so it leaves `ScrollOffset` to the model via
 > `List.ComputeScrollOffset`. A model holding a `ListState` gets both.
+
+### `FocusState` — which widget has focus
+
+The focused `FocusKey` and the order Tab visits keys in. The order comes from the view:
+after a frame whose keys changed, the framework sends `FocusOrderMsg` with every key in the
+order the widgets appear, so nothing lists the fields twice.
+
+```csharp
+sealed record Form(FocusState Focus, TextInputState Name, TextInputState Email) : IModel
+{
+    public (IModel, ICmd?) Update(IMsg msg) => msg switch
+    {
+        _ when Focus.Handles(msg)               => (this with { Focus = Focus.Handle(msg) }, null),
+        KeyMsg k when Focus.IsFocused("name")  => (this with { Name = Name.HandleKey(k) }, null),
+        KeyMsg k when Focus.IsFocused("email") => (this with { Email = Email.HandleKey(k) }, null),
+        _ => (this, null),
+    };
+
+    public IWidget View() => new Container(Axis.Vertical,
+    [
+        new TextInput(Name)  { FocusKey = "name",  HasFocus = Focus.IsFocused("name") },
+        new TextInput(Email) { FocusKey = "email", HasFocus = Focus.IsFocused("email") },
+    ]);
+}
+```
+
+`Handle` takes Tab, Shift+Tab, `FocusRequestedMsg` from a click, and `FocusOrderMsg`.
+`new FocusState()` focuses the first key drawn; `new FocusState("email")` picks one. If the
+focused widget leaves the view, focus moves to the key now in its place.
 
 ## Commands
 
