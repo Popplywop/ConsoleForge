@@ -11,6 +11,11 @@ marked **Breaking**.
 
 ### Added
 
+- Hot reload keeps the model: under `dotnet watch`, after an edit is applied every running
+  `App` draws `View(model)` again with the model it holds, so a change to `View`, `Update` or
+  a widget's `Render` shows without a restart or losing state. No app code. It redraws once
+  more a second later, since `dotnet watch` prints a line into the same terminal. Rude edits,
+  such as a new record field, still restart.
 - `CommandPaletteState` and `CommandPalette`, a command palette built from a `KeyMap`'s
   enabled, described bindings. The model holds a `CommandPaletteState?`, opens it on a key of
   its choosing, passes keys to `Handle`, which returns `(Next, Cmd)` with `Next` null once it
