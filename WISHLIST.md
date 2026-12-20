@@ -637,6 +637,15 @@ No app code changes; inert when no delta ever arrives. An edit the runtime canno
 
 **Decided (2026-12-20):** taken, automatic under `dotnet watch`.
 
+**Landed (Unreleased):** `ConsoleForge.Core.HotReload`, the `MetadataUpdateHandler`, posts an
+internal loop message to every running app, which drops the renderer's cache and previous
+frame and draws `View(model)` again; it never reaches `Update`, and nothing is drawn once the
+app has exited, input has closed or `Cmd.Exec`/`Cmd.Suspend` has the terminal. The running
+apps are a static registry, the one exception to the no-static-state rule, because the
+runtime calls the handler statically. Checked against a real `dotnet watch` run: watch prints
+"changes applied" into the app's terminal just after the delta, so the app redraws once more
+a second later.
+
 ### 41. Inspector overlay
 
 When a widget lands in the wrong place or a key does nothing, the only tools are a
@@ -670,6 +679,13 @@ same message or command the key would have.
 
 **Decided (2026-12-20):** model-owned, as every other reducer: the app keeps the state,
 binds the key that opens it and draws it in `View`. No framework overlay.
+
+**Landed (Unreleased):** `CommandPaletteState.From(keys)` lists the bindings registered with a
+`KeyBinding` that are enabled and have a description, in registration order; the query's words
+must each appear in the description or key label, and matches keep their order rather than
+being ranked, so the list does not reshuffle while typing. `KeyMap.Actions` pairs each binding
+with the command its key runs, built only when read; a handler that takes the `KeyMsg` gets one
+made from the binding's first pattern. The `CommandPalette` widget draws the query and the rows.
 
 ### Later
 
