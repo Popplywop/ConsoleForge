@@ -32,6 +32,7 @@ public sealed class KeyMap
     private readonly List<(KeyPattern Pattern, Func<KeyMsg, IMsg>? Handler, ICmd? Command)> _keys = [];
     private readonly List<(Func<MouseMsg, bool> Predicate, Func<MouseMsg, IMsg> Handler)> _mouse = [];
     private readonly List<KeyBinding> _bindings = [];
+    private readonly List<KeyAction> _actions = [];
 
     // ── Key bindings ──────────────────────────────────────────────────────────
 
@@ -105,6 +106,7 @@ public sealed class KeyMap
         foreach (var pattern in binding.Patterns)
             _keys.Add((pattern, handler, null));
         _bindings.Add(binding);
+        _actions.Add(new KeyAction(binding, FromHandler(binding, handler)));
         return this;
     }
 
@@ -114,6 +116,29 @@ public sealed class KeyMap
     /// Bindings registered from bare keys or patterns carry no help text and are not included.
     /// </summary>
     public IReadOnlyList<KeyBinding> Bindings => _bindings;
+
+    /// <summary>
+    /// What each binding registered through a <see cref="KeyBinding"/> overload does, in
+    /// registration order: the binding and a command producing what its key would have.
+    /// A command palette lists these.
+    /// </summary>
+    /// <remarks>
+    /// A binding bound to a command carries that command. A binding bound to a message
+    /// factory carries a command sending the message the factory returns; a factory that
+    /// takes the <see cref="KeyMsg"/> is handed one synthesized from the binding's first
+    /// pattern (its key, character and modifiers, with anything the pattern leaves open
+    /// taken as absent), since no key press exists to pass. Bindings added from bare keys
+    /// or patterns have no help text and are not listed.
+    /// </remarks>
+    public IReadOnlyList<KeyAction> Actions => _actions;
+
+    private static ICmd FromHandler(KeyBinding binding, Func<KeyMsg, IMsg> handler)
+    {
+        var p = binding.Patterns.Count > 0 ? binding.Patterns[0] : default;
+        var key = new KeyMsg(p.Key ?? ConsoleKey.NoName, p.Character,
+            p.Shift ?? false, p.Alt ?? false, p.Ctrl ?? false);
+        return () => Task.FromResult(handler(key));
+    }
 
     // ── Command bindings ──────────────────────────────────────────────────────
 
@@ -156,6 +181,7 @@ public sealed class KeyMap
         foreach (var pattern in binding.Patterns)
             _keys.Add((pattern, null, command));
         _bindings.Add(binding);
+        _actions.Add(new KeyAction(binding, command));
         return this;
     }
 
@@ -250,6 +276,8 @@ public sealed class KeyMap
         merged._mouse.AddRange(other._mouse);
         merged._bindings.AddRange(_bindings);
         merged._bindings.AddRange(other._bindings);
+        merged._actions.AddRange(_actions);
+        merged._actions.AddRange(other._actions);
         return merged;
     }
 

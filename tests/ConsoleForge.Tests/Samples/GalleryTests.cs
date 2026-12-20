@@ -185,4 +185,51 @@ public class GalleryTests
         Assert.Equal(2, model.SpinnerFrame);
         Assert.Null(((IModel)GalleryModel.Initial()).Init()); // nothing chained at start any more
     }
+
+    // ── Command palette ───────────────────────────────────────────────────────
+
+    private static readonly KeyMsg CtrlP = new(ConsoleKey.P, 'p', Ctrl: true);
+
+    [Fact]
+    public void Ctrl_p_opens_a_palette_of_the_keys_here_without_its_own()
+    {
+        var model = Send(Focused(Page.Table), CtrlP);
+
+        Assert.NotNull(model.Palette);
+        var listed = model.Palette!.Entries.Select(e => e.Description).ToList();
+        Assert.Contains("theme", listed);
+        Assert.DoesNotContain("commands", listed);
+        Assert.Contains(GalleryKeys.Palette, Focused(Page.Table).HelpBindings());
+    }
+
+    [Fact]
+    public async Task Choosing_an_entry_closes_the_palette_and_runs_what_its_key_would()
+    {
+        var model = Send(Focused(Page.Table), CtrlP, Key(ConsoleKey.NoName, 't'), Key(ConsoleKey.NoName, 'h'));
+        var step = model.Update(Key(ConsoleKey.Enter));
+        model = (GalleryModel)step.Model;
+
+        Assert.Null(model.Palette);
+        Assert.IsType<CycleThemeMsg>(await step.Cmd!());
+        Assert.Equal(0, model.ThemeIndex);
+        Assert.Equal(1, Send(model, new CycleThemeMsg()).ThemeIndex);
+    }
+
+    [Fact]
+    public void An_open_palette_takes_every_key_and_escape_closes_it()
+    {
+        var typed = Send(Focused(Page.TextInput), CtrlP, Key(ConsoleKey.NoName, 'z'));
+        Assert.Equal("", typed.Input1.Value);
+        Assert.Equal("z", typed.Palette!.Query.Value);
+
+        Assert.Null(Send(typed, Key(ConsoleKey.Escape)).Palette);
+    }
+
+    [Fact]
+    public void An_open_palette_is_drawn_over_the_page()
+    {
+        var view = Send(Focused(Page.Table), CtrlP).View();
+        var layers = Assert.IsType<ZStack>(view);
+        Assert.IsType<Modal>(layers.Layers[^1]);
+    }
 }
