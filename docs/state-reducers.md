@@ -46,6 +46,37 @@ Out-of-range or mid-cluster values are normalised on construction, so a `with` e
 cannot produce a broken state — `Filter with { Value = shorterText }` pulls the cursor back
 into range for you rather than leaving it dangling.
 
+**Selection.** Hold Shift with Left, Right, Home, End, `Ctrl+←`/`Ctrl+→` (or `Ctrl+A`/`Ctrl+E`)
+to select: the selection runs from where the cursor started (`SelectionAnchor`) to where it
+is now, whichever comes first — `SelectionStart`, `SelectionEnd`, `HasSelection` and
+`SelectedText` read it back. The same key without Shift drops the selection. Typing,
+`Insert` (so a paste), Backspace, Delete and the word deletions replace or delete it first.
+Both ends sit on grapheme cluster boundaries, so a selection never cuts an emoji in half.
+
+`SelectAll()`, `Copy()` and `Cut()` are methods rather than key bindings, because which keys
+an app gives them is its choice — `HandleKey` ignores Ctrl+C, Ctrl+X and Ctrl+V. `Copy()` and
+`Cut()` return the next state and a `Cmd.SetClipboard` for the selected text; with nothing
+selected the command is `null` (an empty copy would wipe the clipboard) and the state comes
+back unchanged. Copy leaves the state as it was; Cut removes the selection.
+
+```csharp
+public Step Update(IMsg msg) => msg switch
+{
+    KeyMsg { Ctrl: true, Key: ConsoleKey.C } => Wrap(Filter.Copy()),
+    KeyMsg { Ctrl: true, Key: ConsoleKey.X } => Wrap(Filter.Cut()),
+    KeyMsg { Ctrl: true, Key: ConsoleKey.L } => (this with { Filter = Filter.SelectAll() }, null),
+    PasteMsg p                               => (this with { Filter = Filter.Insert(p.Text) }, null),
+    KeyMsg k                                 => (this with { Filter = Filter.HandleKey(k) }, null),
+    _                                        => (this, null),
+};
+
+Step Wrap((TextInputState State, ICmd? Cmd) r) => (this with { Filter = r.State }, r.Cmd);
+```
+
+`TextInput` draws the selection in reverse video while it has focus. Reading the clipboard
+back for paste is `Cmd.RequestClipboard`, which most terminals refuse; a terminal's own
+paste arrives as `PasteMsg`.
+
 ## TextAreaState
 
 The same shape across `Lines`, with `CursorRow` and `CursorCol`. `Text()` joins the lines
@@ -58,6 +89,13 @@ var crlf = Draft.Text("\r\n");
 
 `SplitLine`, `JoinWithPrevious` and `JoinWithNext` are the Enter and Backspace cases spelled
 out, and `MaxLines` caps growth. `CurrentLine` and `IsEmpty` save you indexing by hand.
+
+Selection works as in `TextInputState`, across lines: the anchor is a `(Row, Col)`, Shift with
+Up and Down extends it as well, and `SelectionStart`/`SelectionEnd` are `(Row, Col)` pairs.
+`SelectedText` joins the lines with `\n`; `Cut()` across lines joins what is left of the
+first and last line. `Insert` replaces a selection, and Enter replaces it with a line break
+(and does nothing at `MaxLines` when that would leave the selection half removed). `Copy()`,
+`Cut()` and `SelectAll()` behave as in `TextInputState`.
 
 ## ListState
 
