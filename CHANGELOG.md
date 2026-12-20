@@ -14,6 +14,9 @@ marked **Breaking**.
 - The Gallery has a Button page — three buttons whose presses come back as the message each
   carries, and a dialog bar pushed right with `Justify.End` — and its Layout page cycles a
   row of fixed boxes through every `Justify` mode with ←/→.
+- The Gallery animates its spinners with `Spinner.Ticks` and its Styles gradient with a
+  `Sub.Interval`, each only while its page shows, instead of a 120 ms `Cmd.Tick` chained
+  from `Init` that redrew every page forever.
 
 ## [0.9.0]
 

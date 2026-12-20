@@ -3,6 +3,7 @@ using ConsoleForge.Core;
 namespace ConsoleForge.Gallery;
 
 /// <summary>Gallery action messages — emitted by KeyMaps, processed by Update.</summary>
+/// <summary>A frame of the Styles page's animated gradient.</summary>
 record TickMsg(DateTimeOffset At) : IMsg;
 record NavUpMsg       : IMsg;
 record NavDownMsg     : IMsg;
