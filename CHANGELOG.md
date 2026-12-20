@@ -9,6 +9,12 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- The Gallery has a Button page — three buttons whose presses come back as the message each
+  carries, and a dialog bar pushed right with `Justify.End` — and its Layout page cycles a
+  row of fixed boxes through every `Justify` mode with ←/→.
+
 ## [0.9.0]
 
 ### Added

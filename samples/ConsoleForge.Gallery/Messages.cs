@@ -16,3 +16,4 @@ record AdjustLeftMsg   : IMsg;
 record AdjustRightMsg  : IMsg;
 record ToggleCheckboxMsg : IMsg;
 record CycleThemeMsg   : IMsg;
+record ButtonPressedMsg(string Name) : IMsg;

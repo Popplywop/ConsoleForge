@@ -118,4 +118,48 @@ public class GalleryTests
         Assert.Equal(4, model.ListPage.SelectedIndex);
         Assert.Equal(2, model.ListPage.ScrollOffset);
     }
+
+    // ── Button and Justify ────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Pressing_a_button_sends_its_message_and_the_model_records_it()
+    {
+        var model = Send(Focused(Page.Button), Key(ConsoleKey.RightArrow));
+        Assert.Equal(1, model.ButtonFocus);
+
+        var (_, cmd) = model.Update(Key(ConsoleKey.Enter));
+        Assert.NotNull(cmd);
+        var sent = await cmd();
+        Assert.Equal(new ButtonPressedMsg("Discard"), sent);
+
+        model = Send(model, sent!);
+        Assert.Equal(("Discard", 1), (model.LastPressed, model.PressCount));
+        Assert.Contains(GalleryKeys.Press, model.HelpBindings());
+    }
+
+    [Fact]
+    public void Reset_clears_the_count()
+    {
+        var model = Send(Focused(Page.Button), new ButtonPressedMsg("Save"), new ButtonPressedMsg("Reset"));
+        Assert.Equal(("Reset", 0), (model.LastPressed, model.PressCount));
+    }
+
+    [Fact]
+    public void Clicking_a_button_focuses_it_and_the_content()
+    {
+        var model = Send(GalleryModel.Initial() with { ActivePage = Page.Button }, new FocusRequestedMsg("button-Reset"));
+        Assert.Equal((1, 2), (model.FocusIndex, model.ButtonFocus));
+        Assert.False(model.NavList.HasFocus);
+    }
+
+    [Fact]
+    public void Arrows_on_the_layout_page_cycle_the_justify_demo()
+    {
+        var model = Focused(Page.Layout);
+        Assert.Equal(Justify.Center, model.LayoutJustify);
+
+        Assert.Equal(Justify.SpaceBetween, Send(model, Key(ConsoleKey.RightArrow)).LayoutJustify);
+        Assert.Equal(Justify.End, Send(model, Key(ConsoleKey.LeftArrow)).LayoutJustify);
+        Assert.Equal(Justify.SpaceAround, Send(model, Key(ConsoleKey.LeftArrow), Key(ConsoleKey.LeftArrow), Key(ConsoleKey.LeftArrow)).LayoutJustify); // wraps past Start
+    }
 }
