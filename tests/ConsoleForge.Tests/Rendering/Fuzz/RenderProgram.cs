@@ -176,14 +176,15 @@ internal sealed record Items(string[] Values, int Selected = 0, int Scroll = 0, 
         $"new Items([{string.Join(", ", Values.Select(Code.String))}], {Selected}, {Scroll}, {Look})";
 }
 
-/// <summary>A focused text input, which places the terminal cursor.</summary>
-internal sealed record Input(string Value, int Cursor) : Node
+/// <summary>A focused text input, which places the terminal cursor, with a selection when <paramref name="Anchor"/> is set.</summary>
+internal sealed record Input(string Value, int Cursor, int? Anchor = null) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels) =>
         // Flex: only fixed rows in too small a container are a LayoutConstraintException.
-        new TextInput(Value, "type", Cursor) { HasFocus = true, Height = SizeConstraint.Flex(1) };
+        new TextInput(Value, "type", Cursor) { HasFocus = true, SelectionAnchor = Anchor, Height = SizeConstraint.Flex(1) };
 
-    public override string ToString() => $"new Input({Code.String(Value)}, {Cursor})";
+    public override string ToString() =>
+        $"new Input({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")})";
 }
 
 /// <summary>A button, focused or not, whose padding past the label takes the base style.</summary>

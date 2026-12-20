@@ -379,6 +379,12 @@ movement keys, and typing replaces the selection. `Copy()` and `Cut()` are reduc
 returning the next state and a `Cmd.SetClipboard`; the app binds the keys, since Ctrl+C
 often means quit.
 
+**Landed (Unreleased):** the selection is an anchor beside the cursor, null when they meet,
+snapped to cluster boundaries in every `with`. Plain movement collapses it and moves from the
+cursor, not to the selection's edge. Copy and Cut with nothing selected send no command, since
+an empty write would clear the clipboard. The widgets draw it in reverse video; a theme slot
+for the selection colour was not added. Item 27 is complete.
+
 ### Layout
 
 ### 28. Percentage and ratio constraints, justification and gaps

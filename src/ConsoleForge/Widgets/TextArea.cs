@@ -226,7 +226,9 @@ public sealed record TextArea : IFocusable
             scroll    = TextInput.HorizontalScroll(cursorCol, region.Width);
         }
 
-        TextAreaState? selection = HasFocus
+        // Built only when there is an anchor: normalising the state walks the text, which a
+        // focused area with no selection has no reason to pay for every frame.
+        TextAreaState? selection = HasFocus && SelectionAnchor is not null
             ? new TextAreaState(Lines, CursorRow, CursorCol, MaxLines, SelectionAnchor)
             : null;
         bool selecting = selection is { HasSelection: true };

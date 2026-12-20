@@ -138,7 +138,9 @@ public sealed record TextInput : IFocusable
         }
 
         var display = Value.Length > 0 ? Value : Placeholder;
-        TextInputState? selection = HasFocus && Value.Length > 0
+        // Built only when there is an anchor: normalising the state walks the text, which a
+        // focused input with no selection has no reason to pay for every frame.
+        TextInputState? selection = HasFocus && Value.Length > 0 && SelectionAnchor is not null
             ? new TextInputState(Value, CursorPosition, SelectionAnchor)
             : null;
         if (selection is { HasSelection: true })
