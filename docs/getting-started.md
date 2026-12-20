@@ -129,6 +129,13 @@ private static readonly KeyMap Keys = new KeyMap()
 See
 [Source Generators](../src/ConsoleForge.SourceGen/README.md) for the full conventions and diagnostics.
 
+## Hot reload while you work
+
+Under `dotnet watch run`, editing the body of `View` or `Update` redraws the running app with the
+model it already has, so you can tune a layout without replaying your way back to it. Nothing in the
+app opts in. A change the runtime cannot apply in place — a new field on the model record, a changed
+type or signature — is a rude edit, and `dotnet watch` restarts the program with a fresh model.
+
 ## Where to next
 
 - **[Introduction](introduction.md)** — the architecture in more depth.
