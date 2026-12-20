@@ -43,6 +43,9 @@ marked **Breaking**.
 - `FocusState.Bind(widget, key)` sets a widget's `FocusKey` and its `HasFocus` from the
   state in one call and returns the widget's own type: `Focus.Bind(new TextInput(Name),
   "name")` in place of `{ FocusKey = "name", HasFocus = Focus.IsFocused("name") }`.
+- `Button`, a focusable `[ Label ]` that carries the message it sends: `Update` returns it as
+  a command on Enter or Space, and `Button.Presses(key)` lets a model that builds the
+  button in `View` handle the same keys itself. Sized to its label, one row tall.
 
 ### Changed
 

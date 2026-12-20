@@ -29,7 +29,7 @@ it changes, and the helper is a pure function over it.
 | `ConsoleForge.Core` | Runtime: `App`, `Renderer`, `FocusManager`, `Cmd`, `Sub`, `KeyMap`, `IModel`, `IMsg`, `IComponent`, `TextInputState` |
 | `ConsoleForge.Layout` | `LayoutEngine`, `LayoutSolver`, `SizeConstraint`, `IWidget`, `IFocusable`, `IMeasurable`, `Size`, `IRenderContext` |
 | `ConsoleForge.Styling` | `Style`, `Color`, `Borders`, `Theme` |
-| `ConsoleForge.Widgets` | Built-in widgets: `TextBlock`, `TextInput`, `TextArea`, `List`, `Table`, `Checkbox`, `Tabs`, `ProgressBar`, `Spinner`, `BorderBox`, `Container`, `Modal`, `ZStack`, `ImageWidget` |
+| `ConsoleForge.Widgets` | Built-in widgets: `TextBlock`, `TextInput`, `TextArea`, `List`, `Table`, `Checkbox`, `Button`, `Tabs`, `ProgressBar`, `Spinner`, `BorderBox`, `Container`, `Modal`, `ZStack`, `ImageWidget` |
 | `ConsoleForge.Terminal` | `ITerminal`, `AnsiTerminal`, `TerminalCapabilities`, `KittyProtocol` |
 
 ### Architecture rules
