@@ -293,6 +293,13 @@ render time from that capability, so the decision stays out of the model.
 
 **Decided (2026-12-20):** resolved by the renderer only; no message reaches `Update`.
 
+**Landed (Unreleased):** `Color.Adaptive(light, dark)` resolves per write in `RenderContext`,
+so the style caches only see concrete colours; `Theme.Adaptive` is the dark palette on dark
+terminals and the light one on light. `Theme.Default` is colourless and stays as it was. The
+background comes from the caller, the terminal, or an OSC 11 query on the process console
+before raw mode (skipped in tmux, on Windows and with redirected stdio, which use
+`COLORFGBG`); dark is Rec. 709 luminance below one half.
+
 ### 24. Hyperlinks
 
 Modern terminals make text clickable with OSC 8. A file path, URL or issue number in a
@@ -301,6 +308,14 @@ TUI cannot be a link today.
 **Proposal:** a `Style.Link(Uri)` attribute that the renderer emits as OSC 8 open/close
 around the run. The cell buffer has to carry the link so the diff treats a change of
 target as a change, and runs have to close at line ends.
+
+**Landed (Unreleased):** `Style.Link` (8 bytes on `Style`, the last property bit). A linked
+cell's string carries its own OSC 8 open and close, so the existing string diff and the widget
+cache see a changed target as a changed cell; emitting merges runs of one target and closes
+before every cursor move and at the end of the frame. Targets are validated absolute URIs in
+printable ASCII, control characters rejected rather than escaped. No `id=` parameter, so a link
+wrapped over rows is one hover target per row; no capability check, since terminals ignore
+OSC 8 they do not know.
 
 ### 25. Underline styles and colours
 

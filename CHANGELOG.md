@@ -16,9 +16,20 @@ marked **Breaking**.
   a widget's `Render` shows without a restart or losing state. No app code. It redraws once
   more a second later, since `dotnet watch` prints a line into the same terminal. Rude edits,
   such as a new record field, still restart.
+- `Color.Adaptive(light, dark)` and `Theme.Adaptive`: colours the renderer settles from the
+  terminal's background as it draws, never a message to `Update`; an unknown background draws
+  as dark. `TerminalCapabilities.HasDarkBackground` comes from an OSC 11 query sent with the
+  probe (`COLORFGBG` as the fallback), and `App.HasDarkBackground`, `App.Run(hasDarkBackground:)`,
+  `ITerminal.HasDarkBackground` and `AnsiTerminalOptions.HasDarkBackground` carry or force it.
+  On the process console, `App.Run` asks the terminal before raw mode.
+- `Style.Link(Uri)`, `Style.Link(string)`, `UnsetLink()` and `LinkTarget`: OSC 8 hyperlinks.
+  A target must be an absolute URI; it is stored escaped, and control characters throw, so a
+  target cannot smuggle escape sequences into the frame. Links close at row ends and before
+  cursor moves, and a changed target redraws the cell.
 
 ### Changed
 
+- An OSC 11 reply is decoded as the terminal's background instead of dropped as an unknown OSC.
 - The Gallery has a Button page — three buttons whose presses come back as the message each
   carries, and a dialog bar pushed right with `Justify.End` — and its Layout page cycles a
   row of fixed boxes through every `Justify` mode with ←/→.
