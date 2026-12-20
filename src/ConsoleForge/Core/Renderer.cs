@@ -42,6 +42,12 @@ internal sealed class Renderer
     private readonly ResolvedLayout _layoutA = new();
     private readonly ResolvedLayout _layoutB = new();
 
+    /// <summary>
+    /// The developer overlay, drawn over each frame after the app's own widgets. Null unless
+    /// the app was started with <c>CONSOLEFORGE_INSPECT=1</c>: a null check is all a frame costs.
+    /// </summary>
+    internal Inspector? Inspector { get; set; }
+
     /// <summary>Buffer describing the frame on screen. Null before the first frame.</summary>
     private ResolvedLayout? _lastLayout;
 
@@ -334,6 +340,7 @@ internal sealed class Renderer
             _ctx.Reset(rootRegion, theme, colorProfile, layout);
 
         root.Render(_ctx);
+        Inspector?.Draw(_ctx, layout);
 
         _lastView   = new ViewDescriptor
         {
@@ -376,6 +383,7 @@ internal sealed class Renderer
             _ctx.Reset(rootRegion, theme, colorProfile, layout);
 
         root.Render(_ctx);
+        Inspector?.Draw(_ctx, layout);
 
         var view = new ViewDescriptor
         {

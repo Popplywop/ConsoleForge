@@ -330,6 +330,27 @@ the app. Disposing the handle stops the logging and closes the file.
 An app that logs through `Microsoft.Extensions.Logging` does the same with a file
 provider of its own, since nothing in ConsoleForge writes log output.
 
+## Inspecting a Running App
+
+Start any ConsoleForge app with `CONSOLEFORGE_INSPECT=1` in its environment and F12 toggles
+an inspector overlay, with no change to the app:
+
+```bash
+CONSOLEFORGE_INSPECT=1 dotnet run
+```
+
+The overlay draws, over the app's own frame, a corner marker and a label for every widget
+region (`┌TextInput 40x1 #name`: type, width x height, and the `FocusKey` when it has one),
+and a panel along the bottom edge with the last ten messages that reached `Update`. Each
+line names the message type and the model properties that message changed (compared on the
+model's public top-level properties), or `(no change)`.
+
+The inspector is read-only. It sends nothing to `Update` and never touches the model. While
+it is enabled F12 is consumed by the framework, so `Update` never sees it; without the
+variable, F12 reaches the app as any key does. The variable is read once, when `App.Run`
+starts, and only the exact value `1` turns it on. An app that does not enable it pays
+nothing: no reflection and no allocation per frame.
+
 ## Running Over SSH or a Pseudo-Terminal
 
 `AnsiTerminal` normally drives the process console. Give it streams instead and the same
