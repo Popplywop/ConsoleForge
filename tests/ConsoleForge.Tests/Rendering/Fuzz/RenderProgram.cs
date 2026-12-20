@@ -82,6 +82,15 @@ internal sealed record UseProfile(ColorProfile Profile) : Step
     public override string ToString() => $"new UseProfile(ColorProfile.{Profile})";
 }
 
+/// <summary>
+/// Tell the renderer what the terminal's background is, as <c>App</c> does once at the start;
+/// null is unknown. The renderer sees a new value as a change of every colour.
+/// </summary>
+internal sealed record UseBackground(bool? Dark) : Step
+{
+    public override string ToString() => $"new UseBackground({(Dark is null ? "null" : Code.Bool(Dark.Value))})";
+}
+
 /// <summary>Draw the same view again: built anew, except for the panels.</summary>
 internal sealed record Redraw : Step
 {
@@ -108,6 +117,13 @@ internal abstract record Node
         Style.Default.Reverse(),
         Style.Default.Padding(1),
         Style.Default.Margin(0, 1).Background(Color.Blue),
+        // Settled by the renderer from the background a step names, so the diff has to
+        // notice that the same style draws differently once that changes.
+        Style.Default.Foreground(Color.Adaptive(Color.Red, Color.Cyan)).Background(Color.Adaptive(Color.FromHex("#EEEEEE"), Color.FromHex("#111111"))),
+        // Two targets, one beside a colour: a run must end where the target changes, whatever
+        // its colour does, and a link must never reach a cell it was not drawn on.
+        Style.Default.Link("https://example.com/a"),
+        Style.Default.Link("https://example.com/b").Foreground(Color.Green),
     ];
 
     public virtual IReadOnlyList<Node> Children => [];

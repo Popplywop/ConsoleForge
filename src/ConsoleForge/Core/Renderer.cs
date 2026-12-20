@@ -109,7 +109,7 @@ internal sealed class Renderer
     /// frame, which erases the viewport, writes the lines where it was and draws it afresh
     /// below them. Does nothing unless drawing inline.
     /// </summary>
-    public void PrintAbove(StyledText text, ColorProfile colorProfile)
+    public void PrintAbove(StyledText text, ColorProfile colorProfile, bool? hasDarkBackground = null)
     {
         if (!_inline) return;
         var sb = _printAbove ??= new StringBuilder();
@@ -120,7 +120,7 @@ internal sealed class Renderer
             {
                 if (i > 0) sb.Append("\r\n");
                 var clean = Printable(lines[i]);
-                if (clean.Length > 0) sb.Append(span.Style.RenderCell(clean, colorProfile));
+                if (clean.Length > 0) sb.Append(span.Style.Resolve(hasDarkBackground).RenderCell(clean, colorProfile));
             }
         }
         sb.Append("\r\n");
@@ -312,7 +312,8 @@ internal sealed class Renderer
         int width, int height,
         Theme theme,
         ColorProfile colorProfile,
-        ITerminal terminal)
+        ITerminal terminal,
+        bool? hasDarkBackground = null)
     {
         // Size or theme change always forces re-render regardless of dirty flag.
         bool sizeChanged  = width != _lastWidth || height != _lastHeight;
@@ -332,12 +333,12 @@ internal sealed class Renderer
 
         if (_ctx is null)
         {
-            _ctx = new RenderContext(rootRegion, theme, colorProfile, layout);
+            _ctx = new RenderContext(rootRegion, theme, colorProfile, layout, hasDarkBackground);
             if (_carriedReleases is not null) _ctx.ReleaseNextFrame(_carriedReleases);
             _carriedReleases = null;
         }
         else
-            _ctx.Reset(rootRegion, theme, colorProfile, layout);
+            _ctx.Reset(rootRegion, theme, colorProfile, layout, hasDarkBackground);
 
         root.Render(_ctx);
         Inspector?.Draw(_ctx, layout);
@@ -362,7 +363,8 @@ internal sealed class Renderer
         IWidget root,
         int width, int height,
         Theme theme,
-        ColorProfile colorProfile)
+        ColorProfile colorProfile,
+        bool? hasDarkBackground = null)
     {
         _lastWidth  = width;
         _lastHeight = height;
@@ -375,12 +377,12 @@ internal sealed class Renderer
 
         if (_ctx is null)
         {
-            _ctx = new RenderContext(rootRegion, theme, colorProfile, layout);
+            _ctx = new RenderContext(rootRegion, theme, colorProfile, layout, hasDarkBackground);
             if (_carriedReleases is not null) _ctx.ReleaseNextFrame(_carriedReleases);
             _carriedReleases = null;
         }
         else
-            _ctx.Reset(rootRegion, theme, colorProfile, layout);
+            _ctx.Reset(rootRegion, theme, colorProfile, layout, hasDarkBackground);
 
         root.Render(_ctx);
         Inspector?.Draw(_ctx, layout);

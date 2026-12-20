@@ -126,6 +126,12 @@ public sealed class RenderContext : IRenderContext
     public Theme          Theme        { get; private set; }
     /// <inheritdoc/>
     public ColorProfile   ColorProfile { get; private set; }
+
+    /// <summary>
+    /// Whether the terminal's background is dark; null when unknown. Resolves
+    /// <see cref="AdaptiveColor"/> as each cell is written: unknown draws as dark.
+    /// </summary>
+    public bool?          HasDarkBackground { get; private set; }
     /// <inheritdoc/>
     public ResolvedLayout Layout       { get; private set; }
 
@@ -139,8 +145,12 @@ public sealed class RenderContext : IRenderContext
     /// <param name="theme">Active visual theme.</param>
     /// <param name="colorProfile">ANSI color output profile.</param>
     /// <param name="layout">Pre-resolved widget-to-region layout map.</param>
-    public RenderContext(Region region, Theme theme, ColorProfile colorProfile, ResolvedLayout layout)
+    /// <param name="hasDarkBackground">
+    /// Whether the terminal's background is dark, for <see cref="AdaptiveColor"/>; null when unknown.
+    /// </param>
+    public RenderContext(Region region, Theme theme, ColorProfile colorProfile, ResolvedLayout layout, bool? hasDarkBackground = null)
     {
+        HasDarkBackground = hasDarkBackground;
         Region       = region;
         Theme        = theme;
         ColorProfile = colorProfile;
@@ -154,11 +164,12 @@ public sealed class RenderContext : IRenderContext
     /// The previous frame buffer is preserved for diffing in <see cref="ToAnsiFrame"/>.
     /// If terminal dimensions changed, the previous buffer is discarded (forces full redraw).
     /// </summary>
-    public void Reset(Region region, Theme theme, ColorProfile colorProfile, ResolvedLayout layout)
+    public void Reset(Region region, Theme theme, ColorProfile colorProfile, ResolvedLayout layout, bool? hasDarkBackground = null)
     {
         bool sizeChanged  = region.Width != Region.Width || region.Height != Region.Height;
         bool themeChanged = !ReferenceEquals(theme, Theme) && !theme.Equals(Theme);
-        bool styleChanged = themeChanged || colorProfile != ColorProfile;
+        bool styleChanged = themeChanged || colorProfile != ColorProfile || hasDarkBackground != HasDarkBackground;
+        HasDarkBackground = hasDarkBackground;
 
         Region       = region;
         Theme        = theme;
@@ -237,6 +248,10 @@ public sealed class RenderContext : IRenderContext
         if (row < Region.Row || row >= Region.Row + Region.Height) return;
         if (text.Length == 0) return;
 
+        // The style tables and caches are keyed by concrete colours, so an adaptive one is
+        // settled here, once per write, and costs a plain style nothing but the test.
+        if (style.HasAdaptiveColors) style = style.Resolve(HasDarkBackground);
+
         // Clip window in cell columns within this context's row.
         int minC = Math.Max(0, clipLeft - Region.Col);
         int maxC = Math.Min(Region.Width, clipRight - Region.Col);
@@ -255,7 +270,7 @@ public sealed class RenderContext : IRenderContext
             // One style lookup for the whole string. A single char keeps the per-char
             // cache: a gradient writes one char per style, and each style would otherwise
             // build a table it uses once.
-            var table = text.Length > 1 ? style.AsciiCells(ColorProfile) : null;
+            var table = text.Length > 1 && !style.HasLink ? style.AsciiCells(ColorProfile) : null;
             for (int i = 0; i < text.Length; i++)
             {
                 char ch = text[i];
@@ -641,7 +656,7 @@ public sealed class RenderContext : IRenderContext
         // Pre-compute the themed default cell: a space rendered with the theme's base style.
         // Any cell not written to by a widget will show this instead of a raw unstyled space,
         // giving the entire terminal a uniform background colour.
-        var defaultCell = Theme.BaseStyle.RenderChar(' ', ColorProfile);
+        var defaultCell = Theme.BaseStyle.Resolve(HasDarkBackground).RenderChar(' ', ColorProfile);
 
         int capacity = fullRedraw
             ? 6 + Region.Height * (10 + Region.Width * 6)
@@ -660,6 +675,11 @@ public sealed class RenderContext : IRenderContext
         // the same pair per cell, so the open goes out when it changes and the reset when a
         // different or no style follows.
         ReadOnlySpan<char> active = default;
+
+        // The hyperlink target currently open on the terminal (OSC 8); empty when none is.
+        // Unlike a style it never stays open across a cursor move or past the cells: a link
+        // that did would make whatever is drawn next, wherever, part of it.
+        ReadOnlySpan<char> activeLink = default;
 
         for (int r = 0; r < h; r++)
         {
@@ -709,6 +729,11 @@ public sealed class RenderContext : IRenderContext
 
                 // Only emit cursor move if position is not the next expected column
                 bool needsMove = (r != lastEmittedRow) || (c != lastEmittedCol);
+                if (needsMove && activeLink.Length > 0)
+                {
+                    sb.Append(Hyperlink.Close);
+                    activeLink = default;
+                }
                 if (needsMove && relative)
                 {
                     AppendRelativeMove(sb, ref cursorRow, Region.Row + r, Region.Col + c);
@@ -724,7 +749,7 @@ public sealed class RenderContext : IRenderContext
 
                 // A style may stay open across the cursor move above: CUP and the relative
                 // moves erase and scroll nothing, and no cell emits anything but glyphs.
-                AppendCell(sb, cellContent, ref active);
+                AppendCell(sb, cellContent, ref active, ref activeLink);
                 lastEmittedRow = r;
 
                 // After emitting a wide glyph the hardware cursor is 2 columns ahead.
@@ -737,6 +762,7 @@ public sealed class RenderContext : IRenderContext
         // Nothing stays open past the cells: raw payloads and whatever the caller appends
         // next must not inherit a style.
         if (active.Length > 0) sb.Append(SgrReset);
+        if (activeLink.Length > 0) sb.Append(Hyperlink.Close);
 
         // ── Raw escape regions ─────────────────────────────────────────────────────
         // 1. Emit cleanup for payloads that are gone this frame, and for those that moved.
@@ -868,7 +894,51 @@ public sealed class RenderContext : IRenderContext
     /// </summary>
     internal static void AppendCell(StringBuilder sb, string cell, ref ReadOnlySpan<char> active)
     {
+        // A cell with a link goes out with it closed again, so a caller that does not track
+        // links cannot leave one open.
+        ReadOnlySpan<char> link = default;
+        AppendCell(sb, cell, ref active, ref link);
+        if (link.Length > 0) sb.Append(Hyperlink.Close);
+    }
+
+    /// <summary>
+    /// <see cref="AppendCell(StringBuilder, string, ref ReadOnlySpan{char})"/> that also merges
+    /// runs of one hyperlink. A linked cell is its inner cell between an OSC 8 open and close
+    /// (<see cref="Styling.Hyperlink"/>); the open goes out when the target changes, and the
+    /// close when a different target or an unlinked cell follows. The caller closes
+    /// <paramref name="activeLink"/> before moving the cursor and at the end of the frame.
+    /// </summary>
+    internal static void AppendCell(StringBuilder sb, string cell, ref ReadOnlySpan<char> active, ref ReadOnlySpan<char> activeLink)
+    {
         var span = cell.AsSpan();
+        ReadOnlySpan<char> link = default;
+
+        // Every cell of a frame comes through here, so an unlinked one must cost no more than
+        // it did before links: a styled cell opens with ESC '[', a linked one with ESC ']'.
+        if (span.Length > Hyperlink.OpenPrefix.Length + Hyperlink.Close.Length
+            && span[1] == ']'
+            && span.StartsWith(Hyperlink.OpenPrefix.AsSpan()) && span.EndsWith(Hyperlink.Close.AsSpan()))
+        {
+            int st = span.IndexOf(Hyperlink.Terminator.AsSpan());
+            if (st >= Hyperlink.OpenPrefix.Length)
+            {
+                link = span[Hyperlink.OpenPrefix.Length..st];
+                span = span[(st + Hyperlink.Terminator.Length)..^Hyperlink.Close.Length];
+            }
+        }
+
+        if ((activeLink.Length | link.Length) != 0 && !activeLink.SequenceEqual(link))
+        {
+            if (activeLink.Length > 0) sb.Append(Hyperlink.Close);
+            if (link.Length > 0)
+            {
+                sb.Append(Hyperlink.OpenPrefix);
+                sb.Append(link);
+                sb.Append(Hyperlink.Terminator);
+            }
+            activeLink = link;
+        }
+
         ReadOnlySpan<char> open = default;
         ReadOnlySpan<char> glyph = span;
         bool styled = false;

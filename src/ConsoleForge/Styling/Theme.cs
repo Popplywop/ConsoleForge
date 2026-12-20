@@ -55,6 +55,35 @@ public sealed record Theme
         });
 
     /// <summary>
+    /// Follows the terminal: the <see cref="Dark"/> palette's colours on a dark background and
+    /// the <see cref="Light"/> palette's on a light one (<see cref="Color.Adaptive"/>), chosen
+    /// by the renderer at draw time. Unlike those two it sets no background, so the terminal's
+    /// own shows through. An unknown background draws as dark.
+    /// <para>
+    /// <see cref="Default"/> stays colourless, so a terminal's own foreground still applies
+    /// and its output does not change; this is the opt-in.
+    /// </para>
+    /// </summary>
+    public static readonly Theme Adaptive = new(
+        name: "Adaptive",
+        baseStyle:    Style.Default.Foreground(AdaptiveHex("#1C1C1C", "#EBEBEB")),
+        borderStyle:  Style.Default.BorderForeground(AdaptiveHex("#0066CC", "#4EC9B0")).Border(Borders.Rounded),
+        focusedStyle: Style.Default.BorderForeground(AdaptiveHex("#CC0000", "#FFD700")).Bold(true),
+        disabledStyle:Style.Default.Foreground(AdaptiveHex("#999999", "#6B6B6B")).Faint(true),
+        named: new Dictionary<string, Style>
+        {
+            ["accent"]    = Style.Default.Foreground(AdaptiveHex("#0066CC", "#4EC9B0")),
+            ["secondary"] = Style.Default.Foreground(AdaptiveHex("#888888", "#9B9B9B")),
+            ["success"]   = Style.Default.Foreground(AdaptiveHex("#007700", "#4EC9B0")),
+            ["warning"]   = Style.Default.Foreground(AdaptiveHex("#CC6600", "#FFD700")),
+            ["error"]     = Style.Default.Foreground(AdaptiveHex("#CC0000", "#FF6B6B")),
+            ["muted"]     = Style.Default.Foreground(AdaptiveHex("#999999", "#6B6B6B")),
+        });
+
+    private static IColor AdaptiveHex(string light, string dark) =>
+        Color.Adaptive(Color.FromHex(light), Color.FromHex(dark));
+
+    /// <summary>
     /// Dracula color scheme. A well-known dark theme with purple borders and
     /// cyan focus highlights.
     /// </summary>

@@ -139,7 +139,8 @@ internal static class RenderPrograms
         (2, Gen.Constant((Step)new Uncover())),
         (2, Gen.Constant((Step)new Redraw())),
         (1, Theme().Select(i => (Step)new UseTheme(i))),
-        (1, Gen.Elements(Enum.GetValues<ColorProfile>()).Select(p => (Step)new UseProfile(p))));
+        (1, Gen.Elements(Enum.GetValues<ColorProfile>()).Select(p => (Step)new UseProfile(p))),
+        (1, Gen.Elements<bool?>(null, true, false).Select(d => (Step)new UseBackground(d))));
 
     private static Gen<Step> AnyStep(int panels) => Gen.Frequency(
         (18, StepInPlace(panels)),

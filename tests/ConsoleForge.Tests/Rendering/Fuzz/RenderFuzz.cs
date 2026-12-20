@@ -27,6 +27,7 @@ internal sealed class FuzzRun
     private Node _view;
     private Theme _theme;
     private ColorProfile _profile = ColorProfile.TrueColor;
+    private bool? _dark;
 
     public FuzzRun(RenderProgram program)
     {
@@ -60,6 +61,7 @@ internal sealed class FuzzRun
                 break;
             case UseTheme t: _theme = RenderProgram.Themes[t.Index]; break;
             case UseProfile p: _profile = p.Profile; break;
+            case UseBackground b: _dark = b.Dark; break;
             case Invalidate: Renderer.Invalidate(); break;
             case Redraw: break;
             default: throw new InvalidOperationException($"no such step: {step}");
@@ -69,7 +71,7 @@ internal sealed class FuzzRun
     /// <summary>Draws the current frame with <paramref name="renderer"/>, returning its bytes.</summary>
     public string Draw(Renderer renderer, ITerminal terminal)
     {
-        var frame = renderer.Render(_view.Build(_panels), Width, Height, _theme, _profile);
+        var frame = renderer.Render(_view.Build(_panels), Width, Height, _theme, _profile, _dark);
         renderer.Flush(terminal);
         return frame.Content;
     }

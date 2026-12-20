@@ -15,8 +15,8 @@ namespace ConsoleForge.Testing;
 /// Handles what ConsoleForge emits and the common sequences around it: printing with
 /// autowrap and scrolling, CUP and relative cursor moves, EL/ED/ECH (erasing with the
 /// current background, as xterm does), SGR, DEC private modes, DECSCUSR, DECSC/DECRC, and
-/// string sequences (OSC, DCS, APC, SOS, PM), of which only the OSC 0/2 title is
-/// interpreted. Not thread-safe; <see cref="VirtualTerminal"/> serializes access.
+/// string sequences (OSC, DCS, APC, SOS, PM), of which only the OSC 0/2 title and
+/// the OSC 8 hyperlink are interpreted. Not thread-safe; <see cref="VirtualTerminal"/> serializes access.
 /// </remarks>
 internal sealed class VirtualScreen
 {
@@ -37,6 +37,9 @@ internal sealed class VirtualScreen
     private bool _pendingWrap;
     private (int Row, int Col, CellStyle Pen)? _savedCursor;
     private CellStyle _pen;
+    // The open OSC 8 target. Not part of the pen: SGR 0 does not end a link, and a saved
+    // cursor does not carry one.
+    private string? _link;
     private CursorShape _shape = CursorShape.Block;
     private readonly Dictionary<int, bool> _decModes = new() { [7] = true, [25] = true };
 
@@ -263,8 +266,9 @@ internal sealed class VirtualScreen
         Displace(idx);
         if (width == 2) Displace(idx + 1);
 
-        Grid[idx] = new Cell { Text = text, Width = width, Style = _pen };
-        if (width == 2) Grid[idx + 1] = new Cell { Text = "", Width = 0, Style = _pen };
+        var drawn = _pen with { Link = _link };
+        Grid[idx] = new Cell { Text = text, Width = width, Style = drawn };
+        if (width == 2) Grid[idx + 1] = new Cell { Text = "", Width = 0, Style = drawn };
         _lastCell = idx;
 
         if (_col + width >= Columns)
@@ -396,6 +400,13 @@ internal sealed class VirtualScreen
         int semi = body.IndexOf(';');
         if (semi < 0) return;
         if (body[..semi] is "0" or "2") Title = body[(semi + 1)..];
+        else if (body[..semi] == "8")
+        {
+            // 8 ; params ; URI. An empty URI ends the link.
+            int uri = body.IndexOf(';', semi + 1);
+            if (uri < 0) return;
+            _link = uri + 1 < body.Length ? body[(uri + 1)..] : null;
+        }
     }
 
     private int Csi(string s, int start)

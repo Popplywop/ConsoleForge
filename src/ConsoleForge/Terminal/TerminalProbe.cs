@@ -13,6 +13,11 @@ internal enum KittyProbeResult
     Unsupported,
 }
 
+/// <summary>What the terminal answered to the probe's queries.</summary>
+/// <param name="Kitty">The Kitty graphics verdict.</param>
+/// <param name="DarkBackground">Whether the background colour it reported is dark; null when it reported none.</param>
+internal readonly record struct TerminalProbeResult(KittyProbeResult Kitty, bool? DarkBackground);
+
 /// <summary>
 /// Asks the terminal what it supports, by writing queries and reading the replies from
 /// stdin in a short raw-mode session. Used by <see cref="TerminalCapabilities.Detect(TimeSpan)"/>.
@@ -23,31 +28,41 @@ internal static class TerminalProbe
     // order, so it marks the point by which any reply to the queries before it has arrived.
     internal const string DeviceAttributesQuery = "\x1b[c";
 
-    /// <summary>Ask whether the terminal implements the Kitty graphics protocol.</summary>
-    internal static KittyProbeResult QueryKittyGraphics(TimeSpan timeout)
-    {
-#if WINDOWS
-        return KittyProbeResult.Unknown;
-#else
-        if (OperatingSystem.IsWindows()) return KittyProbeResult.Unknown;
-        if (Console.IsInputRedirected || Console.IsOutputRedirected) return KittyProbeResult.Unknown;
-        if (StdinReader.Open() is not { } reader) return KittyProbeResult.Unknown;
+    /// <summary>The queries one probe writes, ahead of the device attributes request that bounds them.</summary>
+    internal static string BuildQueries() => KittyProtocol.BuildDetectProbe() + TerminalBackground.Query;
 
-        if (Termios.GetAttr() is not { } saved) return KittyProbeResult.Unknown;
+    /// <summary>Ask whether the terminal implements the Kitty graphics protocol.</summary>
+    internal static KittyProbeResult QueryKittyGraphics(TimeSpan timeout) => Query(timeout).Kitty;
+
+    /// <summary>
+    /// Ask the process console for its Kitty graphics support and its background colour in
+    /// one round trip.
+    /// </summary>
+    internal static TerminalProbeResult Query(TimeSpan timeout)
+    {
+        var none = new TerminalProbeResult(KittyProbeResult.Unknown, null);
+#if WINDOWS
+        return none;
+#else
+        if (OperatingSystem.IsWindows()) return none;
+        if (Console.IsInputRedirected || Console.IsOutputRedirected) return none;
+        if (StdinReader.Open() is not { } reader) return none;
+
+        if (Termios.GetAttr() is not { } saved) return none;
 
         // Already raw: something — an AnsiTerminal, most likely, inside App.Run — owns the
         // terminal and is reading stdin. Asking now would race it for the answer and steal
         // the user's keys, so do not ask.
-        if (Termios.IsRaw(saved)) return KittyProbeResult.Unknown;
+        if (Termios.IsRaw(saved)) return none;
 
         // Raw mode: the replies must neither echo on screen nor wait for a newline.
-        if (!Termios.MakeRaw(saved)) return KittyProbeResult.Unknown;
+        if (!Termios.MakeRaw(saved)) return none;
 
         try
         {
-            Console.Out.Write(KittyProtocol.BuildDetectProbe() + DeviceAttributesQuery);
+            Console.Out.Write(BuildQueries() + DeviceAttributesQuery);
             Console.Out.Flush();
-            return AwaitKittyReply(reader, timeout);
+            return AwaitReplies(reader, timeout);
         }
         finally
         {
@@ -67,7 +82,14 @@ internal static class TerminalProbe
     /// Time since the probe was sent. Null uses a stopwatch; tests pass a clock that has
     /// already run out, to take the timeout path without waiting.
     /// </param>
-    internal static KittyProbeResult AwaitKittyReply(StdinReader reader, TimeSpan timeout, Func<TimeSpan>? elapsed = null)
+    internal static KittyProbeResult AwaitKittyReply(StdinReader reader, TimeSpan timeout, Func<TimeSpan>? elapsed = null) =>
+        AwaitReplies(reader, timeout, elapsed).Kitty;
+
+    /// <summary>
+    /// <see cref="AwaitKittyReply"/> for every query the probe sends: also reports the
+    /// background colour if its reply came before the device attributes reply.
+    /// </summary>
+    internal static TerminalProbeResult AwaitReplies(StdinReader reader, TimeSpan timeout, Func<TimeSpan>? elapsed = null)
     {
         var decoder = new InputDecoder();
         var events  = new List<InputEvent>();
@@ -78,6 +100,7 @@ internal static class TerminalProbe
             elapsed = () => clock.Elapsed;
         }
         bool graphics = false;
+        bool? dark = null;
 
         while (true)
         {
@@ -95,14 +118,16 @@ internal static class TerminalProbe
             {
                 if (ev is KittyGraphicsReplyEvent { ImageId: KittyProtocol.ProbeImageId })
                     graphics = true;
+                else if (ev is BackgroundColorEvent background)
+                    dark = background.IsDark;
                 else if (ev is DeviceAttributesEvent)
-                    return graphics ? KittyProbeResult.Supported : KittyProbeResult.Unsupported;
+                    return new(graphics ? KittyProbeResult.Supported : KittyProbeResult.Unsupported, dark);
             }
             events.Clear();
 
             if (remaining <= 0) break;
         }
 
-        return graphics ? KittyProbeResult.Supported : KittyProbeResult.Unknown;
+        return new(graphics ? KittyProbeResult.Supported : KittyProbeResult.Unknown, dark);
     }
 }

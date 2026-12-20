@@ -121,6 +121,8 @@ await App.Run(model, theme: Theme.Dracula);
 | `Theme.Monokai` | `#272822` | Green | Yellow |
 | `Theme.TokyoNight` | `#1A1B26` | Blue | Orange |
 
+`Theme.Adaptive` follows the terminal instead of painting a background; see [Light and dark terminals](#light-and-dark-terminals).
+
 Switch at runtime:
 
 ```csharp
@@ -227,6 +229,59 @@ underline: `UnsetUnderline` clears both, and `Inherit` copies both. Styles other
 sent as `SGR 4:n` at `ColorProfile.Ansi256` and `TrueColor`, and as a plain underline below that.
 A terminal without support for them may draw a plain underline or none, or ignore the whole
 sequence, which also carries the text's colours and other attributes such as bold.
+
+### Light and dark terminals
+
+`Color.Adaptive(light, dark)` is a colour the renderer settles when it draws, from the
+terminal's background: `light` on a light one, `dark` on a dark one. Nothing reaches `Update`,
+so the model never stores or handles the choice:
+
+```csharp
+var muted = Style.Default.Foreground(
+    Color.Adaptive(light: Color.FromHex("#666666"), dark: Color.FromHex("#999999")));
+```
+
+It works wherever a colour does (foreground, background, border colours) and is downsampled by
+`ColorProfile` after it resolves. `Theme.Adaptive` is a ready-made theme built from it: the
+`Dark` palette on dark terminals, the `Light` palette on light ones, and no background of its
+own. `Theme.Default` stays colourless.
+
+`App` learns the background once, when `Run` starts: the `hasDarkBackground` argument if you
+pass one, else the terminal's own answer, else (on the process console) an OSC 11 query made
+before raw mode begins, with `COLORFGBG` as the fallback. It is exposed as
+`App.HasDarkBackground` and never changes during a run. A terminal that does not answer, and
+every terminal on host streams that states nothing, counts as **dark**. To ask earlier, or to
+carry the answer to a host-stream terminal, read it from the capabilities:
+
+```csharp
+var caps = TerminalCapabilities.Detect();           // bool? HasDarkBackground: null if unknown
+await App.Run(model, theme: Theme.Adaptive, hasDarkBackground: caps.HasDarkBackground);
+```
+
+A background is dark when its luminance (Rec. 709 weights, 0 to 1) is under one half.
+
+### Hyperlinks
+
+`Style.Link` makes text clickable in terminals that support OSC 8 (Kitty, WezTerm, iTerm2,
+Ghostty, Windows Terminal, recent VTE and others). It rides in the style, so it works on any
+widget and on a span of a `StyledText`:
+
+```csharp
+var link = Style.Default.Link("https://github.com/Popplywop/ConsoleForge").Underline();
+new TextBlock(StyledText.Of("Docs live ", new StyledSpan("on GitHub", link), "."));
+new TextBlock("log.txt", Style.Default.Link(new Uri("file:///var/log/app/log.txt")));
+```
+
+The target must be an absolute URI (a path needs `file:///`), is limited to 2083 characters, and
+is stored percent-escaped. Text with a control character in it, such as an escape or a BEL,
+throws `ArgumentException` instead of being sent, so a link target can never carry an escape
+sequence to the terminal. `UnsetLink()` clears it and `Inherit` copies it, so a block's link
+reaches every span that sets none. The renderer opens a link before a run and closes it at the
+end of the row, before any cursor move and at the end of the frame, so it never reaches another
+cell; a change of target alone redraws the cell. Text wrapped over several rows is a link on each.
+
+There is no capability check: terminals that do not know OSC 8 ignore the sequence and show the
+text unlinked, so it is always sent. A link is not underlined unless you underline it.
 
 To style part of a text, give a `TextBlock` a `StyledText` instead of a string. It wraps as
 one text, and each span inherits what its style leaves unset from the block:

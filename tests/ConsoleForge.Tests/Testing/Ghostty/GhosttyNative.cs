@@ -114,6 +114,7 @@ internal enum GhosttyCellData
 {
     ContentTag = 2,
     Wide = 3,
+    HasHyperlink = 7,
     ColorPalette = 10,
     ColorRgb = 11,
 }

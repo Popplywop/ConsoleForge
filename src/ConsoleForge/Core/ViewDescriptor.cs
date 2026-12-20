@@ -39,13 +39,15 @@ public readonly record struct ViewDescriptor
     /// <param name="height">Terminal height. Defaults to <see cref="Console.WindowHeight"/>.</param>
     /// <param name="theme">Theme. Defaults to <see cref="Theme.Default"/>.</param>
     /// <param name="colorProfile">Color profile for ANSI output.</param>
+    /// <param name="hasDarkBackground">Whether the background is dark, for <see cref="AdaptiveColor"/>; null is unknown, drawn as dark.</param>
     public static ViewDescriptor From(
         IWidget root,
         RenderContext? existingCtx = null,
         int? width = null,
         int? height = null,
         Theme? theme = null,
-        ColorProfile colorProfile = ColorProfile.TrueColor)
+        ColorProfile colorProfile = ColorProfile.TrueColor,
+        bool? hasDarkBackground = null)
     {
         var w = width ?? Console.WindowWidth;
         var h = height ?? Console.WindowHeight;
@@ -57,12 +59,12 @@ public readonly record struct ViewDescriptor
         RenderContext ctx;
         if (existingCtx is not null)
         {
-            existingCtx.Reset(rootRegion, resolvedTheme, colorProfile, layout);
+            existingCtx.Reset(rootRegion, resolvedTheme, colorProfile, layout, hasDarkBackground);
             ctx = existingCtx;
         }
         else
         {
-            ctx = new RenderContext(rootRegion, resolvedTheme, colorProfile, layout);
+            ctx = new RenderContext(rootRegion, resolvedTheme, colorProfile, layout, hasDarkBackground);
         }
 
         root.Render(ctx);

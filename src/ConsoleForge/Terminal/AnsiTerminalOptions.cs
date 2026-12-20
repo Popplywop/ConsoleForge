@@ -69,6 +69,15 @@ public sealed class AnsiTerminalOptions
     public Styling.ColorProfile? ColorProfile { get; init; }
 
     /// <summary>
+    /// Whether the remote terminal's background is dark, if the host knows: from
+    /// <see cref="TerminalCapabilities.Detect(AnsiTerminal, TerminalCapabilities?)"/>
+    /// (<see cref="TerminalCapabilities.HasDarkBackground"/>), or from what the client reported.
+    /// Null, the default, is unknown, which <see cref="Styling.Color.Adaptive"/> draws as dark.
+    /// This process's own environment is never consulted: it describes the server.
+    /// </summary>
+    public bool? HasDarkBackground { get; init; }
+
+    /// <summary>
     /// How often to ask the remote terminal its size (<c>CSI 18 t</c>), for a transport that
     /// cannot report a resize itself — a raw socket relayed by <c>socat</c>, say. Null, the
     /// default, never asks: a host that hears of resizes (an SSH window-change request)

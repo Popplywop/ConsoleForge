@@ -293,6 +293,62 @@ public class AllocationBudgetTests
         AssertUnder(256, perCall, "resolving into a reused layout");
     }
 
+    // ── Hyperlinks and adaptive colours ───────────────────────────────────────
+
+    [Fact]
+    public void Style_StaysWithinItsSize()
+    {
+        // The link target took one reference, 184 -> 192 bytes. Style is copied for every
+        // write that does not take it by reference, so growth here is paid on every cell.
+        // Adaptive colours took none: they are a colour, not a field.
+        Assert.True(System.Runtime.CompilerServices.Unsafe.SizeOf<Style>() <= 192,
+            $"Style is {System.Runtime.CompilerServices.Unsafe.SizeOf<Style>()} bytes; it was 192 with the link.");
+    }
+
+    [Fact]
+    public void LinkedCells_AreBuiltOnce()
+    {
+        // A linked cell is the plain cell inside an open and a close; a frame that rebuilt
+        // that string per cell per frame would allocate for every character of every link.
+        var style = Style.Default.Foreground(Color.Red).Link("https://example.com/");
+        style.RenderChar('x');
+
+        Assert.Same(style.RenderChar('x'), style.RenderChar('x'));
+        Assert.Same(style.RenderCell("界", ColorProfile.TrueColor), style.RenderCell("界", ColorProfile.TrueColor));
+        Assert.Equal(0, AllocatedPerCall(() => style.RenderChar('x')));
+    }
+
+    [Fact]
+    public void ChangingFrame_OfLinkedText_StaysWithinBudget()
+    {
+        var root = new TextBlock();
+        var layout = LayoutEngine.Resolve(root, 80, 24);
+        var ctx = new RenderContext(new Region(0, 0, 80, 24), Theme.Dark, ColorProfile.TrueColor, layout);
+        var link = Style.Default.Link("https://example.com/a");
+        int n = 0;
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            n++;
+            for (int row = 0; row < 24; row++)
+                ctx.Write(0, row, (n % 2 == 0 ? "abcdefghij " : "jihgfedcba ") + row, link);
+            ctx.ToAnsiFrame();
+        });
+
+        AssertUnder(30_000, perFrame, "24 rows of linked text, all changing");
+    }
+
+    [Fact]
+    public void AFrameWithNoLinksAndNoAdaptiveColours_ResolvesNothing()
+    {
+        // The only cost the two features put on an ordinary write is a test of the style.
+        var style = Style.Default.Foreground(Color.Red).Bold().Background(Color.FromHex("#102030"));
+        Assert.False(style.HasAdaptiveColors);
+        Assert.False(style.HasLink);
+        Assert.Equal(0, AllocatedPerCall(() => style.Resolve(false)));
+    }
+
     // ── Inspector ─────────────────────────────────────────────────────────────
 
     [Fact]
