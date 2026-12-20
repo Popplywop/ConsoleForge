@@ -114,6 +114,30 @@ children that fit without the gaps but not with them throw `LayoutConstraintExce
 any fixed layout that does not fit. The gap itself is not drawn; it shows the container's
 own background. A negative `Gap` throws `ArgumentOutOfRangeException`.
 
+## Justification
+
+`Container.Justify` places the space its children leave unclaimed along the container's
+direction. It is `Start` by default, which puts it all after the last child:
+
+```csharp
+new Container(Axis.Vertical, [body, help]) { Justify = Justify.SpaceBetween }
+```
+
+| `Justify` | Unclaimed space goes |
+|---|---|
+| `Start` | after the last child |
+| `End` | before the first child |
+| `Center` | half before, half after; an odd cell goes after |
+| `SpaceBetween` | shared between neighbours; a single child stays at the start |
+| `SpaceAround` | an equal share around each child, so the ends get half a share |
+
+Only space nothing claims is placed. Flex children take what fixed sizes, measured sizes
+and gaps leave, so a container with a flex child has nothing to justify; gaps stay between
+neighbours and justification adds to them. Centring a fixed-size child is
+`new Container(axis, [child]) { Justify = Justify.Center }` rather than a flex spacer on each
+side. A scrollable container ignores `Justify`, since its content is not bound to its
+height.
+
 ## Regions and rendering
 
 Once sizes resolve, each widget gets an `IRenderContext` scoped to its `Region` and writes

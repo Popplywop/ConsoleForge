@@ -18,4 +18,10 @@ public interface IContainer : IWidget
     /// before it existed keep compiling with no gap.
     /// </summary>
     int Gap => 0;
+
+    /// <summary>
+    /// Where the space children leave along <see cref="Direction"/> goes. A default member,
+    /// so containers written before it existed keep compiling, at the start.
+    /// </summary>
+    Justify Justify => Justify.Start;
 }

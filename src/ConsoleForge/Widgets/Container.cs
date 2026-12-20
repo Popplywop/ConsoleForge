@@ -59,6 +59,20 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
     }
     private readonly int _gap;
 
+    /// <summary>
+    /// Where the space the children leave along <see cref="Direction"/> goes:
+    /// <see cref="Layout.Justify.Start"/> by default. A flex child takes leftover space
+    /// first, so this places fixed, measured and bounded children; a scrollable container
+    /// ignores it.
+    /// </summary>
+    /// <example>
+    /// A help line at the bottom of a box, with no spacer:
+    /// <code>
+    /// new Container(Axis.Vertical, [body, help]) { Justify = Justify.SpaceBetween }
+    /// </code>
+    /// </example>
+    public Justify Justify { get; init; }
+
     // ── IWidget ─────────────────────────────────────────────────────────────
     /// <inheritdoc/>
     public SizeConstraint Width  { get; init; } = SizeConstraint.Flex(1);
@@ -211,11 +225,14 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
 
                 int curO = (isHO ? region.Col : region.Row)
                          - (Scrollable ? LayoutSolver.ClampScroll(ScrollOffset, resO, availO, Gap) : 0);
+                var justO = Scrollable ? Justify.Start : Justify;
+                int leftO = justO == Justify.Start ? 0 : LayoutSolver.Leftover(resO, availO, Gap);
                 for (var i = 0; i < Children.Count; i++)
                 {
                     int sz = Math.Max(0, resO[i]); if (sz == 0) { curO += Gap; continue; }
-                    Region cr = isHO ? new Region(curO, region.Row, sz, region.Height)
-                                     : new Region(region.Col, curO, region.Width, sz);
+                    int atO = curO + LayoutSolver.JustifyShift(justO, i, Children.Count, leftO);
+                    Region cr = isHO ? new Region(atO, region.Row, sz, region.Height)
+                                     : new Region(region.Col, atO, region.Width, sz);
                     curO += sz + Gap;
                     RenderChild(ctx, Children[i], cr, region);
                 }
@@ -246,17 +263,20 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
         var viewCtx = Scrollable ? new SubRenderContext(ctx, lReg) : ctx;
         int cur = (isH ? lCol : lRow) - (Scrollable ? LayoutSolver.ClampScroll(ScrollOffset, resolved, avail, Gap) : 0);
         int cross = isH ? lH : lW, crossO = isH ? lRow : lCol;
+        var just = Scrollable ? Justify.Start : Justify;
+        int left = just == Justify.Start ? 0 : LayoutSolver.Leftover(resolved, avail, Gap);
         for (var i = 0; i < Children.Count; i++)
         {
             int ts = Math.Max(0, resolved[i]); if (ts == 0) { cur += Gap; continue; }
+            int at = cur + LayoutSolver.JustifyShift(just, i, Children.Count, left);
             var cs = Children[i].Style;
             int mS = cs.HasMargin ? (isH ? cs.MarginLeft   : cs.MarginTop)    : 0;
             int mE = cs.HasMargin ? (isH ? cs.MarginRight  : cs.MarginBottom) : 0;
             int cS = cs.HasMargin ? (isH ? cs.MarginTop    : cs.MarginLeft)   : 0;
             int cE = cs.HasMargin ? (isH ? cs.MarginBottom : cs.MarginRight)  : 0;
             Region cr = isH
-                ? new Region(cur + mS, crossO + cS, Math.Max(0, ts - mS - mE), Math.Max(0, cross - cS - cE))
-                : new Region(crossO + cS, cur + mS, Math.Max(0, cross - cS - cE), Math.Max(0, ts - mS - mE));
+                ? new Region(at + mS, crossO + cS, Math.Max(0, ts - mS - mE), Math.Max(0, cross - cS - cE))
+                : new Region(crossO + cS, at + mS, Math.Max(0, cross - cS - cE), Math.Max(0, ts - mS - mE));
             cur += ts + Gap;
             RenderChild(viewCtx, Children[i], cr, lReg);
         }

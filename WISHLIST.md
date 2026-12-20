@@ -395,6 +395,12 @@ throws), exposed to the layout pass as a default `IContainer.Gap` member. `Layou
 takes it off the space before flex children share it; `Percent` and `Ratio` still take their
 share of the whole extent. `Justify` remains.
 
+**Landed (Unreleased):** `Container.Justify` — `Start`, `End`, `Center`, `SpaceBetween`,
+`SpaceAround` — exposed as a default `IContainer.Justify` member. `LayoutSolver` turns the
+space nothing claims into a shift per child, which `LayoutEngine` and `Container.Render`
+both apply; a scrollable container ignores it. Flex children still take the leftover
+first, so justification only moves fixed, measured and share-sized children.
+
 ### Developer experience
 
 ### 29. A public test harness
@@ -601,6 +607,9 @@ keys to `QuitMsg` now bind `Cmd.Quit()`.
 Findings 3 and 4: `Loadable<T>` carries the request id, the status and the error, and turns
 a throwing fetch into a failed result; `Loading` with `Fetch` covers loading at start.
 `App.Run(Step)` and a `Cmd.Run` overload with an error message were not taken.
+Finding 7, the spacer: `Container.Justify` from item 28 pushes a help line to the bottom
+with `Justify.SpaceBetween`. A `Spacer` widget and an `Auto` default for horizontal
+containers were not taken.
 
 ### Correctness
 

@@ -145,6 +145,13 @@ instead of squeezing them in: each keeps its own size (`Auto` children are measu
 without a limit along that axis), and `ScrollOffset` picks the part in view. The offset is
 clamped to the content, so a model can add to it without knowing how long the content is.
 
+`Gap` leaves empty cells between neighbouring children, and `Justify` places whatever space
+the children leave unclaimed — `Start`, `End`, `Center`, `SpaceBetween` or `SpaceAround`:
+
+```csharp
+new Container(Axis.Vertical, [body, help]) { Justify = Justify.SpaceBetween }  // help at the bottom
+```
+
 `Auto` asks the widget how much room its content wants, via `IMeasurable`:
 
 ```csharp
