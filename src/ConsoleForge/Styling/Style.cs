@@ -429,6 +429,28 @@ public readonly struct Style : IEquatable<Style>
             _ => "4",
         };
 
+    // ── Adaptive colours ──────────────────────────────────────────────
+    /// <summary>Whether any colour of this style depends on the terminal background.</summary>
+    internal bool HasAdaptiveColors =>
+        (_props & (FgBit | BgBit | BorderFgBit | BorderBgBit)) != 0
+        && (_fg is AdaptiveColor || _bg is AdaptiveColor || _borderFg is AdaptiveColor || _borderBg is AdaptiveColor);
+
+    /// <summary>
+    /// This style with each <see cref="AdaptiveColor"/> replaced by the one that suits the
+    /// background (<see cref="AdaptiveColor.Resolve"/>), so the caches and cell tables below
+    /// only ever see concrete colours.
+    /// </summary>
+    internal Style Resolve(bool? hasDarkBackground)
+    {
+        if (!HasAdaptiveColors) return this;
+        static IColor? Pick(IColor? c, bool? dark) => c is AdaptiveColor a ? a.Resolve(dark) : c;
+        return new(_props, Pick(_fg, hasDarkBackground), Pick(_bg, hasDarkBackground),
+            Pick(_borderFg, hasDarkBackground), Pick(_borderBg, hasDarkBackground), _border,
+            _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
+            _marginTop, _marginRight, _marginBottom, _marginLeft,
+            _width, _height, _align);
+    }
+
     // ── Expose accessors needed by border rendering ───────────────────
     internal bool HasBorder => (_props & BorderBit) != 0;
     internal bool HasBorderTop => (_props & BorderTopBit) != 0;

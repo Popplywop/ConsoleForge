@@ -158,8 +158,8 @@ public class InputDecoderOscTests
     }
 
     [Theory]
-    [InlineData("\x1b]11;rgb:0000/0000/0000\a")]
-    [InlineData("\x1b]11;rgb:0000/0000/0000\x1b\\")]
+    [InlineData("\x1b]4;rgb:0000/0000/0000\a")]
+    [InlineData("\x1b]4;rgb:0000/0000/0000\x1b\\")]
     [InlineData("\x1b]0;a title\a")]
     [InlineData("\x1b]7;file:///tmp\a")]
     [InlineData("\x1b]999\a")]
@@ -173,7 +173,7 @@ public class InputDecoderOscTests
     [Fact]
     public void Replies_in_a_row_each_come_out()
     {
-        var events = Decode(Reply("one") + "\x1b]11;rgb:1/2/3\a" + Reply("two", terminator: St) + "z");
+        var events = Decode(Reply("one") + "\x1b]4;rgb:1/2/3\a" + Reply("two", terminator: St) + "z");
 
         Assert.Collection(events,
             e => Assert.Equal(new ClipboardInputEvent(new ClipboardMsg("one")), e),
@@ -210,7 +210,7 @@ public class InputDecoderOscTests
     [Theory]
     [InlineData("\x1b]52;")]
     [InlineData("\x1b]52;c;aGk")]
-    [InlineData("\x1b]11;rgb:0000/00")]
+    [InlineData("\x1b]4;rgb:0000/00")]
     [InlineData("\x1b]52;c;aGk=\x1b")]   // the ESC may have been the start of ST
     public void A_recognised_reply_that_goes_quiet_is_waited_for_then_dropped_not_typed(string held)
     {

@@ -141,6 +141,7 @@ public sealed class AnsiTerminal : ITerminal
         _getSize = options.GetSize;
         _ownsRawMode = options.OwnsRawMode;
         ColorProfile = options.ColorProfile ?? Styling.ColorProfile.Ansi;
+        HasDarkBackground = options.HasDarkBackground;
         if (options.SizeQueryInterval is { } interval)
         {
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(interval, TimeSpan.Zero, nameof(options.SizeQueryInterval));
@@ -177,6 +178,12 @@ public sealed class AnsiTerminal : ITerminal
     /// null, so <see cref="Core.App"/> detects it from this process's environment.
     /// </summary>
     public Styling.ColorProfile? ColorProfile { get; }
+
+    /// <summary>
+    /// On host streams, <see cref="AnsiTerminalOptions.HasDarkBackground"/>; on the console,
+    /// null, so <see cref="Core.App"/> asks the terminal itself.
+    /// </summary>
+    public bool? HasDarkBackground { get; }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -395,15 +402,19 @@ public sealed class AnsiTerminal : ITerminal
     /// the point: a stream read cannot be cancelled, so one that times out stays pending,
     /// and only in this reader does whatever it returns later reach the input loop.
     /// </summary>
-    internal KittyProbeResult ProbeKittyGraphics(TimeSpan timeout, Func<TimeSpan>? elapsed = null)
+    internal KittyProbeResult ProbeKittyGraphics(TimeSpan timeout, Func<TimeSpan>? elapsed = null) =>
+        Probe(timeout, elapsed).Kitty;
+
+    /// <summary><see cref="ProbeKittyGraphics"/> that also asks for the background colour.</summary>
+    internal TerminalProbeResult Probe(TimeSpan timeout, Func<TimeSpan>? elapsed = null)
     {
         ThrowIfCannotProbe();
         if (_streamInput is null)
             throw new InvalidOperationException("Only a host-stream terminal is probed through its own reader.");
 
-        _out.Write(KittyProtocol.BuildDetectProbe() + TerminalProbe.DeviceAttributesQuery);
+        _out.Write(TerminalProbe.BuildQueries() + TerminalProbe.DeviceAttributesQuery);
         _out.Flush();
-        return TerminalProbe.AwaitKittyReply(_streamInput, timeout, elapsed);
+        return TerminalProbe.AwaitReplies(_streamInput, timeout, elapsed);
     }
 
     // ── Input mode ───────────────────────────────────────────────────
@@ -661,6 +672,9 @@ public sealed class AnsiTerminal : ITerminal
                 // evicted image (ENOENT); OK replies, device attributes and mode reports
                 // go nowhere.
                 if (ev is DeviceAttributesEvent) continue;
+                // A background colour that arrived after the probe gave up: the answer is
+                // lost, and typed as keys it would be worse.
+                if (ev is BackgroundColorEvent) continue;
                 if (ev is WindowSizeReportEvent sizeReport)
                 {
                     OnSizeReport(sizeReport);

@@ -30,6 +30,19 @@ public sealed class App
     /// this process's environment. Set when <see cref="Run"/> starts.
     /// </summary>
     public ColorProfile ColorProfile { get; private set; } = ColorProfile.TrueColor;
+
+    /// <summary>
+    /// Whether the terminal's background is dark, which decides what
+    /// <see cref="Color.Adaptive"/> colours draw as; null when nothing could say, which
+    /// draws as dark. The renderer resolves it as it draws: it is never a message and the
+    /// model never sees it. In order of preference: the <c>hasDarkBackground</c> argument of
+    /// <see cref="Run"/>, the terminal's own <see cref="ITerminal.HasDarkBackground"/>, and,
+    /// for a process-console <see cref="AnsiTerminal"/> that states nothing, an OSC 11 query
+    /// made before raw mode begins (with <c>COLORFGBG</c> as the fallback). Set when
+    /// <see cref="Run"/> starts and fixed for the run.
+    /// </summary>
+    public bool? HasDarkBackground { get; private set; }
+    private bool? _hasDarkBackgroundOverride;
     private ITerminal? _terminal;
     private readonly Channel<IMsg> _channel = Channel.CreateUnbounded<IMsg>();
     private readonly Renderer _renderer = new();
@@ -94,6 +107,13 @@ public sealed class App
     /// window is focused until a message says otherwise; tmux needs
     /// <c>set -g focus-events on</c>.
     /// </param>
+    /// <param name="hasDarkBackground">
+    /// Whether the terminal's background is dark, for <see cref="Color.Adaptive"/>. Null, the
+    /// default, finds out: the terminal's own answer, or an OSC 11 query on the process
+    /// console, or unknown (drawn as dark). Pass
+    /// <see cref="TerminalCapabilities.HasDarkBackground"/> from an earlier probe to skip
+    /// the query, or a value to force one for a screenshot or a test.
+    /// </param>
     /// <exception cref="ArgumentException">
     /// <paramref name="enableMouse"/> with an inline <paramref name="viewport"/>, which
     /// cannot map mouse reports to its rows.
@@ -108,7 +128,8 @@ public sealed class App
         bool enableBracketedPaste = false,
         Viewport? viewport = null,
         Func<IModel, IMsg, IMsg?>? filter = null,
-        bool enableFocusReporting = false)
+        bool enableFocusReporting = false,
+        bool? hasDarkBackground = null)
     {
         viewport ??= Viewport.FullScreen;
         if (viewport.IsInline && enableMouse)
@@ -124,6 +145,7 @@ public sealed class App
             _enableMouse = enableMouse,
             _enableBracketedPaste = enableBracketedPaste,
             _enableFocusReporting = enableFocusReporting,
+            _hasDarkBackgroundOverride = hasDarkBackground,
             _time = timeProvider ?? TimeProvider.System
         };
         return program.RunInternal(model, terminal, targetFps);
@@ -204,6 +226,7 @@ public sealed class App
         var ownTerminal = terminal is null;
         _terminal = terminal ?? new AnsiTerminal();
         ColorProfile = ResolveColorProfile(_terminal, Environment.GetEnvironmentVariable);
+        HasDarkBackground = ResolveHasDarkBackground(_hasDarkBackgroundOverride, _terminal);
 
         try
         {
@@ -409,7 +432,7 @@ public sealed class App
                     {
                         try
                         {
-                            _renderer.Render(last.View(), _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile);
+                            _renderer.Render(last.View(), _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile, HasDarkBackground);
                             _renderer.Flush(_terminal);
                         }
                         catch { /* teardown is best-effort; never mask the original failure */ }
@@ -503,7 +526,7 @@ public sealed class App
             if (model is null) return;
 
             NoteTerminalSize();
-            if (_renderer.RenderIfDirty(model, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile, _terminal))
+            if (_renderer.RenderIfDirty(model, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile, _terminal, HasDarkBackground))
             {
                 _lastFrameTimestamp = Stopwatch.GetTimestamp();
                 ReportRegions();
@@ -610,7 +633,7 @@ public sealed class App
             {
                 var root = model.View();
                 NoteTerminalSize();
-                _renderer.Render(root, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile);
+                _renderer.Render(root, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile, HasDarkBackground);
                 _renderer.Flush(_terminal);
                 _lastFrameTimestamp = Stopwatch.GetTimestamp();
                 ReportRegions();
@@ -820,7 +843,7 @@ public sealed class App
         lock (_renderLock)
         {
             if (!_viewport.IsInline || !Drawing) return;
-            _renderer.PrintAbove(p.Text, ColorProfile);
+            _renderer.PrintAbove(p.Text, ColorProfile, HasDarkBackground);
         }
     }
 
@@ -1083,6 +1106,22 @@ public sealed class App
     }
 
     // ── Color profile detection ───────────────────────────────────────
+
+    /// <summary>
+    /// The caller's answer, else the terminal's, else, for a terminal on the process console
+    /// (before it enters raw mode, so the reply has the input to itself), the terminal's reply
+    /// to an OSC 11 query. A terminal on host streams is never asked here:
+    /// <see cref="TerminalCapabilities.Detect(AnsiTerminal, TerminalCapabilities?)"/> is the
+    /// way, and its answer comes in through <paramref name="requested"/> or the options.
+    /// </summary>
+    internal static bool? ResolveHasDarkBackground(bool? requested, ITerminal terminal, Func<bool?>? ask = null)
+    {
+        if (requested is not null) return requested;
+        if (terminal.HasDarkBackground is { } stated) return stated;
+        if (terminal is AnsiTerminal { UsesHostStreams: false })
+            return (ask ?? (() => TerminalCapabilities.DetectBackground(TerminalCapabilities.DefaultProbeTimeout)))();
+        return null;
+    }
 
     /// <summary>
     /// The terminal's own profile when it states one. Otherwise this process's environment,

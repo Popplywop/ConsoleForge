@@ -126,6 +126,12 @@ public sealed class RenderContext : IRenderContext
     public Theme          Theme        { get; private set; }
     /// <inheritdoc/>
     public ColorProfile   ColorProfile { get; private set; }
+
+    /// <summary>
+    /// Whether the terminal's background is dark; null when unknown. Resolves
+    /// <see cref="AdaptiveColor"/> as each cell is written: unknown draws as dark.
+    /// </summary>
+    public bool?          HasDarkBackground { get; private set; }
     /// <inheritdoc/>
     public ResolvedLayout Layout       { get; private set; }
 
@@ -139,8 +145,12 @@ public sealed class RenderContext : IRenderContext
     /// <param name="theme">Active visual theme.</param>
     /// <param name="colorProfile">ANSI color output profile.</param>
     /// <param name="layout">Pre-resolved widget-to-region layout map.</param>
-    public RenderContext(Region region, Theme theme, ColorProfile colorProfile, ResolvedLayout layout)
+    /// <param name="hasDarkBackground">
+    /// Whether the terminal's background is dark, for <see cref="AdaptiveColor"/>; null when unknown.
+    /// </param>
+    public RenderContext(Region region, Theme theme, ColorProfile colorProfile, ResolvedLayout layout, bool? hasDarkBackground = null)
     {
+        HasDarkBackground = hasDarkBackground;
         Region       = region;
         Theme        = theme;
         ColorProfile = colorProfile;
@@ -154,11 +164,12 @@ public sealed class RenderContext : IRenderContext
     /// The previous frame buffer is preserved for diffing in <see cref="ToAnsiFrame"/>.
     /// If terminal dimensions changed, the previous buffer is discarded (forces full redraw).
     /// </summary>
-    public void Reset(Region region, Theme theme, ColorProfile colorProfile, ResolvedLayout layout)
+    public void Reset(Region region, Theme theme, ColorProfile colorProfile, ResolvedLayout layout, bool? hasDarkBackground = null)
     {
         bool sizeChanged  = region.Width != Region.Width || region.Height != Region.Height;
         bool themeChanged = !ReferenceEquals(theme, Theme) && !theme.Equals(Theme);
-        bool styleChanged = themeChanged || colorProfile != ColorProfile;
+        bool styleChanged = themeChanged || colorProfile != ColorProfile || hasDarkBackground != HasDarkBackground;
+        HasDarkBackground = hasDarkBackground;
 
         Region       = region;
         Theme        = theme;
@@ -236,6 +247,10 @@ public sealed class RenderContext : IRenderContext
     {
         if (row < Region.Row || row >= Region.Row + Region.Height) return;
         if (text.Length == 0) return;
+
+        // The style tables and caches are keyed by concrete colours, so an adaptive one is
+        // settled here, once per write, and costs a plain style nothing but the test.
+        if (style.HasAdaptiveColors) style = style.Resolve(HasDarkBackground);
 
         // Clip window in cell columns within this context's row.
         int minC = Math.Max(0, clipLeft - Region.Col);
@@ -641,7 +656,7 @@ public sealed class RenderContext : IRenderContext
         // Pre-compute the themed default cell: a space rendered with the theme's base style.
         // Any cell not written to by a widget will show this instead of a raw unstyled space,
         // giving the entire terminal a uniform background colour.
-        var defaultCell = Theme.BaseStyle.RenderChar(' ', ColorProfile);
+        var defaultCell = Theme.BaseStyle.Resolve(HasDarkBackground).RenderChar(' ', ColorProfile);
 
         int capacity = fullRedraw
             ? 6 + Region.Height * (10 + Region.Width * 6)

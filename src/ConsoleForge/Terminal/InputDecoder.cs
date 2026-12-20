@@ -772,9 +772,11 @@ internal sealed class InputDecoder
         var number = semi < 0 ? body : body[..semi];
         var rest = semi < 0 ? default : body[(semi + 1)..];
 
-        // A new reply the framework asks for (OSC 11, the background colour) is a case here.
+        // A new reply the framework asks for is a case here.
         if (number.SequenceEqual("52"))
             AddClipboardReply(rest, output);
+        else if (number.SequenceEqual("11") && TerminalBackground.TryParse(rest, out byte r, out byte g, out byte b))
+            output.Add(new BackgroundColorEvent(r, g, b));
     }
 
     private static void AddClipboardReply(ReadOnlySpan<char> body, List<InputEvent> output)

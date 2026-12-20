@@ -109,6 +109,13 @@ public interface ITerminal : IDisposable
     /// </summary>
     Styling.ColorProfile? ColorProfile => null;
 
+    /// <summary>
+    /// Whether the terminal's background is dark, when the terminal states it; null, the
+    /// default, lets <see cref="Core.App"/> find out (on the process console it asks the
+    /// terminal) or, failing that, treat it as dark. See <see cref="Styling.Color.Adaptive"/>.
+    /// </summary>
+    bool? HasDarkBackground => null;
+
     // ── Synchronized output ─────────────────────────────────────────
     /// <summary>
     /// Mark the start of a frame: the terminal holds what follows off the screen until

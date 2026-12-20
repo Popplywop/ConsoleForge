@@ -217,3 +217,33 @@ underline: `UnsetUnderline` clears both, and `Inherit` copies both. Styles other
 sent as `SGR 4:n` at `ColorProfile.Ansi256` and `TrueColor`, and as a plain underline below that.
 A terminal without support for them may draw a plain underline or none, or ignore the whole
 sequence, which also carries the text's colours and other attributes such as bold.
+
+### Light and dark terminals
+
+`Color.Adaptive(light, dark)` is a colour the renderer settles when it draws, from the
+terminal's background: `light` on a light one, `dark` on a dark one. Nothing reaches `Update`,
+so the model never stores or handles the choice:
+
+```csharp
+var muted = Style.Default.Foreground(
+    Color.Adaptive(light: Color.FromHex("#666666"), dark: Color.FromHex("#999999")));
+```
+
+It works wherever a colour does (foreground, background, border colours) and is downsampled by
+`ColorProfile` after it resolves. `Theme.Adaptive` is a ready-made theme built from it: the
+`Dark` palette on dark terminals, the `Light` palette on light ones, and no background of its
+own. `Theme.Default` stays colourless.
+
+`App` learns the background once, when `Run` starts: the `hasDarkBackground` argument if you
+pass one, else the terminal's own answer, else (on the process console) an OSC 11 query made
+before raw mode begins, with `COLORFGBG` as the fallback. It is exposed as
+`App.HasDarkBackground` and never changes during a run. A terminal that does not answer, and
+every terminal on host streams that states nothing, counts as **dark**. To ask earlier, or to
+carry the answer to a host-stream terminal, read it from the capabilities:
+
+```csharp
+var caps = TerminalCapabilities.Detect();           // bool? HasDarkBackground: null if unknown
+await App.Run(model, theme: Theme.Adaptive, hasDarkBackground: caps.HasDarkBackground);
+```
+
+A background is dark when its luminance (Rec. 709 weights, 0 to 1) is under one half.

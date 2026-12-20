@@ -53,6 +53,19 @@ public sealed class TerminalCapabilities
     /// </summary>
     public int TmuxPaneColOffset { get; init; }
 
+    /// <summary>
+    /// Whether the terminal's background is dark: true for dark, false for light, null when
+    /// it could not be learned. <see cref="Detect()"/> asks the terminal (OSC 11) and falls
+    /// back to <c>COLORFGBG</c>; <see cref="None"/>, <see cref="WithKitty"/> and
+    /// <see cref="FromEnvironment"/> without that variable leave it null.
+    /// <para>
+    /// Pass it to <see cref="Core.App.Run"/> as <c>hasDarkBackground</c> to choose what
+    /// <see cref="Styling.Color.Adaptive"/> colours draw as. Null is treated as dark, the
+    /// common case, so an unanswered query never makes text unreadable on a dark terminal.
+    /// </para>
+    /// </summary>
+    public bool? HasDarkBackground { get; init; }
+
     // ── Well-known instances ──────────────────────────────────────────────────
 
     /// <summary>No optional capabilities — all flags false. Suitable as a safe default.</summary>
@@ -88,6 +101,11 @@ public sealed class TerminalCapabilities
     /// <see cref="FromEnvironment"/>.
     /// </para>
     /// <para>
+    /// <b>The background colour</b> is asked for in the same round trip (OSC 11,
+    /// <see cref="HasDarkBackground"/>); a terminal that does not answer it leaves the
+    /// <c>COLORFGBG</c> guess, or null.
+    /// </para>
+    /// <para>
     /// <b>tmux pane offsets:</b> When inside tmux the method runs <c>tmux display</c>
     /// once to determine the pane's absolute position in the terminal window, including
     /// status-bar height. These offsets correct Kitty image placement when the status
@@ -116,14 +134,32 @@ public sealed class TerminalCapabilities
         if (probeTimeout <= TimeSpan.Zero || env.InsideTmux || OperatingSystem.IsWindows())
             return env;
 
-        var probe = TerminalProbe.QueryKittyGraphics(probeTimeout);
+        var probe = TerminalProbe.Query(probeTimeout);
         return new TerminalCapabilities
         {
-            SupportsKittyGraphics = ResolveKittyGraphics(env.SupportsKittyGraphics, probe),
+            SupportsKittyGraphics = ResolveKittyGraphics(env.SupportsKittyGraphics, probe.Kitty),
             InsideTmux            = env.InsideTmux,
             TmuxPaneRowOffset     = env.TmuxPaneRowOffset,
             TmuxPaneColOffset     = env.TmuxPaneColOffset,
+            HasDarkBackground     = probe.DarkBackground ?? env.HasDarkBackground,
         };
+    }
+
+    /// <summary>
+    /// Whether the process console's background is dark, asking the terminal (OSC 11) and
+    /// falling back to <c>COLORFGBG</c>; null when neither knows. Used by
+    /// <see cref="Core.App"/> when neither the caller nor the terminal states it. Never asks
+    /// inside tmux (it would answer for itself) or when the terminal is already in raw mode.
+    /// </summary>
+    internal static bool? DetectBackground(TimeSpan probeTimeout)
+    {
+        bool? fromEnvironment = TerminalBackground.FromColorFgBg(Environment.GetEnvironmentVariable("COLORFGBG"));
+        var term = Environment.GetEnvironmentVariable("TERM") ?? "";
+        if (probeTimeout <= TimeSpan.Zero || OperatingSystem.IsWindows()
+            || Environment.GetEnvironmentVariable("TMUX") is not null
+            || term.StartsWith("tmux", StringComparison.Ordinal))
+            return fromEnvironment;
+        return TerminalProbe.Query(probeTimeout).DarkBackground ?? fromEnvironment;
     }
 
     /// <summary>
@@ -192,13 +228,14 @@ public sealed class TerminalCapabilities
         var baseline = fallback ?? None;
         if (probeTimeout <= TimeSpan.Zero || baseline.InsideTmux) return baseline;
 
-        var probe = terminal.ProbeKittyGraphics(probeTimeout, elapsed);
+        var probe = terminal.Probe(probeTimeout, elapsed);
         return new TerminalCapabilities
         {
-            SupportsKittyGraphics = ResolveKittyGraphics(baseline.SupportsKittyGraphics, probe),
+            SupportsKittyGraphics = ResolveKittyGraphics(baseline.SupportsKittyGraphics, probe.Kitty),
             InsideTmux            = baseline.InsideTmux,
             TmuxPaneRowOffset     = baseline.TmuxPaneRowOffset,
             TmuxPaneColOffset     = baseline.TmuxPaneColOffset,
+            HasDarkBackground     = probe.DarkBackground ?? baseline.HasDarkBackground,
         };
     }
 
@@ -262,6 +299,7 @@ public sealed class TerminalCapabilities
             InsideTmux            = insideTmux,
             TmuxPaneRowOffset     = rowOffset,
             TmuxPaneColOffset     = colOffset,
+            HasDarkBackground     = TerminalBackground.FromColorFgBg(Environment.GetEnvironmentVariable("COLORFGBG")),
         };
     }
 

@@ -143,6 +143,39 @@ public sealed record TrueColor(byte R, byte G, byte B) : IColor
 }
 
 /// <summary>
+/// A colour that depends on the terminal's background: <see cref="Light"/> on a light one,
+/// <see cref="Dark"/> on a dark one. Made with <see cref="Color.Adaptive"/>.
+/// <para>
+/// The renderer picks one when it draws, from <see cref="Core.App.HasDarkBackground"/>, so
+/// the choice never enters the model and no message reports it. An unknown background draws
+/// as <see cref="Dark"/>. Equality is by value of both colours.
+/// </para>
+/// </summary>
+/// <param name="Light">The colour on a light background.</param>
+/// <param name="Dark">The colour on a dark background.</param>
+public sealed record AdaptiveColor(IColor Light, IColor Dark) : IColor
+{
+    /// <summary>
+    /// The colour for a background: <see cref="Dark"/> when <paramref name="hasDarkBackground"/>
+    /// is true or null (unknown), otherwise <see cref="Light"/>. An adaptive colour nested in
+    /// either is resolved too.
+    /// </summary>
+    /// <param name="hasDarkBackground">Whether the background is dark; null when unknown.</param>
+    public IColor Resolve(bool? hasDarkBackground)
+    {
+        var chosen = hasDarkBackground == false ? Light : Dark;
+        return chosen is AdaptiveColor nested ? nested.Resolve(hasDarkBackground) : chosen;
+    }
+
+    /// <summary>
+    /// The sequence for the <see cref="Dark"/> colour: what an adaptive colour draws as when
+    /// nothing resolved it first. The renderer always does.
+    /// </summary>
+    public string ToAnsiSequence(bool isForeground, ColorProfile profile) =>
+        Resolve(null).ToAnsiSequence(isForeground, profile);
+}
+
+/// <summary>
 /// Factory for common named colors and hex/RGB parsing.
 /// </summary>
 /// <example>
@@ -175,6 +208,24 @@ public static class Color
     /// 16–255 → <see cref="Ansi256Color"/>).
     /// </summary>
     public static IColor FromAnsi(int index) => index <= 15 ? new AnsiColor(index) : new Ansi256Color(index);
+
+    /// <summary>
+    /// A colour that is <paramref name="light"/> on a light terminal background and
+    /// <paramref name="dark"/> on a dark one, decided by the renderer at draw time.
+    /// </summary>
+    /// <param name="light">The colour to draw on a light background.</param>
+    /// <param name="dark">The colour to draw on a dark background, and when the background is unknown.</param>
+    /// <example>
+    /// <code>
+    /// var muted = Style.Default.Foreground(Color.Adaptive(light: Color.FromHex("#666666"), dark: Color.FromHex("#999999")));
+    /// </code>
+    /// </example>
+    public static IColor Adaptive(IColor light, IColor dark)
+    {
+        ArgumentNullException.ThrowIfNull(light);
+        ArgumentNullException.ThrowIfNull(dark);
+        return new AdaptiveColor(light, dark);
+    }
 
     // ── Named ANSI colours ────────────────────────────────────────────────────
 
