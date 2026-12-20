@@ -348,4 +348,27 @@ public class AllocationBudgetTests
         Assert.False(style.HasLink);
         Assert.Equal(0, AllocatedPerCall(() => style.Resolve(false)));
     }
+
+    // ── Inspector ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Frame_WithTheInspectorOff_AllocatesNothingForIt()
+    {
+        // The inspector hangs off the renderer as a null check. A frame without one must
+        // allocate exactly what it did before the overlay existed — and a hidden one, which
+        // an app that set CONSOLEFORGE_INSPECT=1 pays between F12 presses, no more.
+        var root = TwentyTextBlocks();
+        long Frame(Renderer renderer) => AllocatedPerCall(() =>
+            renderer.Render(root, 80, 24, Theme.Dark, ColorProfile.TrueColor));
+
+        var off = new Renderer();
+        Assert.Null(off.Inspector);
+        var hidden = new Renderer { Inspector = new Inspector() };
+
+        long offBytes = Frame(off);
+        long hiddenBytes = Frame(hidden);
+
+        Assert.Equal(offBytes, hiddenBytes);
+        AssertUnder(10_000, offBytes, "20 Auto TextBlocks through Renderer.Render, inspector off");
+    }
 }

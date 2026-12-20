@@ -12,6 +12,8 @@
   href: commands-and-subscriptions.md
 - name: Keyboard
   href: keyboard.md
+- name: Inspector
+  href: inspector.md
 - name: Upgrading to 0.5
   href: upgrading-to-0.5.md
 - name: Source Generators

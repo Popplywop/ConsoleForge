@@ -394,6 +394,12 @@ movement keys, and typing replaces the selection. `Copy()` and `Cut()` are reduc
 returning the next state and a `Cmd.SetClipboard`; the app binds the keys, since Ctrl+C
 often means quit.
 
+**Landed (Unreleased):** the selection is an anchor beside the cursor, null when they meet,
+snapped to cluster boundaries in every `with`. Plain movement collapses it and moves from the
+cursor, not to the selection's edge. Copy and Cut with nothing selected send no command, since
+an empty write would clear the clipboard. The widgets draw it in reverse video; a theme slot
+for the selection colour was not added. Item 27 is complete.
+
 ### Layout
 
 ### 28. Percentage and ratio constraints, justification and gaps
@@ -675,6 +681,13 @@ and never changes the model.
 **Decided (2026-12-20):** enabled by `CONSOLEFORGE_INSPECT=1`, toggled with F12, so an
 app needs no code and cannot ship with it on by accident.
 
+**Landed (Unreleased):** the renderer draws the overlay after the app's widgets, so the widget
+cache is unaffected and hiding it brings the app's frame back as it was. Regions get a corner
+label and marker rather than full outlines, to keep the app readable; widgets sharing a corner
+share one label. Changed properties come from reflection over the model's public top-level
+properties, only while enabled. A message filter passed to `App.Run` still sees F12 before the
+inspector takes it.
+
 ### 42. A command palette from the key bindings
 
 `KeyBinding` already carries a description for `HelpBar`, so every state of an app has a
@@ -687,6 +700,13 @@ same message or command the key would have.
 
 **Decided (2026-12-20):** model-owned, as every other reducer: the app keeps the state,
 binds the key that opens it and draws it in `View`. No framework overlay.
+
+**Landed (Unreleased):** `CommandPaletteState.From(keys)` lists the bindings registered with a
+`KeyBinding` that are enabled and have a description, in registration order; the query's words
+must each appear in the description or key label, and matches keep their order rather than
+being ranked, so the list does not reshuffle while typing. `KeyMap.Actions` pairs each binding
+with the command its key runs, built only when read; a handler that takes the `KeyMsg` gets one
+made from the binding's first pattern. The `CommandPalette` widget draws the query and the rows.
 
 ### Later
 

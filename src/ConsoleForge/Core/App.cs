@@ -50,6 +50,13 @@ public sealed class App
     private Viewport _viewport = Viewport.FullScreen;
     private Func<IModel, IMsg, IMsg?>? _filter;
 
+    // Where the environment is read from, so a test need not change the process's own.
+    private Func<string, string?> _getEnvironmentVariable = Environment.GetEnvironmentVariable;
+
+    // Null unless CONSOLEFORGE_INSPECT=1 when Run started. Everything the inspector costs
+    // sits behind this check.
+    private Inspector? _inspector;
+
     /// <summary>The rows the app draws on a terminal <paramref name="terminalHeight"/> rows tall.</summary>
     private int ViewHeight(int terminalHeight) => _viewport.RowsOn(terminalHeight);
 
@@ -174,6 +181,15 @@ public sealed class App
         return program.RunInternal(model, terminal, targetFps: 30);
     }
 
+    /// <summary>
+    /// <see cref="Run"/> reading environment variables through
+    /// <paramref name="getEnvironmentVariable"/> instead of the process's own.
+    /// </summary>
+    internal static Task RunWithEnvironment(
+        IModel model, ITerminal terminal, Func<string, string?> getEnvironmentVariable)
+        => new App { _getEnvironmentVariable = getEnvironmentVariable }
+            .RunInternal(model, terminal, targetFps: 30);
+
     private Func<ProcessStartInfo, ExecResult> _runProcess = RunProcess;
 
     // Returns once the process is continued; null where there is no job control.
@@ -225,7 +241,9 @@ public sealed class App
     {
         var ownTerminal = terminal is null;
         _terminal = terminal ?? new AnsiTerminal();
-        ColorProfile = ResolveColorProfile(_terminal, Environment.GetEnvironmentVariable);
+        ColorProfile = ResolveColorProfile(_terminal, _getEnvironmentVariable);
+        if (_getEnvironmentVariable("CONSOLEFORGE_INSPECT") == "1")
+            _renderer.Inspector = _inspector = new Inspector();
         HasDarkBackground = ResolveHasDarkBackground(_hasDarkBackgroundOverride, _terminal);
 
         HotReload.Register(this);
@@ -575,8 +593,17 @@ public sealed class App
             HandleMouseFocus(click);
         }
 
+        // The inspector's own key: consumed here, so Update never hears of it.
+        if (_inspector is not null && msg is KeyMsg { Key: ConsoleKey.F12, Shift: false, Alt: false, Ctrl: false })
+        {
+            _inspector.Toggle();
+            _renderer.MarkDirty();
+            return;
+        }
+
         var prevModel = model;
         var (newModel, cmd) = model.Update(msg);
+        _inspector?.Record(msg, prevModel, newModel);
         model = newModel;
         Volatile.Write(ref _currentModel, newModel);
         DispatchCmd(cmd);
@@ -586,7 +613,7 @@ public sealed class App
         // The frame itself is drawn by DrawPendingFrame once the event loop has
         // drained the queue, so a burst of input costs one frame rather than one
         // frame per message.
-        if (!ReferenceEquals(newModel, prevModel) || msg is RedrawMsg)
+        if (!ReferenceEquals(newModel, prevModel) || msg is RedrawMsg || _inspector is { Visible: true })
             _renderer.MarkDirty();
 
         // A resize needs a full redraw, drawn once the run of resizes it belongs to ends —

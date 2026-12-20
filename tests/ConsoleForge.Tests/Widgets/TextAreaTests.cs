@@ -475,4 +475,85 @@ public class TextAreaTests
         Assert.Equal("fghij", sim.Lines[1].TrimEnd()); // the same columns of every line
         Assert.Equal(5, view.Cursor.Col);
     }
+
+    // ── Selection ─────────────────────────────────────────────────────────────
+
+    /// <summary>Text drawn in each column, with whether its style is reversed relative to plain text.</summary>
+    private static (string Text, bool[] Reversed) Draw(IWidget widget, int width, int height, int row = 0)
+    {
+        var ctx = new WriteRecorder(width, height);
+        widget.Render(ctx);
+        var chars = Enumerable.Repeat(' ', width).ToArray();
+        var reversed = new bool[width];
+        foreach (var (col, r, text, style) in ctx.Writes)
+        {
+            if (r != row) continue;
+            for (int i = 0; i < text.Length && col + i < width; i++)
+            {
+                if (col + i < 0) continue;
+                chars[col + i] = text[i];
+                reversed[col + i] = style == Theme.Default.BaseStyle.Reverse();
+            }
+        }
+        return (new string(chars), reversed);
+    }
+
+    [Fact]
+    public void Constructor_FromState_CarriesTheSelection()
+    {
+        var state = new TextAreaState(["abc", "def"], 1, 2, selectionAnchor: (0, 1));
+        Assert.Equal((0, 1), new TextArea(state).SelectionAnchor);
+    }
+
+    [Fact]
+    public void Update_ShiftDown_Selects_LikeTheState()
+    {
+        var area = new TextArea(new TextAreaState(["abc", "def"], 0, 1));
+        var (next, _) = area.Update(new KeyMsg(ConsoleKey.DownArrow, null, Shift: true));
+        var selected = (TextArea)next;
+        Assert.Equal((0, 1), selected.SelectionAnchor);
+        Assert.Equal((1, 1), (selected.CursorRow, selected.CursorCol));
+    }
+
+    [Fact]
+    public void Update_Backspace_DeletesTheSelectionAcrossLines()
+    {
+        var area = new TextArea(new TextAreaState(["abc", "def"], 1, 2, selectionAnchor: (0, 1)));
+        var (next, _) = area.Update(new KeyMsg(ConsoleKey.Backspace, null));
+        var edited = (TextArea)next;
+        Assert.Equal(["af"], edited.Lines);
+        Assert.Null(edited.SelectionAnchor);
+    }
+
+    [Fact]
+    public void Render_Focused_DrawsASelectionAcrossLinesReversed()
+    {
+        var area = new TextArea(new TextAreaState(["abcd", "efgh"], 1, 2, selectionAnchor: (0, 2))) { HasFocus = true };
+
+        var (first, firstRev) = Draw(area, 8, 2, row: 0);
+        var (second, secondRev) = Draw(area, 8, 2, row: 1);
+
+        Assert.StartsWith("abcd", first);
+        Assert.Equal([false, false, true, true, true], firstRev.Take(5)); // cd, then the line break
+        Assert.StartsWith("efgh", second);
+        Assert.Equal([true, true, false, false], secondRev.Take(4));
+    }
+
+    [Fact]
+    public void Render_NotFocused_DrawsNoSelection()
+    {
+        var area = new TextArea(new TextAreaState(["abcd", "efgh"], 1, 2, selectionAnchor: (0, 2)));
+        Assert.DoesNotContain(true, Draw(area, 8, 2, row: 0).Reversed);
+        Assert.DoesNotContain(true, Draw(area, 8, 2, row: 1).Reversed);
+    }
+
+    [Fact]
+    public void Render_LineBetweenTheEnds_IsSelectedWhole()
+    {
+        var area = new TextArea(new TextAreaState(["a", "mid", "z"], 2, 1, selectionAnchor: (0, 0))) { HasFocus = true };
+        var (text, reversed) = Draw(area, 6, 3, row: 1);
+        Assert.StartsWith("mid", text);
+        Assert.Equal([true, true, true, true], reversed.Take(4));
+    }
+
 }

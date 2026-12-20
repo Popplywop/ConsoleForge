@@ -28,6 +28,7 @@ static class GalleryKeys
 
     public static readonly KeyBinding FocusContent = new("tab", "focus content", KeyPattern.Of(ConsoleKey.Tab));
     public static readonly KeyBinding FocusSidebar = new("tab", "focus sidebar", KeyPattern.Of(ConsoleKey.Tab));
+    public static readonly KeyBinding Palette = new("ctrl+p", "commands", KeyPattern.WithCtrl(ConsoleKey.P));
     public static readonly KeyBinding Theme = new("t", "theme", KeyPattern.Plain(ConsoleKey.T));
     public static readonly KeyBinding Quit  = new("q/esc", "quit", KeyPattern.Plain(ConsoleKey.Q), KeyPattern.Of(ConsoleKey.Escape));
 

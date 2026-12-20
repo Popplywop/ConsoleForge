@@ -11,7 +11,7 @@ Built for developers who want the predictability of Bubble Tea in C#: no mutable
 ## Features
 
 - **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy — on a `Model` record, just `this with { … }`. `View` is pure.
-- **17 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar
+- **18 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar, CommandPalette
 - **Inline mode** — `Viewport.Inline()` draws a few rows under the shell prompt instead of taking the screen, sized to content, and `Cmd.Println` prints permanent lines above them.
 - **6 named themes** — Dark, Light, Dracula, Nord, Monokai, Tokyo Night. Switch at runtime with one message.
 - **Mouse support** — SGR 1006 extended mouse tracking. Click-to-focus, scroll wheel, button/motion events.
@@ -96,6 +96,7 @@ the same terminal; the app draws its frame again a second later to cover it, or 
 | `ProgressBar` | Horizontal fill bar with optional percentage label. |
 | `Spinner` | Animated spinner with braille, ASCII, and arc frame sets. |
 | `HelpBar` | One-line key help (`q quit · esc back`) rendered from `KeyBinding`s. |
+| `CommandPalette` | Searchable list of what a `KeyMap` does, drawn from a `CommandPaletteState` in your model. Usually inside a `Modal`. |
 | `BorderBox` | Bordered box with title. 6 border styles: Normal, Rounded, Thick, Double, ASCII, Hidden. |
 | `Container` | Flex layout along horizontal or vertical axis. Supports scrolling. |
 | `Modal` | Centered dialog overlay. Compose with `ZStack` for layered UIs. |
@@ -402,6 +403,28 @@ the app. Disposing the handle stops the logging and closes the file.
 An app that logs through `Microsoft.Extensions.Logging` does the same with a file
 provider of its own, since nothing in ConsoleForge writes log output.
 
+## Inspecting a Running App
+
+Start any ConsoleForge app with `CONSOLEFORGE_INSPECT=1` in its environment and F12 toggles
+an inspector overlay, with no change to the app:
+
+```bash
+CONSOLEFORGE_INSPECT=1 dotnet run
+```
+
+The overlay draws, over the app's own frame, a corner marker and a label for every widget
+region (`┌TextInput 40x1 #name (+1)`: type, width x height, the `FocusKey` when it has one, and
+how many enclosing widgets share that corner),
+and a panel along the bottom edge with the last ten messages that reached `Update`. Each
+line names the message type and the model properties that message changed (compared on the
+model's public top-level properties), or `(no change)`.
+
+The inspector is read-only. It sends nothing to `Update` and never touches the model. While
+it is enabled F12 is consumed by the framework, so `Update` never sees it; without the
+variable, F12 reaches the app as any key does. The variable is read once, when `App.Run`
+starts, and only the exact value `1` turns it on. An app that does not enable it pays
+nothing: no reflection and no allocation per frame.
+
 ## Running Over SSH or a Pseudo-Terminal
 
 `AnsiTerminal` normally drives the process console. Give it streams instead and the same
@@ -518,6 +541,24 @@ KeyMap Keys => new KeyMap()
 A disabled binding matches nothing and is left out of help. What does not fit the width is
 dropped from the end and replaced by `…`.
 
+### Command palette
+
+`CommandPaletteState.From(keys)` lists the enabled, described bindings of a `KeyMap`; the model
+holds it as a `CommandPaletteState?`, opens it on a key such as Ctrl+P, and draws it with
+`CommandPalette` in a `Modal`. `Handle(KeyMsg)` returns `(Next, Cmd)`: typing narrows the list
+(every word must appear, case-insensitively, in the description or key label), Up/Down move the
+highlight, Enter closes with the command the key would have run, Escape closes with none.
+
+```csharp
+if (Palette is { } palette && msg is KeyMsg k)
+{
+    var (next, cmd) = palette.Handle(k);       // next is null once it has closed
+    return (this with { Palette = next }, cmd);
+}
+```
+
+See [Keyboard](docs/keyboard.md#a-command-palette) for a complete model.
+
 ## IComponent — Sub-Programs
 
 Self-contained pages with own state, keybindings, and view. The Bubble Tea `tea.Model`-per-page pattern:
@@ -600,6 +641,14 @@ sealed record Model(TextInputState Filter) : IModel
 kill-to-edge. `Insert(text)` handles paste. It returns the same instance when a key
 changes nothing, so `ReferenceEquals` tells you whether to do more work.
 
+Shift plus any movement key selects (`SelectionAnchor`, `SelectionStart`, `SelectionEnd`,
+`SelectedText`); plain movement drops the selection, and typing, `Insert`, Backspace and
+Delete replace or delete it. `SelectAll()`, `Copy()` and `Cut()` are methods, not key
+bindings — `HandleKey` ignores Ctrl+C/Ctrl+X/Ctrl+V — and `Copy()`/`Cut()` return the next
+state plus a `Cmd.SetClipboard` for the selected text (no command when nothing is selected).
+`var (state, cmd) = Filter.Copy();`, then return `cmd` from `Update`; see
+[docs/state-reducers.md](docs/state-reducers.md) for a full binding.
+
 `Cursor` is an index into `Value`, always on a grapheme cluster boundary — an emoji or
 an accented letter moves and deletes as one unit, and a `with` expression that would
 leave the cursor mid-cluster is normalised instead. It is not a column: a wide glyph is
@@ -610,7 +659,9 @@ two columns but one cursor step.
 Same editing rules, because every key that stays on one line is handed to
 `TextInputState`. `TextAreaState` owns only what crosses lines: `Up`/`Down`, `Enter`
 splitting a line, `Backspace` at column 0 joining onto the previous line, and `Delete`
-at end-of-line pulling the next one up. `Insert(text)` splits a paste on newlines.
+at end-of-line pulling the next one up. `Insert(text)` splits a paste on newlines. Selection
+works across lines (Shift+`Up`/`Down` too), with `SelectionStart`/`SelectionEnd` as
+`(Row, Col)` pairs and the same `Copy()`, `Cut()` and `SelectAll()`.
 
 ```csharp
 var next = Body.HandleKey(key);          // Lines, CursorRow, CursorCol
@@ -851,7 +902,7 @@ src/ConsoleForge/
               WindowsConsole
   Widgets/    TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs,
               ProgressBar, Spinner, BorderBox, Container, Modal, ZStack,
-              ImageWidget, HorizontalShelf, HelpBar
+              ImageWidget, HorizontalShelf, HelpBar, CommandPalette
 
 src/ConsoleForge.SourceGen/      Roslyn incremental generator (netstandard2.0)
 

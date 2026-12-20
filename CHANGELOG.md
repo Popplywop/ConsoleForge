@@ -16,6 +16,34 @@ marked **Breaking**.
   a widget's `Render` shows without a restart or losing state. No app code. It redraws once
   more a second later, since `dotnet watch` prints a line into the same terminal. Rude edits,
   such as a new record field, still restart.
+- `CommandPaletteState` and `CommandPalette`, a command palette built from a `KeyMap`'s
+  enabled, described bindings. The model holds a `CommandPaletteState?`, opens it on a key of
+  its choosing, passes keys to `Handle`, which returns `(Next, Cmd)` with `Next` null once it
+  closes, and draws it with `CommandPalette`, usually in a `Modal`. Each word of the query must
+  appear, ignoring case, in an entry's description or key. Choosing an entry runs what its key
+  would have. `KeyMap.Actions` lists each binding with that command. The Gallery opens one on
+  Ctrl+P.
+- An inspector overlay for a running app: start it with `CONSOLEFORGE_INSPECT=1` and F12
+  toggles a label on every widget region (type, size, `FocusKey`) and a log of the last ten
+  messages that reached `Update` with the model properties each changed. Read-only; F12 is
+  the framework's while it is enabled, and an app that does not enable it pays a null check.
+- `TextInputState` and `TextAreaState` select text: Shift with a movement key (Left, Right,
+  Home, End, Ctrl+Left, Ctrl+Right, Ctrl+A, Ctrl+E, and Up or Down in a text area) extends a
+  selection held as an anchor beside the cursor, across lines in a text area. New
+  `SelectionAnchor`, `HasSelection`, `SelectionStart`, `SelectionEnd`, `SelectedText`,
+  `SelectAll()` and `DeleteSelection()`; both ends stay on grapheme cluster boundaries.
+- `Copy()` and `Cut()` on both reducers return the next state and a `Cmd.SetClipboard` with
+  the selected text, or no command when nothing is selected. `HandleKey` does not bind Ctrl+C,
+  Ctrl+X or Ctrl+V: the app does, since Ctrl+C often means quit.
+- `TextInput` and `TextArea` carry `SelectionAnchor` and draw the selection in reverse video
+  while focused. `CommandPalette` draws a selection in its query the same way.
+
+### Changed
+
+- With a selection, typing, Enter, `Insert` (and so paste), Backspace, Delete,
+  Ctrl+Backspace, Ctrl+Delete and Ctrl+W replace or delete it. Shift with a movement key used
+  to move the cursor only, and now selects. Without a selection nothing changes.
+
 - `Color.Adaptive(light, dark)` and `Theme.Adaptive`: colours the renderer settles from the
   terminal's background as it draws, never a message to `Update`; an unknown background draws
   as dark. `TerminalCapabilities.HasDarkBackground` comes from an OSC 11 query sent with the

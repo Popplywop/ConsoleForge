@@ -56,7 +56,9 @@ record GalleryModel(
     string? LastPressed = null,
     int PressCount = 0,
     // Layout page: how the Justify demo row places its boxes
-    Justify LayoutJustify = Justify.Center) : IModel, IHasSubscriptions
+    Justify LayoutJustify = Justify.Center,
+    // The command palette, while it is open: it holds the query and the highlight itself
+    CommandPaletteState? Palette = null) : IModel, IHasSubscriptions
 {
     private static readonly string[] PageNames =
         [.. Enum.GetValues<Page>().Select(p => p.ToString())];
@@ -149,7 +151,8 @@ record GalleryModel(
     private bool TypingText => FocusIndex == 1 && ActivePage is Page.TextInput or Page.TextArea;
 
     /// <summary>Tab, theme and the wheel, in whichever form this state has them.</summary>
-    private KeyMap GlobalKeys() => new KeyMap()
+    private KeyMap GlobalKeys(bool withPalette = true) => new KeyMap()
+        .On(GalleryKeys.Palette with { Enabled = withPalette }, () => new OpenPaletteMsg())
         .On(FocusIndex == 0 ? GalleryKeys.FocusContent : GalleryKeys.FocusSidebar, () => new ToggleFocusMsg())
         .On(GalleryKeys.Theme with { Enabled = !TypingText }, () => new CycleThemeMsg())
         .OnScroll(m => m.Button == MouseButton.ScrollUp
@@ -159,7 +162,7 @@ record GalleryModel(
     /// The keys this state handles here. List, ProgressBar and Checkbox handle their own
     /// in their component, so they appear only in <see cref="HelpBindings"/>.
     /// </summary>
-    private KeyMap ActiveKeyMap()
+    private KeyMap ActiveKeyMap(bool withPalette = true)
     {
         if (ModalOpen && ActivePage == Page.Modal) return ModalOpenKeys;
 
@@ -176,12 +179,13 @@ record GalleryModel(
             };
 
         // Page keys first, so the help bar lists them before the global ones.
-        return contextMap.Merge(GlobalKeys());
+        return contextMap.Merge(GlobalKeys(withPalette));
     }
 
     /// <summary>What the help bar lists: every binding this state answers to, and nothing else.</summary>
     internal IReadOnlyList<KeyBinding> HelpBindings()
     {
+        if (Palette is not null) return [GalleryKeys.Type, GalleryKeys.Select, GalleryKeys.CloseModal];
         if (ModalOpen && ActivePage == Page.Modal) return ModalOpenKeys.Bindings;
 
         IReadOnlyList<KeyBinding> page = FocusIndex == 0 ? [] : ActivePage switch
@@ -200,6 +204,15 @@ record GalleryModel(
 
     public Step Update(IMsg msg)
     {
+        // 0. An open palette takes every key; choosing an entry returns the command its key
+        //    would have run, which comes back through here once the palette is closed.
+        if (Palette is { } palette)
+        {
+            if (msg is not KeyMsg paletteKey) return (this, null);
+            var (next, cmd) = palette.Handle(paletteKey);
+            return (this with { Palette = next }, cmd);
+        }
+
         // 1. Try KeyMap resolution (replaces the giant switch for key/mouse input)
         var map = ActiveKeyMap();
         if (map.Handle(msg) is { } resolved)
@@ -227,6 +240,10 @@ record GalleryModel(
             // ── Global ────────────────────────────────────────────────────
             case QuitMsg:
                 return (this, Cmd.Quit());
+
+            case OpenPaletteMsg:
+                // Without its own key: a palette listing "commands" would open another.
+                return (this with { Palette = CommandPaletteState.From(ActiveKeyMap(withPalette: false)) }, null);
 
             case DismissModalMsg:
                 return (this with { ModalOpen = false }, null);
@@ -406,7 +423,17 @@ record GalleryModel(
         var statusBar = BuildStatusBar;
 
         var body = new Container(Axis.Horizontal, [sidebar, content]);
-        return new Container(Axis.Vertical, [body, statusBar]);
+        var screen = new Container(Axis.Vertical, [body, statusBar]);
+
+        return Palette is { } palette
+            ? new ZStack([screen, new Modal(
+                title: " Commands ",
+                body: new CommandPalette(palette),
+                dialogWidth: 50,
+                dialogHeight: palette.Selection.ViewportHeight + 3, // border, query row, rows
+                showBackdrop: false,
+                style: FocusedBorder)])
+            : screen;
     }
 
     // ── Sidebar ───────────────────────────────────────────────────────────────

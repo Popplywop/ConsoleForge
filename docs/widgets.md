@@ -22,6 +22,7 @@ All sixteen ship in `ConsoleForge.Widgets`, except the state reducers, which liv
 | `ProgressBar` | A proportion of a whole. | |
 | `Spinner` | Work is happening, length unknown. | yes |
 | `HelpBar` | The keys that do something right now. | yes |
+| `CommandPalette` | A query and the matching key bindings, from a `CommandPaletteState`. | yes |
 | `BorderBox` | A titled frame around one child. | yes |
 | `Container` | Children stacked along an axis. | yes |
 | `ZStack` | Children stacked front to back. | yes |
