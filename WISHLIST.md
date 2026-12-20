@@ -395,7 +395,7 @@ throws), exposed to the layout pass as a default `IContainer.Gap` member. `Layou
 takes it off the space before flex children share it; `Percent` and `Ratio` still take their
 share of the whole extent. `Justify` remains.
 
-**Landed (Unreleased):** `Container.Justify` — `Start`, `End`, `Center`, `SpaceBetween`,
+**Landed (0.9.0):** `Container.Justify` — `Start`, `End`, `Center`, `SpaceBetween`,
 `SpaceAround` — exposed as a default `IContainer.Justify` member. `LayoutSolver` turns the
 space nothing claims into a shift per child, which `LayoutEngine` and `Container.Render`
 both apply; a scrollable container ignores it. Flex children still take the leftover
@@ -593,7 +593,7 @@ only place it changes, the helper a pure function — and each a decision before
 shipping as a breaking change; `FocusState` takes its order from the view; `KeyMap`
 handlers may return a command; small additive fixes land first.
 
-**Partly landed (Unreleased):** finding 5 — `TextInput`, `TextArea` and `List` take the
+**Landed (0.9.0):** finding 5 — `TextInput`, `TextArea` and `List` take the
 state record — and `IModel.Init` defaults to null. Finding 2's `Update` side: `FocusState`,
 with the order from a new `FocusOrderMsg` rather than from `RegionChangedMsg`, which does
 not report a key that leaves the view. Its view side: `FocusState.Bind(widget, key)` sets
@@ -795,3 +795,11 @@ What each gap turned out to be, and what shipped.
 | 0.8.0 | An app had no way to animate smoothly without writing its own physics and timer logic (item 31). `Spring` is a pure damped-spring reducer in `ConsoleForge.Core`: `Step(dt)` uses the closed-form solution of the oscillator, so it is stable at any step length and splits exactly, and `IsSettled` lets the app drop its `Sub.Interval`. |
 | 0.8.0 | A Kitty image that left the screen and came back was uploaded again, while the terminal still held its data from before and never had it freed: a shelf of posters scrolled back and forth sent every poster each time, and terminal memory grew until the terminal's own quota. `RenderContext` now keeps images that leave the screen in a set limited to 64 MiB of decoded pixels, places them on return, and frees the oldest past the limit with `a=d,d=I`, and all of them on exit, around `Cmd.Exec` and `Cmd.Suspend`, and on resize. Not inside tmux, where an evicted image cannot be detected. Tier 1 tests count uploads, placements and frees. |
 | 0.8.0 | There was no supported way to trace a running program, since stdout belongs to the renderer (first part of item 30). `TraceLog.ToFile` sends `Trace` output to a file, one timestamped, flushed line at a time. The guard against writes to `Console.Out` is still open. |
+| 0.9.0 | Item 28, last part: placing a fixed-size child at the end or centre of a container took an empty container as a spacer. `Container.Justify` — `Start`, `End`, `Center`, `SpaceBetween`, `SpaceAround` — is solved in `LayoutSolver`, so layout, hit-testing and render agree; flex children still take the leftover first. |
+| 0.9.0 | Every `Update` branch without a command ended in `, null)` and every model wrote `Init() => null` (item 39, finding 1). `IModel.Update` returns `Step`, which converts from the old tuple and, through the optional `Model` base record, from the model itself; `Init` has a default. **Breaking** in the signature only. |
+| 0.9.0 | A form spent a sixth of its lines on focus: a hand-kept order, a case per Tab key and per click, and `FocusKey`/`HasFocus` on every field (item 39, finding 2). `FocusState` takes the order from the view (`FocusOrderMsg`) and handles Tab, Shift+Tab and clicks; `FocusState.Bind` sets both properties through a new `IFocusable.WithFocus`. **Breaking** for custom focusable widgets. |
+| 0.9.0 | Async loads needed three message types, request ids by hand and a try/catch, and `Init` could disagree with the initial model on the request (item 39, findings 3 and 4). `Loadable<T>` holds status, value, error and the latest request, and ignores stale replies; `Loading` with `Fetch` loads at start. |
+| 0.9.0 | A widget could not be built from the reducer state the model keeps (item 39, finding 5). `TextInput`, `TextArea` and `List` take `TextInputState`, `TextAreaState` and `ListState`. |
+| 0.9.0 | A `KeyMap` binding to `QuitMsg` never quit, as the README itself showed (item 39, finding 6). `KeyMap.On(key, ICmd)` and `KeyMap.Command(msg)` bind keys to commands, and the generator emits the `Command` line. |
+| 0.9.0 | There was no button, so a submit control was a styled `TextBlock` that could take neither a click nor a key (item 39, finding 7). `Button` carries the message it sends, focuses on click and sizes to its label. |
+| 0.9.0 | A spinner needed its own tick message, an interval and a subscription written by hand (item 39, finding 8). `Spinner.Ticks(key, running)` is the subscription, and `SpinnerTickMsg` the tick. |
