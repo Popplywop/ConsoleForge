@@ -637,6 +637,15 @@ No app code changes; inert when no delta ever arrives. An edit the runtime canno
 
 **Decided (2026-12-20):** taken, automatic under `dotnet watch`.
 
+**Landed (Unreleased):** `ConsoleForge.Core.HotReload`, the `MetadataUpdateHandler`, posts an
+internal loop message to every running app, which drops the renderer's cache and previous
+frame and draws `View(model)` again; it never reaches `Update`, and nothing is drawn once the
+app has exited, input has closed or `Cmd.Exec`/`Cmd.Suspend` has the terminal. The running
+apps are a static registry, the one exception to the no-static-state rule, because the
+runtime calls the handler statically. Checked against a real `dotnet watch` run: watch prints
+"changes applied" into the app's terminal just after the delta, so the app redraws once more
+a second later.
+
 ### 41. Inspector overlay
 
 When a widget lands in the wrong place or a key does nothing, the only tools are a

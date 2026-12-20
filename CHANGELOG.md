@@ -9,6 +9,14 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- Hot reload keeps the model: under `dotnet watch`, after an edit is applied every running
+  `App` draws `View(model)` again with the model it holds, so a change to `View`, `Update` or
+  a widget's `Render` shows without a restart or losing state. No app code. It redraws once
+  more a second later, since `dotnet watch` prints a line into the same terminal. Rude edits,
+  such as a new record field, still restart.
+
 ### Changed
 
 - The Gallery has a Button page — three buttons whose presses come back as the message each
