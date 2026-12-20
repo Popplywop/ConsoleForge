@@ -9,6 +9,16 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `CommandPaletteState` and `CommandPalette`, a command palette built from a `KeyMap`'s
+  enabled, described bindings. The model holds a `CommandPaletteState?`, opens it on a key of
+  its choosing, passes keys to `Handle`, which returns `(Next, Cmd)` with `Next` null once it
+  closes, and draws it with `CommandPalette`, usually in a `Modal`. Each word of the query must
+  appear, ignoring case, in an entry's description or key. Choosing an entry runs what its key
+  would have. `KeyMap.Actions` lists each binding with that command. The Gallery opens one on
+  Ctrl+P.
+
 ### Changed
 
 - The Gallery has a Button page — three buttons whose presses come back as the message each

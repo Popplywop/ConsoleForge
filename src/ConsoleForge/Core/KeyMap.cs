@@ -32,7 +32,10 @@ public sealed class KeyMap
     private readonly List<(KeyPattern Pattern, Func<KeyMsg, IMsg>? Handler, ICmd? Command)> _keys = [];
     private readonly List<(Func<MouseMsg, bool> Predicate, Func<MouseMsg, IMsg> Handler)> _mouse = [];
     private readonly List<KeyBinding> _bindings = [];
-    private readonly List<KeyAction> _actions = [];
+    // What each KeyBinding registration does, kept raw: a KeyAction and its command are
+    // built only when Actions is read, since most maps are rebuilt per message and never
+    // feed a palette.
+    private readonly List<(KeyBinding Binding, Func<KeyMsg, IMsg>? Handler, ICmd? Command)> _actions = [];
 
     // ── Key bindings ──────────────────────────────────────────────────────────
 
@@ -106,7 +109,7 @@ public sealed class KeyMap
         foreach (var pattern in binding.Patterns)
             _keys.Add((pattern, handler, null));
         _bindings.Add(binding);
-        _actions.Add(new KeyAction(binding, FromHandler(binding, handler)));
+        _actions.Add((binding, handler, null));
         return this;
     }
 
@@ -130,7 +133,9 @@ public sealed class KeyMap
     /// taken as absent), since no key press exists to pass. Bindings added from bare keys
     /// or patterns have no help text and are not listed.
     /// </remarks>
-    public IReadOnlyList<KeyAction> Actions => _actions;
+    // Every entry has exactly one of Handler and Command, so Handler is set when Command is null.
+    public IReadOnlyList<KeyAction> Actions =>
+        [.. _actions.Select(a => new KeyAction(a.Binding, a.Command ?? FromHandler(a.Binding, a.Handler!)))];
 
     private static ICmd FromHandler(KeyBinding binding, Func<KeyMsg, IMsg> handler)
     {
@@ -181,7 +186,7 @@ public sealed class KeyMap
         foreach (var pattern in binding.Patterns)
             _keys.Add((pattern, null, command));
         _bindings.Add(binding);
-        _actions.Add(new KeyAction(binding, command));
+        _actions.Add((binding, null, command));
         return this;
     }
 
