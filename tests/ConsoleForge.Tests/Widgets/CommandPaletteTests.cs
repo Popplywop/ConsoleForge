@@ -71,6 +71,21 @@ public class CommandPaletteTests
     }
 
     [Fact]
+    public void Reverses_text_selected_in_the_query()
+    {
+        var state = State().WithQuery("save");
+        state = state.Handle(new KeyMsg(ConsoleKey.LeftArrow, null, Shift: true)).Next!;
+        state = state.Handle(new KeyMsg(ConsoleKey.LeftArrow, null, Shift: true)).Next!;
+
+        var ctx = Render(new CommandPalette(state));
+        Assert.Equal("> save", ctx.Row(0));
+        var reversed = Style.Default.Inherit(Theme.Default.BaseStyle).Reverse();
+        Assert.NotEqual(reversed, ctx.StyleAt(3, 0));
+        Assert.Equal(reversed, ctx.StyleAt(4, 0));
+        Assert.Equal(reversed, ctx.StyleAt(5, 0));
+    }
+
+    [Fact]
     public void Shows_only_matches_and_the_cursor_after_the_query()
     {
         var state = State().Handle(new KeyMsg(ConsoleKey.NoName, 'q')).Next!;

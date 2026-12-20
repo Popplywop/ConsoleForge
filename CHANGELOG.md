@@ -32,7 +32,7 @@ marked **Breaking**.
   the selected text, or no command when nothing is selected. `HandleKey` does not bind Ctrl+C,
   Ctrl+X or Ctrl+V: the app does, since Ctrl+C often means quit.
 - `TextInput` and `TextArea` carry `SelectionAnchor` and draw the selection in reverse video
-  while focused.
+  while focused. `CommandPalette` draws a selection in its query the same way.
 
 ### Changed
 
