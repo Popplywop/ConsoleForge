@@ -195,4 +195,21 @@ public class InspectorTests
 
         Assert.Contains(seen.OfType<KeyMsg>(), k => k.Key == ConsoleKey.F12 && k.Ctrl);
     }
+
+    [Fact]
+    public async Task WidgetsSharingACorner_GetOneLabel_NamingTheInnermost()
+    {
+        // The Container and its first TextBlock both start at (0,0); two labels written there
+        // left the longer one's tail showing after the shorter one.
+        var terminal = new VirtualTerminal(80, 24);
+        var run = App.RunWithEnvironment(new Model([]), terminal, Env("1"));
+        await terminal.WaitForFrames(1);
+
+        await Press(terminal, F12);
+        var top = terminal.ScreenContent.Split('\n')[0];
+        await Finish(terminal, run);
+
+        Assert.StartsWith("┌TextBlock 80x1 (+1)", top);
+        Assert.DoesNotContain("Container", top);
+    }
 }

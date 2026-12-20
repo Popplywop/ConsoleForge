@@ -340,7 +340,8 @@ CONSOLEFORGE_INSPECT=1 dotnet run
 ```
 
 The overlay draws, over the app's own frame, a corner marker and a label for every widget
-region (`┌TextInput 40x1 #name`: type, width x height, and the `FocusKey` when it has one),
+region (`┌TextInput 40x1 #name (+1)`: type, width x height, the `FocusKey` when it has one, and
+how many enclosing widgets share that corner),
 and a panel along the bottom edge with the last ten messages that reached `Update`. Each
 line names the message type and the model properties that message changed (compared on the
 model's public top-level properties), or `(no change)`.

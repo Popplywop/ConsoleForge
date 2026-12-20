@@ -19,7 +19,9 @@ enabled, **F12** shows and hides the overlay; it starts hidden. No code in the a
 **Widget regions.** Every widget in the frame gets a `┌` at the top-left corner of its
 region and a `┘` at the bottom-right, with a label after the first: the widget's type name,
 its size as `width x height`, and `#key` when it has a `FocusKey`. Labels are cut at the
-widget's own width, so a small widget shows only the start of its label.
+widget's own width, so a small widget shows only the start of its label. Widgets that share
+a top-left corner, such as a container and its first child, share one label: the innermost
+widget's, with `(+n)` counting the widgets around it at that corner.
 
 **Message log.** A panel along the bottom edge lists the last ten messages that reached
 `Update`, oldest first. Each line is `#n MessageType: Prop, Prop`: the sequence number, the

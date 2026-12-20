@@ -91,14 +91,35 @@ internal sealed class Inspector
             log = [.. _log];
         }
 
-        var label = Style.Default.Reverse();
+        // Nested widgets often share a top-left corner (a container and its only child), and
+        // one label written over another leaves the longer one's tail showing. So each corner
+        // gets one label: the innermost widget there, and how many enclose it at that corner.
+        var corners = new Dictionary<(int Col, int Row), (Type Inner, Region Region, string? Key, int Outer)>();
+        var order = new List<(int Col, int Row)>();
         foreach (var (widget, region) in layout.Allocations)
         {
             if (region.Width < 1 || region.Height < 1) continue;
+            var at = (region.Col, region.Row);
+            var key = widget is IFocusable { FocusKey: { Length: > 0 } k } ? k : null;
+            if (corners.TryGetValue(at, out var seen))
+            {
+                corners[at] = (widget.GetType(), region, key ?? seen.Key, seen.Outer + 1);
+            }
+            else
+            {
+                corners[at] = (widget.GetType(), region, key, 0);
+                order.Add(at);
+            }
+        }
 
-            var sb = new StringBuilder("┌").Append(TypeName(widget.GetType()))
+        var label = Style.Default.Reverse();
+        foreach (var at in order)
+        {
+            var (inner, region, key, outer) = corners[at];
+            var sb = new StringBuilder("┌").Append(TypeName(inner))
                 .Append(' ').Append(region.Width).Append('x').Append(region.Height);
-            if (widget is IFocusable { FocusKey: { Length: > 0 } key }) sb.Append(" #").Append(key);
+            if (key is not null) sb.Append(" #").Append(key);
+            if (outer > 0) sb.Append(" (+").Append(outer).Append(')');
             var text = sb.Length > region.Width ? sb.ToString(0, region.Width) : sb.ToString();
             ctx.Write(region.Col, region.Row, text, label);
 

@@ -9,6 +9,13 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- An inspector overlay for a running app: start it with `CONSOLEFORGE_INSPECT=1` and F12
+  toggles a label on every widget region (type, size, `FocusKey`) and a log of the last ten
+  messages that reached `Update` with the model properties each changed. Read-only; F12 is
+  the framework's while it is enabled, and an app that does not enable it pays a null check.
+
 ### Changed
 
 - The Gallery has a Button page — three buttons whose presses come back as the message each
