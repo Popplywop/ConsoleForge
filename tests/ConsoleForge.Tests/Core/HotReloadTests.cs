@@ -12,7 +12,13 @@ namespace ConsoleForge.Tests.Core;
 /// The <c>MetadataUpdateHandler</c> behind <c>dotnet watch</c>: after an edit is applied, every
 /// running app redraws with the model it has. The tests call the handler's method the way the
 /// runtime does after a delta.
+/// <para>
+/// The handler redraws every running app in the process, not just a test's own, so these run
+/// apart from every other test: a forced full frame in another test's app breaks what that
+/// test counts, such as image uploads.
+/// </para>
 /// </summary>
+[Collection(HotReloadCollection.Name)]
 public class HotReloadTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
@@ -117,4 +123,12 @@ public class HotReloadTests
 
         Assert.Equal(writes, terminal.WriteHistory.Count);
     }
+}
+
+/// <summary>Defines the collection xUnit runs by itself, apart from every other test.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class HotReloadCollection
+{
+    /// <summary>The collection's name.</summary>
+    public const string Name = "Hot reload";
 }

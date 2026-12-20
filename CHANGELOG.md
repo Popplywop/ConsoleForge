@@ -23,6 +23,10 @@ marked **Breaking**.
   appear, ignoring case, in an entry's description or key. Choosing an entry runs what its key
   would have. `KeyMap.Actions` lists each binding with that command. The Gallery opens one on
   Ctrl+P.
+- An inspector overlay for a running app: start it with `CONSOLEFORGE_INSPECT=1` and F12
+  toggles a label on every widget region (type, size, `FocusKey`) and a log of the last ten
+  messages that reached `Update` with the model properties each changed. Read-only; F12 is
+  the framework's while it is enabled, and an app that does not enable it pays a null check.
 - `TextInputState` and `TextAreaState` select text: Shift with a movement key (Left, Right,
   Home, End, Ctrl+Left, Ctrl+Right, Ctrl+A, Ctrl+E, and Up or Down in a text area) extends a
   selection held as an anchor beside the cursor, across lines in a text area. New
