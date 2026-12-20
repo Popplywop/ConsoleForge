@@ -186,6 +186,23 @@ internal sealed record Input(string Value, int Cursor) : Node
     public override string ToString() => $"new Input({Code.String(Value)}, {Cursor})";
 }
 
+/// <summary>A button, focused or not, whose padding past the label takes the base style.</summary>
+/// <param name="Fit">Sized to its label, the button's default, instead of sharing the free space.</param>
+internal sealed record Press(string Label, bool Focused = false, int Look = 0, bool Fit = true) : Node
+{
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        // Flex height: only fixed rows in too small a container are a LayoutConstraintException.
+        new Button(Label, null, Looks[Look])
+        {
+            HasFocus = Focused,
+            Width = Fit ? SizeConstraint.Auto : SizeConstraint.Flex(1),
+            Height = SizeConstraint.Flex(1),
+        };
+
+    public override string ToString() =>
+        $"new Press({Code.String(Label)}, {Code.Bool(Focused)}, {Look}, {Code.Bool(Fit)})";
+}
+
 /// <param name="Fit">Sized to its content instead of sharing the free space.</param>
 internal sealed record Box(string Title, Node Body, int Look = 0, bool Fit = false) : Node
 {

@@ -77,8 +77,13 @@ internal static class RenderPrograms
         var input = from value in TextOf(8)
                     from cursor in Gen.Choose(0, 12)
                     select (Node)new Input(value, cursor);
+        var press = from label in TextOf(4)
+                    from focused in OneIn(2)
+                    from look in Look()
+                    from fill in OneIn(3)
+                    select (Node)new Press(label, focused, look, !fill);
 
-        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (1, input) };
+        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (1, input), (1, press) };
         if (panels > 0) leaves.Add((5, Gen.Choose(0, panels - 1).Select(i => (Node)new Panel(i))));
         return Gen.Frequency(leaves);
     }
@@ -203,6 +208,10 @@ internal static class RenderPrograms
                         .. Lower(i.Selected).Select(s => i with { Selected = s }),
                         .. Lower(i.Scroll).Select(s => i with { Scroll = s }),
                         .. Lower(i.Look).Select(l => i with { Look = l })],
+            Press b => [.. Shorter(b.Label).Select(l => b with { Label = l }),
+                         .. Lower(b.Look).Select(l => b with { Look = l }),
+                         .. (b.Focused ? [b with { Focused = false }] : Array.Empty<Node>()),
+                         .. (b.Fit ? Array.Empty<Node>() : [b with { Fit = true }])],
             Input i => [.. Shorter(i.Value).Select(v => i with { Value = v }),
                         .. Lower(i.Cursor).Select(c => i with { Cursor = c })],
             Box b => [.. Shorter(b.Title).Select(t => b with { Title = t }),

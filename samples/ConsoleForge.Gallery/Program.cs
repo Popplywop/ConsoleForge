@@ -19,6 +19,7 @@ enum Page
     Spinner,
     Table,
     Checkbox,
+    Button,
     Tabs,
     TextArea,
     Modal,
@@ -49,7 +50,13 @@ record GalleryModel(
     bool ModalOpen,
     int ModalChoice,
     // Theme cycling
-    int ThemeIndex) : IModel
+    int ThemeIndex,
+    // Button page: which button has focus, and what the last press sent
+    int ButtonFocus = 0,
+    string? LastPressed = null,
+    int PressCount = 0,
+    // Layout page: how the Justify demo row places its boxes
+    Justify LayoutJustify = Justify.Center) : IModel
 {
     private static readonly string[] PageNames =
         [.. Enum.GetValues<Page>().Select(p => p.ToString())];
@@ -114,6 +121,14 @@ record GalleryModel(
         .On(GalleryKeys.PreviousTab, () => new NavUpMsg())
         .On(GalleryKeys.NextTab, () => new NavDownMsg());
 
+    static readonly KeyMap ButtonKeys = new KeyMap()
+        .On(GalleryKeys.PreviousButton, () => new NavUpMsg())
+        .On(GalleryKeys.NextButton, () => new NavDownMsg());
+
+    static readonly KeyMap LayoutKeys = new KeyMap()
+        .On(GalleryKeys.PreviousJustify, () => new AdjustLeftMsg())
+        .On(GalleryKeys.NextJustify, () => new AdjustRightMsg());
+
     static readonly KeyMap ModalClosedKeys = new KeyMap()
         .On(GalleryKeys.OpenModal, () => new OpenModalMsg());
 
@@ -146,6 +161,8 @@ record GalleryModel(
             {
                 Page.Table => TableKeys,
                 Page.Tabs => TabsKeys,
+                Page.Button => ButtonKeys,
+                Page.Layout => LayoutKeys,
                 Page.Modal => ModalClosedKeys,
                 _ => new KeyMap(),
             };
@@ -165,6 +182,7 @@ record GalleryModel(
             Page.ProgressBar => ProgressBarComponent.Keys.Bindings,
             Page.Checkbox => CheckboxComponent.Keys.Bindings,
             Page.TextInput or Page.TextArea => [GalleryKeys.Type],
+            Page.Button => [GalleryKeys.Press],
             _ => [],
         };
         return [.. page, .. ActiveKeyMap().Bindings, GalleryKeys.Wheel];
@@ -258,6 +276,35 @@ record GalleryModel(
                 return (this with { TabsActiveIndex = TabsActiveIndex <= 0 ? 2 : TabsActiveIndex - 1 }, null);
             case NavDownMsg when FocusIndex == 1 && ActivePage == Page.Tabs:
                 return (this with { TabsActiveIndex = (TabsActiveIndex + 1) % 3 }, null);
+
+            // ── Content: Button ───────────────────────────────────────────
+            case NavUpMsg when FocusIndex == 1 && ActivePage == Page.Button:
+                return (this with { ButtonFocus = (ButtonFocus + GalleryButtons.Length - 1) % GalleryButtons.Length }, null);
+            case NavDownMsg when FocusIndex == 1 && ActivePage == Page.Button:
+                return (this with { ButtonFocus = (ButtonFocus + 1) % GalleryButtons.Length }, null);
+            // The button carries the message it sends: Update hands it back as a command,
+            // and it arrives below as ButtonPressedMsg.
+            case KeyMsg press when FocusIndex == 1 && ActivePage == Page.Button && Button.Presses(press):
+                return (this, ButtonAt(ButtonFocus).Update(press).Cmd);
+            case ButtonPressedMsg { Name: "Reset" }:
+                return (this with { LastPressed = "Reset", PressCount = 0 }, null);
+            case ButtonPressedMsg pressed:
+                return (this with { LastPressed = pressed.Name, PressCount = PressCount + 1 }, null);
+            // A click focuses a button, as for any widget with a FocusKey.
+            case FocusRequestedMsg { Key: var clicked } when ActivePage == Page.Button
+                                                       && Array.IndexOf(ButtonFocusKeys, clicked) is var at && at >= 0:
+                return (this with
+                {
+                    ButtonFocus = at,
+                    FocusIndex = 1,
+                    NavList = new List(NavList.Items, NavList.SelectedIndex) { HasFocus = false },
+                }, null);
+
+            // ── Content: Layout ───────────────────────────────────────────
+            case AdjustLeftMsg when FocusIndex == 1 && ActivePage == Page.Layout:
+                return (this with { LayoutJustify = (Justify)(((int)LayoutJustify + JustifyModes - 1) % JustifyModes) }, null);
+            case AdjustRightMsg when FocusIndex == 1 && ActivePage == Page.Layout:
+                return (this with { LayoutJustify = (Justify)(((int)LayoutJustify + 1) % JustifyModes) }, null);
 
             // ── Content: Modal ────────────────────────────────────────────
             case OpenModalMsg when FocusIndex == 1 && ActivePage == Page.Modal:
@@ -416,6 +463,7 @@ record GalleryModel(
         Page.Spinner => PageSpinner,
         Page.Table => PageTable,
         Page.Checkbox => PageCheckbox,
+        Page.Button => PageButton,
         Page.Tabs => PageTabs,
         Page.TextArea => PageTextArea,
         Page.Modal => PageModal(),
@@ -586,10 +634,20 @@ record GalleryModel(
                         ]),
                     ]));
 
+            // Fixed boxes leave space unclaimed, and Justify decides where it goes.
+            var justify = Section($"Horizontal — Justify.{LayoutJustify} (←/→ to change)",
+                new Container(Axis.Horizontal,
+                    height: SizeConstraint.Fixed(3),
+                    children: [
+                        ColoredBox("A", Color.FromHex("#5F3A00"), SizeConstraint.Fixed(8)),
+                        ColoredBox("B", Color.FromHex("#3A5F00"), SizeConstraint.Fixed(8)),
+                        ColoredBox("C", Color.FromHex("#003A5F"), SizeConstraint.Fixed(8)),
+                    ]) { Justify = LayoutJustify });
+
             return new BorderBox("Layout",
                 body: new Container(Axis.Vertical, [
                     new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [heading]),
-                hFlex, hMixed, vLayout, nested
+                hFlex, hMixed, justify, vLayout, nested
                 ]),
                 style: PageBorder);
         }
@@ -1052,7 +1110,7 @@ record GalleryModel(
                     new TextBlock("\u2713 TextBlock  \u2713 Container  \u2713 BorderBox"),
                     new TextBlock("\u2713 TextInput  \u2713 TextArea   \u2713 List"),
                     new TextBlock("\u2713 Table      \u2713 ProgressBar \u2713 Spinner"),
-                    new TextBlock("\u2713 Checkbox   \u2713 Tabs"),
+                    new TextBlock("\u2713 Checkbox   \u2713 Tabs       \u2713 Button"),
                 ]),
             };
             var tabs = new Tabs(
@@ -1181,6 +1239,57 @@ record GalleryModel(
         ["Terminal.Gui",    "UI",      "Stable",  "82"],
         ["Avalonia",        "UI",      "Beta",    "79"],
     ];
+
+    // ── PAGE: Button ──────────────────────────────────────────────────────────
+
+    private static readonly string[] GalleryButtons = ["Save", "Discard", "Reset"];
+    private static readonly string[] ButtonFocusKeys = [.. GalleryButtons.Select(n => $"button-{n}")];
+    private static readonly int JustifyModes = Enum.GetValues<Justify>().Length;
+
+    /// <summary>The button at <paramref name="i"/>, built from the model each time: a button has no state to keep.</summary>
+    private Button ButtonAt(int i) =>
+        new(GalleryButtons[i], new ButtonPressedMsg(GalleryButtons[i]))
+        {
+            FocusKey = ButtonFocusKeys[i],
+            HasFocus = FocusIndex == 1 && ButtonFocus == i,
+        };
+
+    private IWidget PageButton
+    {
+        get
+        {
+            var heading = new TextBlock("Button Widget", style: Heading);
+            var desc = new TextBlock(
+                "\u2190\u2192 move focus  \u00b7  Enter/Space press  \u00b7  click to focus",
+                style: Muted);
+
+            var row = Section("Each button carries the message it sends",
+                new Container(Axis.Horizontal,
+                    height: SizeConstraint.Fixed(1),
+                    children: [.. GalleryButtons.Select((_, i) => (IWidget)ButtonAt(i))]) { Gap = 2 });
+
+            var result = new TextBlock(
+                LastPressed is null ? "Nothing pressed yet" : $"Last pressed: {LastPressed}  \u00b7  presses: {PressCount}",
+                style: T.Warning());
+
+            // Justify.End pushes a dialog's buttons to the right without a spacer.
+            var dialogBar = Section("A button bar pushed right with Justify.End",
+                new Container(Axis.Horizontal,
+                    height: SizeConstraint.Fixed(1),
+                    children: [new Button("Cancel", null), new Button("OK", null)]) { Gap = 1, Justify = Justify.End });
+
+            return new BorderBox("Button",
+                body: new Container(Axis.Vertical, [
+                    new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [heading]),
+                    new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [desc]),
+                    // Each section is a label, one row and a blank: three rows, not a flex share.
+                    new Container(Axis.Vertical, height: SizeConstraint.Fixed(3), children: [row]),
+                    new Container(Axis.Vertical, height: SizeConstraint.Fixed(2), children: [result]),
+                    new Container(Axis.Vertical, height: SizeConstraint.Fixed(3), children: [dialogBar]),
+                ]),
+                style: PageBorder);
+        }
+    }
 
     // ── Shared helper widgets ─────────────────────────────────────────────────
 

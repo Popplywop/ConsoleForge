@@ -16,6 +16,10 @@ static class GalleryKeys
     public static readonly KeyBinding More   = new("→", "more", KeyPattern.Of(ConsoleKey.RightArrow));
     public static readonly KeyBinding PreviousTab = new("←", "previous tab", KeyPattern.Of(ConsoleKey.LeftArrow));
     public static readonly KeyBinding NextTab     = new("→", "next tab", KeyPattern.Of(ConsoleKey.RightArrow));
+    public static readonly KeyBinding PreviousButton = new("←", "previous button", KeyPattern.Of(ConsoleKey.LeftArrow));
+    public static readonly KeyBinding NextButton     = new("→", "next button", KeyPattern.Of(ConsoleKey.RightArrow));
+    public static readonly KeyBinding PreviousJustify = new("←", "previous justify", KeyPattern.Of(ConsoleKey.LeftArrow));
+    public static readonly KeyBinding NextJustify     = new("→", "next justify", KeyPattern.Of(ConsoleKey.RightArrow));
 
     public static readonly KeyBinding OpenModal  = new("enter", "open modal", KeyPattern.Of(ConsoleKey.Enter));
     public static readonly KeyBinding Confirm    = new("y", "yes", KeyPattern.Of(ConsoleKey.Y));
@@ -30,4 +34,5 @@ static class GalleryKeys
     // Help only: things the help bar should mention that are not a key a KeyMap matches.
     public static readonly KeyBinding Wheel = new("wheel", "scroll");
     public static readonly KeyBinding Type  = new("keys", "type");
+    public static readonly KeyBinding Press = new("enter/space", "press");
 }
