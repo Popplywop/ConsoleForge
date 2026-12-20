@@ -1,4 +1,6 @@
 using ConsoleForge.Core;
+using FsCheck;
+using FsCheck.Fluent;
 
 namespace ConsoleForge.Tests.Core;
 
@@ -225,5 +227,299 @@ public class TextAreaStateTests
     {
         Assert.Equal("a\nb", new TextAreaState(["a", "b"]).Text());
         Assert.Equal("a|b", new TextAreaState(["a", "b"]).Text("|"));
+    }
+
+    // ── Selection ─────────────────────────────────────────────────────────────
+
+    private static KeyMsg Shift(ConsoleKey k, bool ctrl = false) => new(k, null, Shift: true, Ctrl: ctrl);
+
+    private static TextAreaState Press(TextAreaState s, params KeyMsg[] keys)
+    {
+        foreach (var k in keys) s = s.HandleKey(k);
+        return s;
+    }
+
+    private static readonly string[] Poem = ["alpha", "beta", "gamma"];
+
+    [Fact]
+    public void NewState_HasNoSelection()
+    {
+        var s = new TextAreaState(Poem, 1, 2);
+        Assert.False(s.HasSelection);
+        Assert.Null(s.SelectionAnchor);
+        Assert.Equal("", s.SelectedText);
+        Assert.Equal((1, 2), s.SelectionStart);
+        Assert.Equal((1, 2), s.SelectionEnd);
+    }
+
+    [Fact]
+    public void ShiftRight_SelectsWithinALine()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 1), Shift(ConsoleKey.RightArrow), Shift(ConsoleKey.RightArrow));
+        Assert.Equal("lp", s.SelectedText);
+        Assert.Equal((0, 1), s.SelectionAnchor);
+        Assert.Equal(3, s.CursorCol);
+    }
+
+    [Fact]
+    public void ShiftLeft_SelectsBackwards()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 3), Shift(ConsoleKey.LeftArrow), Shift(ConsoleKey.LeftArrow));
+        Assert.Equal(((0, 1), (0, 3)), (s.SelectionStart, s.SelectionEnd));
+        Assert.Equal("lp", s.SelectedText);
+    }
+
+    [Fact]
+    public void ShiftDown_SelectsAcrossLines()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 2), Shift(ConsoleKey.DownArrow), Shift(ConsoleKey.DownArrow));
+        Assert.Equal("pha\nbeta\nga", s.SelectedText);
+        Assert.Equal((2, 2), (s.CursorRow, s.CursorCol));
+    }
+
+    [Fact]
+    public void ShiftUp_SelectsBackwardsAcrossLines()
+    {
+        var s = Press(new TextAreaState(Poem, 2, 2), Shift(ConsoleKey.UpArrow));
+        Assert.Equal("ta\nga", s.SelectedText);
+        Assert.Equal(((1, 2), (2, 2)), (s.SelectionStart, s.SelectionEnd));
+    }
+
+    [Fact]
+    public void ShiftRight_AtLineEnd_SelectsTheLineBreak()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 5), Shift(ConsoleKey.RightArrow));
+        Assert.Equal("\n", s.SelectedText);
+        Assert.Equal((1, 0), (s.CursorRow, s.CursorCol));
+    }
+
+    [Fact]
+    public void ShiftLeft_AtLineStart_SelectsTheLineBreak()
+    {
+        var s = Press(new TextAreaState(Poem, 1, 0), Shift(ConsoleKey.LeftArrow));
+        Assert.Equal("\n", s.SelectedText);
+    }
+
+    [Fact]
+    public void ShiftHomeAndEnd_SelectToTheLineEdges()
+    {
+        Assert.Equal("al", new TextAreaState(Poem, 0, 2).HandleKey(Shift(ConsoleKey.Home)).SelectedText);
+        Assert.Equal("ha", new TextAreaState(Poem, 0, 3).HandleKey(Shift(ConsoleKey.End)).SelectedText);
+    }
+
+    [Fact]
+    public void CtrlShiftRight_SelectsAWord()
+    {
+        var s = new TextAreaState(["one two"], 0, 0).HandleKey(Shift(ConsoleKey.RightArrow, ctrl: true));
+        Assert.Equal("one ", s.SelectedText);
+    }
+
+    [Theory]
+    [InlineData(ConsoleKey.LeftArrow)]
+    [InlineData(ConsoleKey.RightArrow)]
+    [InlineData(ConsoleKey.UpArrow)]
+    [InlineData(ConsoleKey.DownArrow)]
+    [InlineData(ConsoleKey.Home)]
+    [InlineData(ConsoleKey.End)]
+    public void PlainMovement_CollapsesTheSelection(ConsoleKey key)
+    {
+        var selected = Press(new TextAreaState(Poem, 1, 1), Shift(ConsoleKey.RightArrow));
+        Assert.True(selected.HasSelection);
+        Assert.False(selected.HandleKey(Key(key)).HasSelection);
+    }
+
+    [Fact]
+    public void ShiftAtTheDocumentEdge_ReturnsTheSameInstance()
+    {
+        var s = new TextAreaState(Poem, 0, 0);
+        Assert.Same(s, s.HandleKey(Shift(ConsoleKey.UpArrow)));
+    }
+
+    [Fact]
+    public void ShiftMovement_KeepsTheSelection_WhenTheCursorCannotMove()
+    {
+        var s = Press(new TextAreaState(Poem, 2, 3), Shift(ConsoleKey.RightArrow), Shift(ConsoleKey.RightArrow));
+        Assert.Same(s, s.HandleKey(Shift(ConsoleKey.RightArrow)));
+    }
+
+    [Fact]
+    public void Typing_ReplacesTheSelection()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 2), Shift(ConsoleKey.DownArrow), Char('X'));
+        Assert.Equal(["alXta", "gamma"], s.Lines);
+        Assert.Equal((0, 3), (s.CursorRow, s.CursorCol));
+        Assert.False(s.HasSelection);
+    }
+
+    [Theory]
+    [InlineData(ConsoleKey.Backspace, false)]
+    [InlineData(ConsoleKey.Delete, false)]
+    [InlineData(ConsoleKey.Backspace, true)]
+    [InlineData(ConsoleKey.W, true)]
+    public void DeletionKeys_RemoveTheSelectionAcrossLines(ConsoleKey key, bool ctrl)
+    {
+        var s = Press(new TextAreaState(Poem, 0, 2), Shift(ConsoleKey.DownArrow), Shift(ConsoleKey.DownArrow));
+        var next = s.HandleKey(Key(key, ctrl: ctrl));
+        Assert.Equal(["almma"], next.Lines);
+        Assert.Equal((0, 2), (next.CursorRow, next.CursorCol));
+    }
+
+    [Fact]
+    public void Enter_ReplacesTheSelectionWithALineBreak()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 2), Shift(ConsoleKey.End));
+        var next = s.HandleKey(Key(ConsoleKey.Enter));
+        Assert.Equal(["al", "", "beta", "gamma"], next.Lines);
+        Assert.Equal((1, 0), (next.CursorRow, next.CursorCol));
+    }
+
+    [Fact]
+    public void Enter_AtTheLineLimit_ChangesNothing_WhenSelectionStaysOnOneLine()
+    {
+        var s = Press(new TextAreaState(["abc", "def"], 0, 0, maxLines: 2), Shift(ConsoleKey.RightArrow));
+        Assert.Same(s, s.HandleKey(Key(ConsoleKey.Enter)));
+    }
+
+    [Fact]
+    public void Insert_ReplacesTheSelection_AsPasteDoes()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 2), Shift(ConsoleKey.DownArrow));
+        var next = s.Insert("x\ny");
+        Assert.Equal(["alx", "yta", "gamma"], next.Lines);
+        Assert.Equal((1, 1), (next.CursorRow, next.CursorCol));
+    }
+
+    [Fact]
+    public void SelectAll_SelectsTheWholeDocument()
+    {
+        var s = new TextAreaState(Poem, 1, 1).SelectAll();
+        Assert.Equal("alpha\nbeta\ngamma", s.SelectedText);
+        Assert.Equal((0, 0), s.SelectionAnchor);
+        Assert.Equal((2, 5), (s.CursorRow, s.CursorCol));
+        Assert.Same(s, s.SelectAll());
+    }
+
+    [Fact]
+    public void SelectAll_OnAnEmptyDocument_IsANoOp()
+    {
+        var s = new TextAreaState();
+        Assert.Same(s, s.SelectAll());
+    }
+
+    [Fact]
+    public void Copy_ReturnsTheSelectionAsAClipboardCommand_AndKeepsTheState()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 3), Shift(ConsoleKey.DownArrow));
+        var (next, cmd) = s.Copy();
+        Assert.Same(s, next);
+        Assert.Equal("ha\nbet", ClipboardCmd.TextOf(cmd));
+    }
+
+    [Fact]
+    public void Cut_AcrossLines_RemovesTheSelection_AndReturnsItAsAClipboardCommand()
+    {
+        var s = Press(new TextAreaState(Poem, 0, 3), Shift(ConsoleKey.DownArrow));
+        var (next, cmd) = s.Cut();
+        Assert.Equal("ha\nbet", ClipboardCmd.TextOf(cmd));
+        Assert.Equal(["alpa", "gamma"], next.Lines);
+        Assert.Equal((0, 3), (next.CursorRow, next.CursorCol));
+    }
+
+    [Fact]
+    public void CopyAndCut_WithNoSelection_ReturnNoCommand_AndTheSameState()
+    {
+        var s = new TextAreaState(Poem, 1, 1);
+        var (copied, copyCmd) = s.Copy();
+        var (cut, cutCmd) = s.Cut();
+        Assert.Same(s, copied);
+        Assert.Same(s, cut);
+        Assert.Null(copyCmd);
+        Assert.Null(cutCmd);
+    }
+
+    [Theory]
+    [InlineData(ConsoleKey.C)]
+    [InlineData(ConsoleKey.X)]
+    [InlineData(ConsoleKey.V)]
+    public void ClipboardChords_AreNotHandledByHandleKey(ConsoleKey key)
+    {
+        var s = Press(new TextAreaState(Poem, 0, 1), Shift(ConsoleKey.RightArrow));
+        var chord = new KeyMsg(key, (char)(key - ConsoleKey.A + 1), Ctrl: true);
+        Assert.Same(s, s.HandleKey(chord));
+    }
+
+    [Fact]
+    public void SelectionNeverSplitsAnEmoji()
+    {
+        const string family = "\U0001F468\u200D\U0001F469\u200D\U0001F467";
+        var s = new TextAreaState(["a" + family + "b"], 0, 1).HandleKey(Shift(ConsoleKey.RightArrow));
+        Assert.Equal(family, s.SelectedText);
+    }
+
+    [Fact]
+    public void Constructor_SnapsTheAnchorToAClusterBoundary_AndClampsIt()
+    {
+        var s = new TextAreaState(["\U0001F39Ex", "ab"], 1, 1, selectionAnchor: (0, 1));
+        Assert.Equal((0, 0), s.SelectionAnchor);
+        var far = new TextAreaState(Poem, 0, 1, selectionAnchor: (99, 99));
+        Assert.Equal((2, 5), far.SelectionAnchor);
+    }
+
+    [Fact]
+    public void AnchorEqualToCursor_IsNoSelection()
+        => Assert.Equal(new TextAreaState(Poem, 1, 1), new TextAreaState(Poem, 1, 1, selectionAnchor: (1, 1)));
+
+    [Fact]
+    public void WithExpression_ReclampsTheAnchor()
+    {
+        var s = new TextAreaState(Poem, 2, 3, selectionAnchor: (2, 0)) with { Lines = ["x"] };
+        Assert.Equal((0, 0), s.SelectionAnchor);
+        Assert.Equal("x", s.SelectedText);
+    }
+
+    [Fact]
+    public void AnyKeySequence_LeavesCursorAndAnchorOnClusterBoundaries()
+    {
+        var keys = new[]
+        {
+            Key(ConsoleKey.LeftArrow), Key(ConsoleKey.RightArrow), Key(ConsoleKey.UpArrow), Key(ConsoleKey.DownArrow),
+            Key(ConsoleKey.Home), Key(ConsoleKey.End),
+            Shift(ConsoleKey.LeftArrow), Shift(ConsoleKey.RightArrow), Shift(ConsoleKey.UpArrow), Shift(ConsoleKey.DownArrow),
+            Shift(ConsoleKey.Home), Shift(ConsoleKey.End), Shift(ConsoleKey.LeftArrow, ctrl: true), Shift(ConsoleKey.RightArrow, ctrl: true),
+            Key(ConsoleKey.Backspace), Key(ConsoleKey.Delete), Key(ConsoleKey.Enter), Key(ConsoleKey.W, ctrl: true),
+            Char('a'), Char(' '), Char('\u00E9'),
+        };
+        string[] chunks = ["\U0001F468\u200D\U0001F469", "e\u0301", "\U0001F1E9\U0001F1EA", "x", "\n"];
+
+        var program =
+            from text in Gen.Elements(chunks).ListOf()
+            from steps in Gen.Choose(0, keys.Length - 1).ListOf()
+            select (Text: string.Concat(text), Steps: steps.ToArray());
+
+        Prop.ForAll(Arb.From(program), p =>
+        {
+            var s = new TextAreaState(p.Text.Split('\n'), 0, 0);
+            foreach (var i in p.Steps)
+            {
+                s = s.HandleKey(keys[i]);
+                AssertBoundary(s, s.CursorRow, s.CursorCol);
+                if (s.SelectionAnchor is var (r, c))
+                {
+                    AssertBoundary(s, r, c);
+                    Assert.NotEqual((s.CursorRow, s.CursorCol), (r, c));
+                }
+                Assert.True(s.SelectionStart.CompareTo(s.SelectionEnd) <= 0);
+                _ = s.SelectedText; // must not throw for any selection
+            }
+        }).QuickCheckThrowOnFailure();
+    }
+
+    private static void AssertBoundary(TextAreaState s, int row, int col)
+    {
+        Assert.InRange(row, 0, s.Lines.Count - 1);
+        var line = s.Lines[row];
+        var boundaries = new HashSet<int> { line.Length };
+        foreach (var offset in System.Globalization.StringInfo.ParseCombiningCharacters(line)) boundaries.Add(offset);
+        Assert.Contains(col, boundaries);
     }
 }

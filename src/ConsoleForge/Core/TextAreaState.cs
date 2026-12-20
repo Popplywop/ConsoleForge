@@ -31,6 +31,16 @@ namespace ConsoleForge.Core;
 /// mid-cluster. There is always at least one line: an empty document is one empty line.
 /// </para>
 /// <para>
+/// <b>Selection</b> works as in <see cref="TextInputState"/>, across lines: an anchor
+/// <c>(row, column)</c> beside the cursor, Shift with Left, Right, Up, Down, Home, End,
+/// Ctrl+Left, Ctrl+Right, Ctrl+A or Ctrl+E extending it, plain movement dropping it, and
+/// typing, Enter, <see cref="Insert"/> (paste), Backspace, Delete and the word deletions
+/// acting on it first. Both ends sit on grapheme cluster boundaries. Ctrl+C, Ctrl+X and
+/// Ctrl+V are not handled by <see cref="HandleKey"/>; bind them to <see cref="Copy"/>,
+/// <see cref="Cut"/> and <see cref="Insert"/>, and Ctrl+A to <see cref="SelectAll"/> if you
+/// want it to select rather than jump to the line start.
+/// </para>
+/// <para>
 /// Scrolling is not here. It needs a viewport height, which is a layout result — see
 /// <see cref="ListState"/>, which carries one, or <c>TextArea.ComputeScrollRow</c>.
 /// </para>
@@ -40,6 +50,7 @@ public sealed record TextAreaState
     private readonly IReadOnlyList<string> _lines = [""];
     private readonly int _cursorRow;
     private readonly int _cursorCol;
+    private readonly (int Row, int Col)? _anchor;
 
     /// <summary>
     /// The document, one string per logical line. Never null and never empty — an empty
@@ -50,7 +61,7 @@ public sealed record TextAreaState
         get => _lines;
         init
         {
-            (_lines, _cursorRow, _cursorCol) = Normalize(value, _cursorRow, _cursorCol);
+            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(value, _cursorRow, _cursorCol, _anchor);
         }
     }
 
@@ -60,7 +71,7 @@ public sealed record TextAreaState
         get => _cursorRow;
         init
         {
-            (_lines, _cursorRow, _cursorCol) = Normalize(_lines, value, _cursorCol);
+            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, value, _cursorCol, _anchor);
         }
     }
 
@@ -73,7 +84,49 @@ public sealed record TextAreaState
         get => _cursorCol;
         init
         {
-            (_lines, _cursorRow, _cursorCol) = Normalize(_lines, _cursorRow, value);
+            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, _cursorRow, value, _anchor);
+        }
+    }
+
+    /// <summary>
+    /// The end of the selection that stays put while the cursor moves, as a row and a column
+    /// into that row's line, on a grapheme cluster boundary; null when nothing is selected
+    /// (an anchor equal to the cursor selects nothing and is stored as null).
+    /// </summary>
+    public (int Row, int Col)? SelectionAnchor
+    {
+        get => _anchor;
+        init
+        {
+            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, _cursorRow, _cursorCol, value);
+        }
+    }
+
+    /// <summary>True when the anchor and the cursor differ, so some text is selected.</summary>
+    public bool HasSelection => _anchor is not null;
+
+    /// <summary>Start of the selection, the earlier of anchor and cursor; the cursor when nothing is selected.</summary>
+    public (int Row, int Col) SelectionStart =>
+        _anchor is { } a && a.CompareTo((_cursorRow, _cursorCol)) < 0 ? a : (_cursorRow, _cursorCol);
+
+    /// <summary>End of the selection (exclusive), the later of anchor and cursor; the cursor when nothing is selected.</summary>
+    public (int Row, int Col) SelectionEnd =>
+        _anchor is { } a && a.CompareTo((_cursorRow, _cursorCol)) > 0 ? a : (_cursorRow, _cursorCol);
+
+    /// <summary>
+    /// The selected text with lines joined by a line feed; an empty string when nothing is
+    /// selected. This is what <see cref="Copy"/> puts on the clipboard.
+    /// </summary>
+    public string SelectedText
+    {
+        get
+        {
+            var ((r1, c1), (r2, c2)) = (SelectionStart, SelectionEnd);
+            if (r1 == r2) return _lines[r1][c1..c2];
+
+            var sb = new System.Text.StringBuilder(_lines[r1][c1..]);
+            for (int r = r1 + 1; r < r2; r++) sb.Append('\n').Append(_lines[r]);
+            return sb.Append('\n').Append(_lines[r2][..c2]).ToString();
         }
     }
 
@@ -93,13 +146,18 @@ public sealed record TextAreaState
     /// <param name="cursorRow">Initial cursor line.</param>
     /// <param name="cursorCol">Initial cursor column.</param>
     /// <param name="maxLines">Line limit; 0 is unlimited.</param>
+    /// <param name="selectionAnchor">
+    /// The fixed end of a selection, clamped and snapped like the cursor; null, or equal to the
+    /// cursor, selects nothing.
+    /// </param>
     public TextAreaState(
         IReadOnlyList<string>? lines,
         int cursorRow = 0,
         int cursorCol = 0,
-        int maxLines = 0)
+        int maxLines = 0,
+        (int Row, int Col)? selectionAnchor = null)
     {
-        (_lines, _cursorRow, _cursorCol) = Normalize(lines, cursorRow, cursorCol);
+        (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(lines, cursorRow, cursorCol, selectionAnchor);
         MaxLines = Math.Max(0, maxLines);
     }
 
@@ -125,9 +183,62 @@ public sealed record TextAreaState
     {
         if (key is null) return this;
 
-        // Line-crossing keys first: TextInputState would treat each of these as a no-op
-        // at the edge of its single line, which is exactly where the multi-line meaning
-        // lives. Everything else falls through to it.
+        // Movement first: Shift turns it into selecting, and no Shift drops the selection.
+        // The cursor goes where the key sends it with no selection in play, then the anchor
+        // is put back (or started at the old cursor, or dropped).
+        if (IsMovement(key))
+        {
+            var bare = _anchor is null ? this : new TextAreaState(_lines, _cursorRow, _cursorCol, MaxLines);
+            var moved = bare.MoveCursor(key with { Shift = false });
+            (int Row, int Col)? anchor = key.Shift ? _anchor ?? (_cursorRow, _cursorCol) : null;
+            if (anchor == (moved._cursorRow, moved._cursorCol)) anchor = null;
+
+            var next = new TextAreaState(moved._lines, moved._cursorRow, moved._cursorCol, MaxLines, anchor);
+            return next == this ? this : next;
+        }
+
+        // A selection is what Backspace, Delete and the word deletions remove, and what
+        // typing and Enter replace; the rules below only apply with nothing selected.
+        if (HasSelection)
+        {
+            if (key.Key is ConsoleKey.Backspace or ConsoleKey.Delete || (key.Ctrl && key.Key == ConsoleKey.W))
+                return DeleteSelection();
+
+            if (key.Key == ConsoleKey.Enter)
+            {
+                // A split the line limit refuses must not leave the deletion half done.
+                var cleared = DeleteSelection();
+                var split = cleared.SplitLine();
+                return ReferenceEquals(split, cleared) ? this : split;
+            }
+
+            if (TextInputState.IsPrintable(key)) return DeleteSelection().HandleKey(key);
+        }
+
+        switch (key.Key)
+        {
+            case ConsoleKey.Enter:
+                return SplitLine();
+
+            case ConsoleKey.Backspace when _cursorCol == 0:
+                return JoinWithPrevious();
+
+            case ConsoleKey.Delete when _cursorCol == CurrentLine.Length:
+                return JoinWithNext();
+        }
+
+        return EditLine(key);
+    }
+
+    /// <summary>Whether <paramref name="key"/> moves the cursor, and so selects with Shift.</summary>
+    private static bool IsMovement(KeyMsg key) =>
+        key.Key is ConsoleKey.LeftArrow or ConsoleKey.RightArrow or ConsoleKey.UpArrow
+            or ConsoleKey.DownArrow or ConsoleKey.Home or ConsoleKey.End
+        || (key.Ctrl && key.Key is ConsoleKey.A or ConsoleKey.E);
+
+    /// <summary>One movement key applied to this state, which has no selection of its own to consider.</summary>
+    private TextAreaState MoveCursor(KeyMsg key)
+    {
         switch (key.Key)
         {
             case ConsoleKey.UpArrow:
@@ -135,9 +246,6 @@ public sealed record TextAreaState
 
             case ConsoleKey.DownArrow:
                 return _cursorRow >= _lines.Count - 1 ? this : MoveToRow(_cursorRow + 1);
-
-            case ConsoleKey.Enter:
-                return SplitLine();
 
             case ConsoleKey.LeftArrow when _cursorCol == 0 && !key.Ctrl:
                 // Off the left edge: end of the previous line.
@@ -150,15 +258,14 @@ public sealed record TextAreaState
                 return _cursorRow >= _lines.Count - 1
                     ? this
                     : new TextAreaState(_lines, _cursorRow + 1, 0, MaxLines);
-
-            case ConsoleKey.Backspace when _cursorCol == 0:
-                return JoinWithPrevious();
-
-            case ConsoleKey.Delete when _cursorCol == CurrentLine.Length:
-                return JoinWithNext();
         }
 
-        // Everything else is editing within one line, which TextInputState already does.
+        return EditLine(key);
+    }
+
+    /// <summary>Everything else is editing within one line, which TextInputState already does.</summary>
+    private TextAreaState EditLine(KeyMsg key)
+    {
         var before = new TextInputState(CurrentLine, _cursorCol);
         var after = before.HandleKey(key);
         if (ReferenceEquals(after, before)) return this;
@@ -218,12 +325,13 @@ public sealed record TextAreaState
 
     /// <summary>
     /// Insert <paramref name="text"/> at the cursor, splitting into new lines on every
-    /// line feed. Use this for paste, where text arrives as a block rather than as keys.
+    /// line feed; a selection is replaced by it. Use this for paste, where text arrives as a block rather than as keys.
     /// </summary>
     /// <param name="text">Text to insert. Null or empty leaves the state unchanged.</param>
     public TextAreaState Insert(string text)
     {
         if (string.IsNullOrEmpty(text)) return this;
+        if (HasSelection) return DeleteSelection().Insert(text);
 
         var parts = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         if (parts.Length == 1)
@@ -247,6 +355,48 @@ public sealed record TextAreaState
 
         return new TextAreaState(next, _cursorRow + parts.Length - 1, parts[^1].Length, MaxLines);
     }
+
+    /// <summary>
+    /// Delete the selected text, across lines if it spans them, and put the cursor where it
+    /// started. Returns this instance when nothing is selected.
+    /// </summary>
+    public TextAreaState DeleteSelection()
+    {
+        if (!HasSelection) return this;
+
+        var ((r1, c1), (r2, c2)) = (SelectionStart, SelectionEnd);
+        var next = new List<string>(_lines.Count - (r2 - r1));
+        for (int i = 0; i < r1; i++) next.Add(_lines[i]);
+        next.Add(_lines[r1][..c1] + _lines[r2][c2..]);
+        for (int i = r2 + 1; i < _lines.Count; i++) next.Add(_lines[i]);
+        return new TextAreaState(next, r1, c1, MaxLines);
+    }
+
+    /// <summary>Select the whole document, with the cursor at the end. A no-op on an empty one.</summary>
+    public TextAreaState SelectAll()
+    {
+        if (IsEmpty) return this;
+
+        int last = _lines.Count - 1;
+        var all = new TextAreaState(_lines, last, _lines[last].Length, MaxLines, (0, 0));
+        return all == this ? this : all;
+    }
+
+    /// <summary>
+    /// Copy the selection. The state comes back unchanged, with a <see cref="Cmd.SetClipboard"/>
+    /// for <see cref="SelectedText"/> (lines joined by a line feed); with nothing selected the
+    /// command is null — an empty copy would wipe the clipboard.
+    /// </summary>
+    public (TextAreaState State, ICmd? Cmd) Copy() =>
+        HasSelection ? (this, Cmd.SetClipboard(SelectedText)) : (this, null);
+
+    /// <summary>
+    /// Cut the selection: the state without it (the cursor at its start), and a
+    /// <see cref="Cmd.SetClipboard"/> for the text removed. With nothing selected nothing is
+    /// removed and the command is null.
+    /// </summary>
+    public (TextAreaState State, ICmd? Cmd) Cut() =>
+        HasSelection ? (DeleteSelection(), Cmd.SetClipboard(SelectedText)) : (this, null);
 
     /// <summary>Empty the document and reset the cursor.</summary>
     public TextAreaState Clear() =>
@@ -279,8 +429,8 @@ public sealed record TextAreaState
     /// accessor funnels through here, so no combination of them can produce a cursor off
     /// the end of the document, past the end of its line, or inside a grapheme cluster.
     /// </summary>
-    private static (IReadOnlyList<string> Lines, int Row, int Col) Normalize(
-        IReadOnlyList<string>? lines, int row, int col)
+    private static (IReadOnlyList<string> Lines, int Row, int Col, (int Row, int Col)? Anchor) Normalize(
+        IReadOnlyList<string>? lines, int row, int col, (int Row, int Col)? anchor)
     {
         // A document always has a line to put the cursor on.
         IReadOnlyList<string> safe = lines is { Count: > 0 } ? lines : [""];
@@ -301,6 +451,17 @@ public sealed record TextAreaState
         // column means the same thing there, on the line it belongs to.
         col = new TextInputState(safe[row], col).Cursor;
 
-        return (safe, row, col);
+        // An anchor is normalised the same way, and one that lands on the cursor selects
+        // nothing, so it is stored as null: two states that differ only in that would
+        // otherwise compare unequal.
+        (int Row, int Col)? settled = null;
+        if (anchor is var (ar, ac))
+        {
+            ar = Math.Clamp(ar, 0, safe.Count - 1);
+            settled = (ar, new TextInputState(safe[ar], ac).Cursor);
+            if (settled == (row, col)) settled = null;
+        }
+
+        return (safe, row, col, settled);
     }
 }

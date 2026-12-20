@@ -586,6 +586,14 @@ sealed record Model(TextInputState Filter) : IModel
 kill-to-edge. `Insert(text)` handles paste. It returns the same instance when a key
 changes nothing, so `ReferenceEquals` tells you whether to do more work.
 
+Shift plus any movement key selects (`SelectionAnchor`, `SelectionStart`, `SelectionEnd`,
+`SelectedText`); plain movement drops the selection, and typing, `Insert`, Backspace and
+Delete replace or delete it. `SelectAll()`, `Copy()` and `Cut()` are methods, not key
+bindings — `HandleKey` ignores Ctrl+C/Ctrl+X/Ctrl+V — and `Copy()`/`Cut()` return the next
+state plus a `Cmd.SetClipboard` for the selected text (no command when nothing is selected).
+`var (state, cmd) = Filter.Copy();`, then return `cmd` from `Update`; see
+[docs/state-reducers.md](docs/state-reducers.md) for a full binding.
+
 `Cursor` is an index into `Value`, always on a grapheme cluster boundary — an emoji or
 an accented letter moves and deletes as one unit, and a `with` expression that would
 leave the cursor mid-cluster is normalised instead. It is not a column: a wide glyph is
@@ -596,7 +604,9 @@ two columns but one cursor step.
 Same editing rules, because every key that stays on one line is handed to
 `TextInputState`. `TextAreaState` owns only what crosses lines: `Up`/`Down`, `Enter`
 splitting a line, `Backspace` at column 0 joining onto the previous line, and `Delete`
-at end-of-line pulling the next one up. `Insert(text)` splits a paste on newlines.
+at end-of-line pulling the next one up. `Insert(text)` splits a paste on newlines. Selection
+works across lines (Shift+`Up`/`Down` too), with `SelectionStart`/`SelectionEnd` as
+`(Row, Col)` pairs and the same `Copy()`, `Cut()` and `SelectAll()`.
 
 ```csharp
 var next = Body.HandleKey(key);          // Lines, CursorRow, CursorCol

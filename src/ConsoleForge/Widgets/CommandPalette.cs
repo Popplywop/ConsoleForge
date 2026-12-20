@@ -105,7 +105,16 @@ public sealed record CommandPalette : IWidget, IMeasurable
         if (textWidth > 0)
         {
             var textRegion = new Region(region.Col + promptWidth, region.Row, textWidth, 1);
-            new SubRenderContext(ctx, textRegion).Write(textRegion.Col - scroll, region.Row, query, baseStyle);
+            var clip = new SubRenderContext(ctx, textRegion);
+            clip.Write(textRegion.Col - scroll, region.Row, query, baseStyle);
+            // The query is a TextInputState, so Shift with a movement key selects in it; drawn
+            // reversed as TextInput draws it, since typing would replace text nobody can see.
+            if (State.Query.HasSelection)
+            {
+                int start = State.Query.SelectionStart, end = State.Query.SelectionEnd;
+                int before = TextUtils.VisualWidth(query.AsSpan(0, start));
+                clip.Write(textRegion.Col - scroll + before, region.Row, query[start..end], baseStyle.Reverse());
+            }
             ctx.SetCursorDescriptor(new(true, textRegion.Col + cursorCol - scroll, region.Row));
         }
 

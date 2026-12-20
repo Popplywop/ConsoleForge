@@ -76,7 +76,9 @@ internal static class RenderPrograms
                     select (Node)new Items([.. values], selected, scroll, look);
         var input = from value in TextOf(8)
                     from cursor in Gen.Choose(0, 12)
-                    select (Node)new Input(value, cursor);
+                    from selects in OneIn(2)
+                    from anchor in Gen.Choose(0, 12)
+                    select (Node)new Input(value, cursor, selects ? anchor : null);
         var press = from label in TextOf(4)
                     from focused in OneIn(2)
                     from look in Look()
@@ -213,7 +215,8 @@ internal static class RenderPrograms
                          .. (b.Focused ? [b with { Focused = false }] : Array.Empty<Node>()),
                          .. (b.Fit ? Array.Empty<Node>() : [b with { Fit = true }])],
             Input i => [.. Shorter(i.Value).Select(v => i with { Value = v }),
-                        .. Lower(i.Cursor).Select(c => i with { Cursor = c })],
+                        .. Lower(i.Cursor).Select(c => i with { Cursor = c }),
+                        .. (i.Anchor is { } a ? [i with { Anchor = null }, .. Lower(a).Select(x => i with { Anchor = x })] : Array.Empty<Node>())],
             Box b => [.. Shorter(b.Title).Select(t => b with { Title = t }),
                       .. Lower(b.Look).Select(l => b with { Look = l })],
             Stack s => [.. Without(s.Nodes).Select(n => s with { Nodes = n }),

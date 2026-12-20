@@ -27,8 +27,22 @@ marked **Breaking**.
   toggles a label on every widget region (type, size, `FocusKey`) and a log of the last ten
   messages that reached `Update` with the model properties each changed. Read-only; F12 is
   the framework's while it is enabled, and an app that does not enable it pays a null check.
+- `TextInputState` and `TextAreaState` select text: Shift with a movement key (Left, Right,
+  Home, End, Ctrl+Left, Ctrl+Right, Ctrl+A, Ctrl+E, and Up or Down in a text area) extends a
+  selection held as an anchor beside the cursor, across lines in a text area. New
+  `SelectionAnchor`, `HasSelection`, `SelectionStart`, `SelectionEnd`, `SelectedText`,
+  `SelectAll()` and `DeleteSelection()`; both ends stay on grapheme cluster boundaries.
+- `Copy()` and `Cut()` on both reducers return the next state and a `Cmd.SetClipboard` with
+  the selected text, or no command when nothing is selected. `HandleKey` does not bind Ctrl+C,
+  Ctrl+X or Ctrl+V: the app does, since Ctrl+C often means quit.
+- `TextInput` and `TextArea` carry `SelectionAnchor` and draw the selection in reverse video
+  while focused. `CommandPalette` draws a selection in its query the same way.
 
 ### Changed
+
+- With a selection, typing, Enter, `Insert` (and so paste), Backspace, Delete,
+  Ctrl+Backspace, Ctrl+Delete and Ctrl+W replace or delete it. Shift with a movement key used
+  to move the cursor only, and now selects. Without a selection nothing changes.
 
 - The Gallery has a Button page — three buttons whose presses come back as the message each
   carries, and a dialog bar pushed right with `Justify.End` — and its Layout page cycles a

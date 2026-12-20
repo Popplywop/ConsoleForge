@@ -343,4 +343,94 @@ public class TextInputTests
         Assert.Equal(" 中文 |", line); // 中文中文中文 is 12 columns; the window is the last 5 + cursor
         Assert.Equal(5, cursor.Col);
     }
+
+    // ── Selection ─────────────────────────────────────────────────────────────
+
+    /// <summary>Text drawn in each column, with whether its style is reversed relative to plain text.</summary>
+    private static (string Text, bool[] Reversed) Draw(IWidget widget, int width, int height, int row = 0)
+    {
+        var ctx = new WriteRecorder(width, height);
+        widget.Render(ctx);
+        var chars = Enumerable.Repeat(' ', width).ToArray();
+        var reversed = new bool[width];
+        foreach (var (col, r, text, style) in ctx.Writes)
+        {
+            if (r != row) continue;
+            for (int i = 0; i < text.Length && col + i < width; i++)
+            {
+                if (col + i < 0) continue;
+                chars[col + i] = text[i];
+                reversed[col + i] = style == Theme.Default.BaseStyle.Reverse();
+            }
+        }
+        return (new string(chars), reversed);
+    }
+
+    [Fact]
+    public void Constructor_FromState_CarriesTheSelection()
+    {
+        var state = new TextInputState("hello", cursor: 3, anchor: 1);
+        Assert.Equal(1, new TextInput(state).SelectionAnchor);
+    }
+
+    [Fact]
+    public void Update_ShiftArrow_Selects_LikeTheState()
+    {
+        var input = new TextInput(new TextInputState("hello", cursor: 1));
+        var key = new KeyMsg(ConsoleKey.RightArrow, null, Shift: true);
+
+        var (next, _) = input.Update(key);
+
+        var selected = (TextInput)next;
+        Assert.Equal(1, selected.SelectionAnchor);
+        Assert.Equal(2, selected.CursorPosition);
+    }
+
+    [Fact]
+    public void Update_Typing_ReplacesTheSelection_AndClearsTheAnchor()
+    {
+        var input = new TextInput(new TextInputState("hello", cursor: 3, anchor: 1));
+        var (next, _) = input.Update(new KeyMsg(ConsoleKey.X, 'x'));
+        var edited = (TextInput)next;
+        Assert.Equal("hxlo", edited.Value);
+        Assert.Null(edited.SelectionAnchor);
+    }
+
+    [Fact]
+    public void Render_Focused_DrawsTheSelectedCellsReversed()
+    {
+        var input = new TextInput(new TextInputState("hello", cursor: 4, anchor: 1)) { HasFocus = true };
+        var (text, reversed) = Draw(input, 10, 1);
+        Assert.StartsWith("hello", text);
+        Assert.Equal([false, true, true, true, false], reversed.Take(5));
+    }
+
+    [Fact]
+    public void Render_NotFocused_DrawsNoSelection()
+    {
+        var input = new TextInput(new TextInputState("hello", cursor: 4, anchor: 1));
+        Assert.DoesNotContain(true, Draw(input, 10, 1).Reversed);
+    }
+
+    [Fact]
+    public void Render_WideGlyphs_SelectionCoversTheirColumns()
+    {
+        var input = new TextInput(new TextInputState("a\u4E2D\u6587b", cursor: 3, anchor: 1)) { HasFocus = true };
+        var ctx = new WriteRecorder(10, 1);
+        input.Render(ctx);
+        var selected = Assert.Single(ctx.Writes, w => w.Style == Theme.Default.BaseStyle.Reverse());
+        Assert.Equal((1, "\u4E2D\u6587"), (selected.Col, selected.Text));
+    }
+
+    [Fact]
+    public void Render_ScrolledSelection_StaysAlignedWithTheText()
+    {
+        // 10 columns, cursor at the end of 20 characters: the cursor takes the last column,
+        // so the box shows the last nine characters.
+        var input = new TextInput(new TextInputState("abcdefghijklmnopqrst", cursor: 20, anchor: 17)) { HasFocus = true };
+        var (text, reversed) = Draw(input, 10, 1);
+        Assert.Equal("lmnopqrst ", text);
+        Assert.Equal([false, false, false, false, false, false, true, true, true, false], reversed);
+    }
+
 }
