@@ -26,6 +26,7 @@ public class NewWidgetRenderBenchmarks
     private IWidget _progressBar     = null!;
     private IWidget _spinner         = null!;
     private IWidget _table           = null!;
+    private IWidget _button          = null!;
 
     // Renderers, not raw contexts: Renderer is the path an application runs, and it
     // owns the layout buffers a real frame reuses. Warm renderers are primed once and
@@ -36,6 +37,8 @@ public class NewWidgetRenderBenchmarks
     private Renderer _coldProgressBar = null!;
     private Renderer _coldSpinner     = null!;
     private Renderer _coldTable       = null!;
+    private Renderer _warmButton      = null!;
+    private Renderer _coldButton      = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -68,6 +71,9 @@ public class NewWidgetRenderBenchmarks
             .ToList();
         _table = new Table(columns, rows, selectedIndex: 2);
 
+        // Button, focused, in a row wider than its label so the padding path runs.
+        _button = new Button("Submit", new QuitMsg()) { HasFocus = true, Width = SizeConstraint.Flex(1) };
+
         // Prime renderers.
         _warmProgressBar = PrimeRenderer(_progressBar, width: 80, height: 1);
         _warmSpinner     = PrimeRenderer(_spinner,     width: 80, height: 1);
@@ -75,6 +81,8 @@ public class NewWidgetRenderBenchmarks
         _coldProgressBar = PrimeRenderer(_progressBar, width: 80, height: 1);
         _coldSpinner     = PrimeRenderer(_spinner,     width: 80, height: 1);
         _coldTable       = PrimeRenderer(_table,       width: 80, height: 24);
+        _warmButton      = PrimeRenderer(_button,      width: 80, height: 1);
+        _coldButton      = PrimeRenderer(_button,      width: 80, height: 1);
     }
 
     private static Renderer PrimeRenderer(IWidget root, int width, int height)
@@ -120,6 +128,15 @@ public class NewWidgetRenderBenchmarks
         return ColdFrame(_coldTable, _table, 80, 24);
     }
 
+    /// <summary>
+    /// Cold: full layout + render pipeline for a focused Button at 80×1.
+    /// </summary>
+    [Benchmark]
+    public string RenderButton_Cold()
+    {
+        return ColdFrame(_coldButton, _button, 80, 1);
+    }
+
     // ── Warm-steady benchmarks ───────────────────────────────────────────────
 
     /// <summary>
@@ -148,6 +165,15 @@ public class NewWidgetRenderBenchmarks
     public string RenderTable_WarmSteady()
     {
         return _warmTable.Render(_table, 80, 24, Theme.Default, ColorProfile.TrueColor).Content;
+    }
+
+    /// <summary>
+    /// Warm-steady: Button unchanged — only diff overhead measured.
+    /// </summary>
+    [Benchmark]
+    public string RenderButton_WarmSteady()
+    {
+        return _warmButton.Render(_button, 80, 1, Theme.Default, ColorProfile.TrueColor).Content;
     }
 
     // ── Large-dataset benchmarks — prove O(viewport) not O(total items) ──────

@@ -9,7 +9,7 @@ namespace ConsoleForge.Tests.Widgets;
 /// </summary>
 public class WithFocusTests
 {
-    public static TheoryData<string> Widgets => ["TextInput", "TextArea", "List", "Checkbox", "Tabs"];
+    public static TheoryData<string> Widgets => ["TextInput", "TextArea", "List", "Checkbox", "Tabs", "Button"];
 
     private static IFocusable Make(string name) => name switch
     {
@@ -18,6 +18,7 @@ public class WithFocusTests
         "List"      => new List(["a", "b"], 1),
         "Checkbox"  => new Checkbox("v", true),
         "Tabs"      => new Tabs(["a", "b"], 1),
+        "Button"    => new Button("v", new ConsoleForge.Core.QuitMsg()),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 

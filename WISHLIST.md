@@ -609,7 +609,8 @@ a throwing fetch into a failed result; `Loading` with `Fetch` covers loading at 
 `App.Run(Step)` and a `Cmd.Run` overload with an error message were not taken.
 Finding 7, the spacer: `Container.Justify` from item 28 pushes a help line to the bottom
 with `Justify.SpaceBetween`. A `Spacer` widget and an `Auto` default for horizontal
-containers were not taken.
+containers were not taken. The submit control: `Button`, focusable, carrying its message;
+a click focuses it rather than pressing it.
 Finding 8: `Spinner.Ticks(key, running)` returns the subscription and `SpinnerTickMsg` is
 the tick, so a spinner costs a frame field and one `Update` case. Keeping `ListState`'s
 count in step with the data, and caching a filtered view, were not taken: both are a line
