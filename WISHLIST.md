@@ -660,6 +660,13 @@ and never changes the model.
 **Decided (2026-12-20):** enabled by `CONSOLEFORGE_INSPECT=1`, toggled with F12, so an
 app needs no code and cannot ship with it on by accident.
 
+**Landed (Unreleased):** the renderer draws the overlay after the app's widgets, so the widget
+cache is unaffected and hiding it brings the app's frame back as it was. Regions get a corner
+label and marker rather than full outlines, to keep the app readable; widgets sharing a corner
+share one label. Changed properties come from reflection over the model's public top-level
+properties, only while enabled. A message filter passed to `App.Run` still sees F12 before the
+inspector takes it.
+
 ### 42. A command palette from the key bindings
 
 `KeyBinding` already carries a description for `HelpBar`, so every state of an app has a
