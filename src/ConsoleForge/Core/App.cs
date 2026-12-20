@@ -228,6 +228,7 @@ public sealed class App
         ColorProfile = ResolveColorProfile(_terminal, Environment.GetEnvironmentVariable);
         HasDarkBackground = ResolveHasDarkBackground(_hasDarkBackgroundOverride, _terminal);
 
+        HotReload.Register(this);
         try
         {
             _terminal.EnterRawMode();
@@ -397,6 +398,7 @@ public sealed class App
         }
         finally
         {
+            HotReload.Unregister(this);
             _quitting = true;
             _cts.Cancel();
             StopAllSubscriptions();
@@ -718,8 +720,44 @@ public sealed class App
             case SuspendMsg: HandleSuspend(); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
             case WorkDrainedMsg: return true;
+            case HotReloadMsg: HandleHotReload(); return true;
             default: return false;
         }
+    }
+
+    /// <summary>
+    /// <c>dotnet watch</c> prints "changes applied" to the same terminal just after the delta
+    /// lands, which scrolls the frame drawn for it by a row while the renderer still trusts its
+    /// copy of the screen. A second full redraw after this long puts the frame back.
+    /// </summary>
+    internal static readonly TimeSpan HotReloadSettle = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Ask the loop to redraw after a hot reload delta: now, for the new code, and again after
+    /// <see cref="HotReloadSettle"/>, for whatever <c>dotnet watch</c> wrote meanwhile. Safe from
+    /// any thread.
+    /// </summary>
+    internal void RequestHotReloadRedraw()
+    {
+        _channel.Writer.TryWrite(new HotReloadMsg());
+        // The timer starts here, on the caller's thread, so a fake clock advanced right after
+        // this returns cannot miss it. Cancelled with the app, which ends the wait unanswered.
+        _ = Task.Delay(HotReloadSettle, _time, _cts.Token).ContinueWith(
+            t => { if (t.IsCompletedSuccessfully) _channel.Writer.TryWrite(new HotReloadMsg()); },
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// An edited <c>View</c> or widget <c>Render</c> body draws differently from what the
+    /// renderer cached, and the cache cannot tell: the widgets compare equal. Drop the
+    /// renderer's context and previous frame so the next frame is built from the new code,
+    /// with the model as it is. Not drawn when nothing is: the terminal has gone, or a
+    /// process or the shell has it.
+    /// </summary>
+    private void HandleHotReload()
+    {
+        if (!Drawing) return;
+        lock (_renderLock) _renderer.Invalidate();
     }
 
     /// <summary>

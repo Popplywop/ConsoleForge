@@ -291,6 +291,8 @@ background (`HasDarkBackground`) and offers `AdaptiveColor{Light, Dark}`.
 `TerminalCapabilities.HasDarkBackground`, and add a colour that resolves light/dark at
 render time from that capability, so the decision stays out of the model.
 
+**Decided (2026-12-20):** resolved by the renderer only; no message reaches `Update`.
+
 ### 24. Hyperlinks
 
 Modern terminals make text clickable with OSC 8. A file path, URL or issue number in a
@@ -371,6 +373,11 @@ replaced, up to 1 MiB; any other OSC reply is consumed and dropped. Once `ESC ] 
 arrived, a reply that goes quiet (3 seconds) or is cut off is dropped and never typed, so its
 base64 cannot reach the app's hotkeys; a lone `ESC ]`, or `ESC ]` and a number without `;`, is
 still Alt+] and keys. Still open: copy and cut in the text reducers, which need text selection.
+
+**Decided (2026-12-20):** `TextInputState` and `TextAreaState` select with Shift and the
+movement keys, and typing replaces the selection. `Copy()` and `Cut()` are reducer methods
+returning the next state and a `Cmd.SetClipboard`; the app binds the keys, since Ctrl+C
+often means quit.
 
 ### Layout
 
@@ -615,6 +622,75 @@ Finding 8: `Spinner.Ticks(key, running)` returns the subscription and `SpinnerTi
 the tick, so a spinner costs a frame field and one `Update` case. Keeping `ListState`'s
 count in step with the data, and caching a filtered view, were not taken: both are a line
 in the model, and a helper would hide which data the count follows.
+
+### 40. Hot reload that keeps the model
+
+`dotnet watch` applies a code change to a running process, but a ConsoleForge app does
+not redraw until the next message, and nothing says the view changed. The model is an
+immutable value, so the running app already holds everything needed to show the edited
+`View` with the same state — the screen, the data and the focus the developer had.
+
+**Proposal:** a `MetadataUpdateHandler` in `ConsoleForge` that, after a hot-reload delta,
+asks every running `App` to invalidate its widget caches and draw `View(model)` again.
+No app code changes; inert when no delta ever arrives. An edit the runtime cannot apply
+(a new record field) still restarts the process, as `dotnet watch` does today.
+
+**Decided (2026-12-20):** taken, automatic under `dotnet watch`.
+
+**Landed (Unreleased):** `ConsoleForge.Core.HotReload`, the `MetadataUpdateHandler`, posts an
+internal loop message to every running app, which drops the renderer's cache and previous
+frame and draws `View(model)` again; it never reaches `Update`, and nothing is drawn once the
+app has exited, input has closed or `Cmd.Exec`/`Cmd.Suspend` has the terminal. The running
+apps are a static registry, the one exception to the no-static-state rule, because the
+runtime calls the handler statically. Checked against a real `dotnet watch` run: watch prints
+"changes applied" into the app's terminal just after the delta, so the app redraws once more
+a second later.
+
+### 41. Inspector overlay
+
+When a widget lands in the wrong place or a key does nothing, the only tools are a
+debugger and `TraceLog`. A builder tool's real value is seeing the layout; this gives that
+for a running app.
+
+**Proposal:** a dev-only overlay drawn after the app's frame: each widget's region
+outlined, with its type, size and `FocusKey`, and a panel of the last messages `Update`
+received with the model properties each changed. Read-only: it never reaches `Update`
+and never changes the model.
+
+**Decided (2026-12-20):** enabled by `CONSOLEFORGE_INSPECT=1`, toggled with F12, so an
+app needs no code and cannot ship with it on by accident.
+
+### 42. A command palette from the key bindings
+
+`KeyBinding` already carries a description for `HelpBar`, so every state of an app has a
+list of the actions it answers to. A palette that searches that list and runs the chosen
+action makes every binding discoverable without a help screen.
+
+**Proposal:** a `CommandPaletteState` reducer (query, filtered entries, selection) built
+from a `KeyMap`'s bindings, and a `CommandPalette` widget. Choosing an entry produces the
+same message or command the key would have.
+
+**Decided (2026-12-20):** model-owned, as every other reducer: the app keeps the state,
+binds the key that opens it and draws it in `View`. No framework overlay.
+
+### Later
+
+Ideas weighed on 2026-12-20 alongside items 40–42 and parked. Each would be its own item
+when picked up.
+
+- **Preview tool.** Render a `View` function for a few sample models at several sizes,
+  side by side, redrawn on change; export a frame to SVG or HTML for README screenshots.
+  The Gallery, generalised to the app's own screens.
+- **`dotnet new` templates.** An app (`Model`, `KeyMap`, `HelpBar`, a test project) and a
+  component. The first fifty lines are where item 39 found most of the ceremony.
+- **Roslyn analyzers.** A widget stored in the model, `Console.Write` anywhere, a model
+  mutated in place, side effects in `Render`, a focusable with no `FocusKey` in an app that
+  keeps a `FocusState` — each with a code fix where one exists.
+- **More widgets.** `Select` (dropdown), `RadioGroup`, `Tree`, scroll bars on scrollable
+  containers, toasts, a menu bar — each a pure reducer plus a widget, as `ListState` is.
+- **Form helpers.** Label-and-field rows, a validation message per field, and submit
+  wiring over `FocusState` and `Button`.
+- **Mouse.** Drag, hover messages, and selecting text in a `TextArea` with the mouse.
 
 ### Correctness
 

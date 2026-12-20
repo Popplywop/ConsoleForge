@@ -64,6 +64,23 @@ sealed record HelloModel(int Count = 0) : Model
 }
 ```
 
+## Hot Reload
+
+Run the app under `dotnet watch` and edits to `View`, `Update` or a widget's `Render` body show up in the
+running terminal without a restart. The model is kept: ConsoleForge hooks .NET's metadata-update
+handler, and when an edit is applied every running `App` redraws `View(model)` with the model it
+already holds. No code in your app is needed.
+
+```bash
+dotnet watch run
+```
+
+Only edits the runtime can apply in place keep the model. A "rude edit" — a new record field, a
+changed type, a changed signature — makes `dotnet watch` restart the process, and the model starts over.
+Outside `dotnet watch` the handler never fires. `dotnet watch` prints a "changes applied" line into
+the same terminal; the app draws its frame again a second later to cover it, or run
+`dotnet watch --quiet run` to keep that line out.
+
 ## Widgets
 
 | Widget | Description |
