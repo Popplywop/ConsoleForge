@@ -1,6 +1,7 @@
 using ConsoleForge.Core;
 using ConsoleForge.Gallery;
 using ConsoleForge.Layout;
+using ConsoleForge.Widgets;
 
 namespace ConsoleForge.Tests.Samples;
 
@@ -161,5 +162,27 @@ public class GalleryTests
         Assert.Equal(Justify.SpaceBetween, Send(model, Key(ConsoleKey.RightArrow)).LayoutJustify);
         Assert.Equal(Justify.End, Send(model, Key(ConsoleKey.LeftArrow)).LayoutJustify);
         Assert.Equal(Justify.SpaceAround, Send(model, Key(ConsoleKey.LeftArrow), Key(ConsoleKey.LeftArrow), Key(ConsoleKey.LeftArrow)).LayoutJustify); // wraps past Start
+    }
+
+    // ── Animation ─────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("Spinner", "spinner")]
+    [InlineData("Styles", "gradient")]
+    [InlineData("TextBlock", null)]
+    [InlineData("Table", null)]
+    public void Only_the_page_that_animates_runs_a_timer(string pageName, string? key)
+    {
+        var subs = (GalleryModel.Initial() with { ActivePage = Enum.Parse<Page>(pageName) }).Subscriptions();
+        Assert.Equal(key is null ? [] : [key], subs.Select(s => s.Key));
+    }
+
+    [Fact]
+    public void A_spinner_tick_advances_the_frame()
+    {
+        var model = Send(GalleryModel.Initial() with { ActivePage = Page.Spinner },
+            new SpinnerTickMsg("spinner", DateTimeOffset.UnixEpoch), new SpinnerTickMsg("spinner", DateTimeOffset.UnixEpoch));
+        Assert.Equal(2, model.SpinnerFrame);
+        Assert.Null(((IModel)GalleryModel.Initial()).Init()); // nothing chained at start any more
     }
 }

@@ -56,7 +56,7 @@ record GalleryModel(
     string? LastPressed = null,
     int PressCount = 0,
     // Layout page: how the Justify demo row places its boxes
-    Justify LayoutJustify = Justify.Center) : IModel
+    Justify LayoutJustify = Justify.Center) : IModel, IHasSubscriptions
 {
     private static readonly string[] PageNames =
         [.. Enum.GetValues<Page>().Select(p => p.ToString())];
@@ -103,7 +103,15 @@ record GalleryModel(
         ThemeIndex: 0
     );
 
-    public ICmd? Init() => Cmd.Tick(TimeSpan.FromMilliseconds(120), at => new TickMsg(at));
+    private static readonly TimeSpan AnimationInterval = TimeSpan.FromMilliseconds(120);
+
+    /// <summary>
+    /// Timers only for the page that animates: the spinners on the Spinner page, the
+    /// gradient on the Styles page. Every other page draws nothing new until a key arrives.
+    /// </summary>
+    public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() => Sub.Batch(
+        Spinner.Ticks("spinner", ActivePage == Page.Spinner, AnimationInterval),
+        ActivePage == Page.Styles ? [("gradient", Sub.Interval(AnimationInterval, at => new TickMsg(at)))] : []);
 
     // ── KeyMaps: declarative input bindings per context ────────────────────────
 
@@ -349,12 +357,10 @@ record GalleryModel(
                 }
 
             // ── Tick ──────────────────────────────────────────────────────
+            case SpinnerTickMsg { Key: "spinner" }:
+                return (this with { SpinnerFrame = SpinnerFrame + 1 }, null);
             case TickMsg:
-                return (this with
-                {
-                    SpinnerFrame = SpinnerFrame + 1,
-                    TickCount = TickCount + 1
-                }, Cmd.Tick(TimeSpan.FromMilliseconds(120), at => new TickMsg(at)));
+                return (this with { TickCount = TickCount + 1 }, null);
 
             // ── Component delegation ─────────────────────────────────────────────
             // Any message not handled above is forwarded to the active page component.
@@ -880,7 +886,7 @@ record GalleryModel(
                 style: Heading);
 
             var desc = new TextBlock(
-                "Spinners self-animate via TickMsg (120ms tick). " +
+                "Spinner.Ticks animates them while this page shows (120ms). " +
                 "Each row below shows a different frame set.",
                 style: Muted);
 
