@@ -1,3 +1,4 @@
+using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 
@@ -5,7 +6,7 @@ namespace ConsoleForge.Widgets;
 
 /// <summary>
 /// An animated spinner widget. Cycles through a sequence of frames on each render.
-/// Models should advance <see cref="Frame"/> via a <c>Cmd.Tick</c> or <c>Sub.Interval</c>.
+/// Models advance <see cref="Frame"/> on the ticks <see cref="Ticks"/> subscribes to.
 /// </summary>
 /// <remarks>
 /// The spinner does not self-animate — it renders the frame at index
@@ -62,6 +63,35 @@ public sealed record Spinner : IWidget, IMeasurable
         if (style is not null) Style = style.Value;
     }
 
+    /// <summary>The interval <see cref="Ticks"/> uses when none is given: 80 ms.</summary>
+    public static readonly TimeSpan DefaultInterval = TimeSpan.FromMilliseconds(80);
+
+    /// <summary>
+    /// The subscription that animates a spinner: a <see cref="SpinnerTickMsg"/> carrying
+    /// <paramref name="key"/> every <paramref name="interval"/> while
+    /// <paramref name="running"/>, and nothing otherwise, so the timer stops when the work
+    /// does. Return it from <see cref="IHasSubscriptions.Subscriptions"/>, or pass it to
+    /// <see cref="Sub.Batch"/> beside others.
+    /// </summary>
+    /// <remarks>
+    /// The model keeps the frame and advances it on the tick:
+    /// <code>
+    /// public IReadOnlyList&lt;(string Key, ISub Sub)&gt; Subscriptions() =&gt; Spinner.Ticks("spin", Items.IsLoading);
+    ///
+    /// SpinnerTickMsg { Key: "spin" } =&gt; this with { Frame = Frame + 1 },
+    /// </code>
+    /// </remarks>
+    /// <param name="key">The subscription key, also carried by each tick.</param>
+    /// <param name="running">Whether the spinner is showing.</param>
+    /// <param name="interval">Time between frames; <see cref="DefaultInterval"/> when null.</param>
+    public static IReadOnlyList<(string Key, ISub Sub)> Ticks(string key, bool running, TimeSpan? interval = null)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return running ? [(key, Sub.Interval(interval ?? DefaultInterval, TickFor(key)))] : [];
+    }
+
+    internal static Func<DateTimeOffset, IMsg> TickFor(string key) => at => new SpinnerTickMsg(key, at);
+
     /// <inheritdoc/>
     /// <remarks>One row, as wide as the current frame plus the label and its separating space.</remarks>
     public Size Measure(int availableWidth, int availableHeight)
@@ -94,3 +124,10 @@ public sealed record Spinner : IWidget, IMeasurable
         ctx.Write(region.Col, region.Row, text, effectiveStyle);
     }
 }
+
+/// <summary>
+/// Time to show a spinner's next frame, from <see cref="Spinner.Ticks"/>.
+/// </summary>
+/// <param name="Key">The key <see cref="Spinner.Ticks"/> was given, so a model with several spinners can tell them apart.</param>
+/// <param name="At">When the tick fired.</param>
+public sealed record SpinnerTickMsg(string Key, DateTimeOffset At) : IMsg;

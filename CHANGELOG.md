@@ -46,6 +46,9 @@ marked **Breaking**.
 - `Button`, a focusable `[ Label ]` that carries the message it sends: `Update` returns it as
   a command on Enter or Space, and `Button.Presses(key)` lets a model that builds the
   button in `View` handle the same keys itself. Sized to its label, one row tall.
+- `Spinner.Ticks(key, running)`, the subscription that animates a spinner: a
+  `SpinnerTickMsg` with the key every 80 ms (or a given interval) while `running`, and none
+  otherwise. A spinner no longer needs its own tick message or interval constant.
 
 ### Changed
 
