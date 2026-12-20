@@ -22,7 +22,7 @@ public sealed class RenderFuzzGhosttyTests
             for (var i = 0; i < onGhostty.Count; i++)
             {
                 if (onGhostty[i].Columns == 1) continue;
-                RenderFuzz.AssertSame(onVirtual[i], onGhostty[i],
+                RenderFuzz.AssertSame(onVirtual[i].WithLinksAsPresence(), onGhostty[i],
                     $"VirtualTerminal (left) and ghostty (right) differ at frame {i}");
             }
         });

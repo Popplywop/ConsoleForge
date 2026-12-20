@@ -305,6 +305,13 @@ internal sealed unsafe class GhosttyScreen : IDisposable
             "ghostty_render_state_row_cells_get(STYLE)");
         var style = ToCellStyle(native);
 
+        // ghostty says only whether a cell has a link here; the target would take a grid
+        // reference per cell. So the snapshot holds a stand-in, and a comparison with
+        // another terminal collapses its links the same way (ScreenSnapshot.WithLinksAsPresence).
+        byte hasLink;
+        GhosttyNative.Check(GhosttyNative.ghostty_cell_get(raw, GhosttyCellData.HasHyperlink, &hasLink), "ghostty_cell_get(HAS_HYPERLINK)");
+        if (hasLink != 0) style = style with { Link = ScreenSnapshot.LinkPresent };
+
         // An erase with a background set leaves no text and no style, only a background
         // color in the cell itself.
         switch ((GhosttyCellContentTag)tag)

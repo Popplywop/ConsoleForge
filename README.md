@@ -242,6 +242,29 @@ await App.Run(model, theme: Theme.Adaptive, hasDarkBackground: caps.HasDarkBackg
 
 A background is dark when its luminance (Rec. 709 weights, 0 to 1) is under one half.
 
+### Hyperlinks
+
+`Style.Link` makes text clickable in terminals that support OSC 8 (Kitty, WezTerm, iTerm2,
+Ghostty, Windows Terminal, recent VTE and others). It rides in the style, so it works on any
+widget and on a span of a `StyledText`:
+
+```csharp
+var link = Style.Default.Link("https://github.com/Popplywop/ConsoleForge").Underline();
+new TextBlock(StyledText.Of("Docs live ", new StyledSpan("on GitHub", link), "."));
+new TextBlock("log.txt", Style.Default.Link(new Uri("file:///var/log/app/log.txt")));
+```
+
+The target must be an absolute URI (a path needs `file:///`), is limited to 2083 characters, and
+is stored percent-escaped. Text with a control character in it, such as an escape or a BEL,
+throws `ArgumentException` instead of being sent, so a link target can never carry an escape
+sequence to the terminal. `UnsetLink()` clears it and `Inherit` copies it, so a block's link
+reaches every span that sets none. The renderer opens a link before a run and closes it at the
+end of the row, before any cursor move and at the end of the frame, so it never reaches another
+cell; a change of target alone redraws the cell. Text wrapped over several rows is a link on each.
+
+There is no capability check: terminals that do not know OSC 8 ignore the sequence and show the
+text unlinked, so it is always sent. A link is not underlined unless you underline it.
+
 To style part of a text, give a `TextBlock` a `StyledText` instead of a string. It wraps as
 one text, and each span inherits what its style leaves unset from the block:
 

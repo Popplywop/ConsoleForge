@@ -9,6 +9,12 @@ namespace ConsoleForge.Tests;
 /// <summary>Color.Adaptive resolved by the renderer from the terminal's background.</summary>
 public class AdaptiveColorTests
 {
+    // Ordinal on purpose: a culture-sensitive search ignores control characters, so the
+    // default overloads find an escape sequence in almost any text.
+    private static void Has(string needle, string haystack) => Assert.Contains(needle, haystack, StringComparison.Ordinal);
+    private static void Lacks(string needle, string haystack) => Assert.DoesNotContain(needle, haystack, StringComparison.Ordinal);
+    private static void Ends(string suffix, string text) => Assert.EndsWith(suffix, text, StringComparison.Ordinal);
+
     private static readonly IColor Light = Color.FromHex("#112233");
     private static readonly IColor Dark = Color.FromHex("#ddeeff");
     private static readonly Style Adaptive = Style.Default.Foreground(Color.Adaptive(Light, Dark));
@@ -25,13 +31,13 @@ public class AdaptiveColorTests
     [Fact]
     public void A_dark_background_draws_the_dark_colour()
     {
-        Assert.Contains("\x1b[38;2;221;238;255mab", Frame(true, Adaptive));
+        Has("\x1b[38;2;221;238;255mab", Frame(true, Adaptive));
     }
 
     [Fact]
     public void A_light_background_draws_the_light_colour()
     {
-        Assert.Contains("\x1b[38;2;17;34;51mab", Frame(false, Adaptive));
+        Has("\x1b[38;2;17;34;51mab", Frame(false, Adaptive));
     }
 
     [Fact]
@@ -46,9 +52,9 @@ public class AdaptiveColorTests
         var light = Frame(false, Adaptive, ColorProfile.Ansi256);
         var dark = Frame(true, Adaptive, ColorProfile.Ansi256);
         Assert.NotEqual(light, dark);
-        Assert.Contains("38;5;", light);
-        Assert.DoesNotContain("38;2;", light);
-        Assert.DoesNotContain("\x1b[", Frame(false, Adaptive, ColorProfile.NoColor).Replace("\x1b[1;1H", "").Replace("\x1b[0m", ""));
+        Has("38;5;", light);
+        Lacks("38;2;", light);
+        Lacks("\x1b[", Frame(false, Adaptive, ColorProfile.NoColor).Replace("\x1b[1;1H", "").Replace("\x1b[0m", ""));
     }
 
     [Fact]
@@ -63,7 +69,7 @@ public class AdaptiveColorTests
     public void Adaptive_background_and_border_colours_resolve_too()
     {
         var style = Style.Default.Background(Color.Adaptive(Light, Dark));
-        Assert.Contains("48;2;17;34;51", Frame(false, style));
+        Has("48;2;17;34;51", Frame(false, style));
         Assert.True(Style.Default.BorderForeground(Color.Adaptive(Light, Dark)).Resolve(false).BorderFg is TrueColor { R: 17 });
     }
 
@@ -75,7 +81,7 @@ public class AdaptiveColorTests
         var layout = LayoutEngine.Resolve(root, 2, 1);
         var ctx = new RenderContext(new Region(0, 0, 2, 1), theme, ColorProfile.TrueColor, layout, hasDarkBackground: false);
 
-        Assert.Contains("48;2;17;34;51", ctx.ToAnsiFrame());
+        Has("48;2;17;34;51", ctx.ToAnsiFrame());
     }
 
     [Fact]
@@ -140,7 +146,7 @@ public class AdaptiveColorTests
         var changed = ctx.ToAnsiFrame();
 
         Assert.NotEqual(first, changed);
-        Assert.Contains("38;2;17;34;51", changed);
+        Has("38;2;17;34;51", changed);
     }
 
     [Fact]
@@ -150,8 +156,8 @@ public class AdaptiveColorTests
         var light = new Renderer().Render(root, 6, 1, Theme.Default, ColorProfile.TrueColor, hasDarkBackground: false);
         var dark = new Renderer().Render(root, 6, 1, Theme.Default, ColorProfile.TrueColor, hasDarkBackground: true);
 
-        Assert.Contains("38;2;17;34;51", light.Content);
-        Assert.Contains("38;2;221;238;255", dark.Content);
+        Has("38;2;17;34;51", light.Content);
+        Has("38;2;221;238;255", dark.Content);
     }
 
     [Fact]
@@ -163,7 +169,7 @@ public class AdaptiveColorTests
 
         Assert.NotEqual(Draw(Theme.Adaptive, true), Draw(Theme.Adaptive, false));
         Assert.Equal(Draw(Theme.Default, true), Draw(Theme.Default, false));
-        Assert.DoesNotContain("\x1b[38", Draw(Theme.Default, true));
+        Lacks("\x1b[38", Draw(Theme.Default, true));
     }
 
     // ── How the app learns the background ─────────────────────────────

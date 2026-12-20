@@ -72,13 +72,15 @@ public readonly record struct CellColor(CellColorKind Kind, byte Index, byte R, 
     };
 }
 
-/// <summary>How a cell is drawn: colors, attributes and underline style.</summary>
+/// <summary>How a cell is drawn: colors, attributes, underline style and hyperlink.</summary>
+/// <param name="Link">The OSC 8 target the cell belongs to, or null. Left null by the ghostty host, which does not read it back.</param>
 public readonly record struct CellStyle(
     CellColor Foreground,
     CellColor Background,
     CellColor UnderlineColor,
     CellAttributes Attributes,
-    UnderlineStyle Underline)
+    UnderlineStyle Underline,
+    string? Link = null)
 {
     public static CellStyle Default => default;
 
@@ -91,6 +93,7 @@ public readonly record struct CellStyle(
         if (UnderlineColor != CellColor.Default) parts.Add($"ul-color {UnderlineColor}");
         if (Attributes != CellAttributes.None) parts.Add(Attributes.ToString());
         if (Underline != UnderlineStyle.None) parts.Add($"underline {Underline}");
+        if (Link is not null) parts.Add($"link {Link}");
         return string.Join(", ", parts);
     }
 }
@@ -144,6 +147,18 @@ public sealed class ScreenSnapshot
         Title = title;
         Modes = modes;
     }
+
+    /// <summary>What a cell's link is when only whether it has one is known: see <see cref="WithLinksAsPresence"/>.</summary>
+    public const string LinkPresent = "(link)";
+
+    /// <summary>
+    /// This snapshot with every link target replaced by <see cref="LinkPresent"/>, to compare
+    /// with a terminal that can say which cells are links but not where they lead.
+    /// </summary>
+    public ScreenSnapshot WithLinksAsPresence() => new(
+        Columns, Rows,
+        [.. Cells.Select(c => c.Style.Link is null ? c : c with { Style = c.Style with { Link = LinkPresent } })],
+        Cursor, CursorVisible, CursorShape, ActiveScreen, Title, Modes);
 
     public int Columns { get; }
 

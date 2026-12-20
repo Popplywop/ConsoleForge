@@ -270,7 +270,7 @@ public sealed class RenderContext : IRenderContext
             // One style lookup for the whole string. A single char keeps the per-char
             // cache: a gradient writes one char per style, and each style would otherwise
             // build a table it uses once.
-            var table = text.Length > 1 ? style.AsciiCells(ColorProfile) : null;
+            var table = text.Length > 1 && !style.HasLink ? style.AsciiCells(ColorProfile) : null;
             for (int i = 0; i < text.Length; i++)
             {
                 char ch = text[i];
@@ -676,6 +676,11 @@ public sealed class RenderContext : IRenderContext
         // different or no style follows.
         ReadOnlySpan<char> active = default;
 
+        // The hyperlink target currently open on the terminal (OSC 8); empty when none is.
+        // Unlike a style it never stays open across a cursor move or past the cells: a link
+        // that did would make whatever is drawn next, wherever, part of it.
+        ReadOnlySpan<char> activeLink = default;
+
         for (int r = 0; r < h; r++)
         {
             for (int c = 0; c < w; c++)
@@ -724,6 +729,11 @@ public sealed class RenderContext : IRenderContext
 
                 // Only emit cursor move if position is not the next expected column
                 bool needsMove = (r != lastEmittedRow) || (c != lastEmittedCol);
+                if (needsMove && activeLink.Length > 0)
+                {
+                    sb.Append(Hyperlink.Close);
+                    activeLink = default;
+                }
                 if (needsMove && relative)
                 {
                     AppendRelativeMove(sb, ref cursorRow, Region.Row + r, Region.Col + c);
@@ -739,7 +749,7 @@ public sealed class RenderContext : IRenderContext
 
                 // A style may stay open across the cursor move above: CUP and the relative
                 // moves erase and scroll nothing, and no cell emits anything but glyphs.
-                AppendCell(sb, cellContent, ref active);
+                AppendCell(sb, cellContent, ref active, ref activeLink);
                 lastEmittedRow = r;
 
                 // After emitting a wide glyph the hardware cursor is 2 columns ahead.
@@ -752,6 +762,7 @@ public sealed class RenderContext : IRenderContext
         // Nothing stays open past the cells: raw payloads and whatever the caller appends
         // next must not inherit a style.
         if (active.Length > 0) sb.Append(SgrReset);
+        if (activeLink.Length > 0) sb.Append(Hyperlink.Close);
 
         // ── Raw escape regions ─────────────────────────────────────────────────────
         // 1. Emit cleanup for payloads that are gone this frame, and for those that moved.
@@ -883,7 +894,48 @@ public sealed class RenderContext : IRenderContext
     /// </summary>
     internal static void AppendCell(StringBuilder sb, string cell, ref ReadOnlySpan<char> active)
     {
+        // A cell with a link goes out with it closed again, so a caller that does not track
+        // links cannot leave one open.
+        ReadOnlySpan<char> link = default;
+        AppendCell(sb, cell, ref active, ref link);
+        if (link.Length > 0) sb.Append(Hyperlink.Close);
+    }
+
+    /// <summary>
+    /// <see cref="AppendCell(StringBuilder, string, ref ReadOnlySpan{char})"/> that also merges
+    /// runs of one hyperlink. A linked cell is its inner cell between an OSC 8 open and close
+    /// (<see cref="Styling.Hyperlink"/>); the open goes out when the target changes, and the
+    /// close when a different target or an unlinked cell follows. The caller closes
+    /// <paramref name="activeLink"/> before moving the cursor and at the end of the frame.
+    /// </summary>
+    internal static void AppendCell(StringBuilder sb, string cell, ref ReadOnlySpan<char> active, ref ReadOnlySpan<char> activeLink)
+    {
         var span = cell.AsSpan();
+        ReadOnlySpan<char> link = default;
+
+        if (span.Length > Hyperlink.OpenPrefix.Length + Hyperlink.Close.Length
+            && span.StartsWith(Hyperlink.OpenPrefix.AsSpan()) && span.EndsWith(Hyperlink.Close.AsSpan()))
+        {
+            int st = span.IndexOf(Hyperlink.Terminator.AsSpan());
+            if (st >= Hyperlink.OpenPrefix.Length)
+            {
+                link = span[Hyperlink.OpenPrefix.Length..st];
+                span = span[(st + Hyperlink.Terminator.Length)..^Hyperlink.Close.Length];
+            }
+        }
+
+        if (!activeLink.SequenceEqual(link))
+        {
+            if (activeLink.Length > 0) sb.Append(Hyperlink.Close);
+            if (link.Length > 0)
+            {
+                sb.Append(Hyperlink.OpenPrefix);
+                sb.Append(link);
+                sb.Append(Hyperlink.Terminator);
+            }
+            activeLink = link;
+        }
+
         ReadOnlySpan<char> open = default;
         ReadOnlySpan<char> glyph = span;
         bool styled = false;

@@ -71,7 +71,7 @@ public sealed class SynchronizedOutputTests
         Assert.False(actual.Screen.GetMode(Mode));
         Assert.Equal(1, expected.SynchronizedUpdatesBegun);
         Assert.Equal(1, expected.SynchronizedUpdatesEnded);
-        var diffs = expected.Snapshot().Diff(actual.Snapshot());
+        var diffs = expected.Snapshot().WithLinksAsPresence().Diff(actual.Snapshot());
         Assert.True(diffs.Count == 0, string.Join("\n", diffs));
     }
 

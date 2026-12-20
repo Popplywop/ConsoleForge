@@ -54,6 +54,6 @@ public sealed class DifferentialTests
         c.Drive(actual);
         actual.Flush();
 
-        return expected.Snapshot().Diff(actual.Snapshot());
+        return expected.Snapshot().WithLinksAsPresence().Diff(actual.Snapshot());
     }
 }
