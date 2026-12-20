@@ -29,6 +29,12 @@ public sealed record TextInput : IFocusable
     public string Placeholder { get; init; } = "";
     /// <summary>Zero-based index of the cursor within <see cref="Value"/>.</summary>
     public int CursorPosition { get; init; }
+    /// <summary>
+    /// The fixed end of the selection, as an index into <see cref="Value"/> (the other end is
+    /// <see cref="CursorPosition"/>); null selects nothing. Drawn in reverse video while the
+    /// input has focus.
+    /// </summary>
+    public int? SelectionAnchor { get; init; }
     /// <summary>Visual style for the input text. Inherits theme base style when no properties are set.</summary>
     public Style Style { get; init; } = Style.Default;
     /// <summary>
@@ -65,14 +71,17 @@ public sealed record TextInput : IFocusable
     }
 
     /// <summary>
-    /// Show <paramref name="state"/>: its text and cursor, as a model holding a
+    /// Show <paramref name="state"/>: its text, cursor and selection, as a model holding a
     /// <see cref="TextInputState"/> stores them.
     /// </summary>
     /// <param name="state">The text and cursor to show.</param>
     /// <param name="placeholder">Placeholder shown when the text is empty.</param>
     /// <param name="style">Optional visual style override.</param>
     public TextInput(TextInputState state, string placeholder = "", Style? style = null)
-        : this(state.Value, placeholder, state.Cursor, style) { }
+        : this(state.Value, placeholder, state.Cursor, style)
+    {
+        SelectionAnchor = state.SelectionAnchor;
+    }
 
     /// <inheritdoc/>
     public IFocusable WithFocus(string key, bool hasFocus) =>
@@ -92,11 +101,11 @@ public sealed record TextInput : IFocusable
     /// </remarks>
     public (IFocusable Next, ICmd? Cmd) Update(KeyMsg key)
     {
-        var before = new TextInputState(Value, CursorPosition);
+        var before = new TextInputState(Value, CursorPosition, SelectionAnchor);
         var after = before.HandleKey(key);
         if (ReferenceEquals(after, before)) return (this, null);
 
-        return (this with { Value = after.Value, CursorPosition = after.Cursor }, null);
+        return (this with { Value = after.Value, CursorPosition = after.Cursor, SelectionAnchor = after.SelectionAnchor }, null);
     }
 
     // ── Render ───────────────────────────────────────────────────────────────
@@ -129,7 +138,24 @@ public sealed record TextInput : IFocusable
         }
 
         var display = Value.Length > 0 ? Value : Placeholder;
-        if (scroll == 0)
+        TextInputState? selection = HasFocus && Value.Length > 0
+            ? new TextInputState(Value, CursorPosition, SelectionAnchor)
+            : null;
+        if (selection is { HasSelection: true })
+        {
+            // Three runs, the middle one reversed, through the clip so a scrolled or
+            // overlong line is cut at the box the same way as below.
+            int start = selection.SelectionStart, end = selection.SelectionEnd;
+            int before = TextUtils.VisualWidth(selection.Value.AsSpan(0, start));
+            int inside = TextUtils.VisualWidth(selection.Value.AsSpan(start, end - start));
+            var clip = new SubRenderContext(ctx, new Region(textCol, region.Row, textWidth, 1));
+            int x = textCol - scroll;
+            var text = selection.Value;
+            if (start > 0) clip.Write(x, region.Row, text[..start], effectiveStyle);
+            clip.Write(x + before, region.Row, text[start..end], effectiveStyle.Reverse());
+            if (end < text.Length) clip.Write(x + before + inside, region.Row, text[end..], effectiveStyle);
+        }
+        else if (scroll == 0)
         {
             // Clip to region width (visual-width-aware for wide chars)
             ctx.Write(textCol, region.Row, TextUtils.TruncateToWidth(display, textWidth), effectiveStyle);

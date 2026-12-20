@@ -46,6 +46,13 @@ public sealed record TextArea : IFocusable
     public int CursorCol { get; init; }
 
     /// <summary>
+    /// The fixed end of the selection, as a row and a column into that row's line (the other
+    /// end is the cursor); null selects nothing. Drawn in reverse video while the area has
+    /// focus.
+    /// </summary>
+    public (int Row, int Col)? SelectionAnchor { get; init; }
+
+    /// <summary>
     /// First line index rendered. Used for vertical scrolling.
     /// The widget cannot maintain this — it has no viewport until render time — so a model
     /// updates it with <see cref="ComputeScrollRow"/> after storing the widget
@@ -100,14 +107,17 @@ public sealed record TextArea : IFocusable
     }
 
     /// <summary>
-    /// Show <paramref name="state"/>: its lines, cursor and line limit, as a model holding
+    /// Show <paramref name="state"/>: its lines, cursor, selection and line limit, as a model holding
     /// a <see cref="TextAreaState"/> stores them.
     /// </summary>
     /// <param name="state">The text and cursor to show.</param>
     /// <param name="scrollRow">First visible line; the state does not hold one.</param>
     /// <param name="style">Optional visual style override.</param>
     public TextArea(TextAreaState state, int scrollRow = 0, Style? style = null)
-        : this(state.Lines, state.CursorRow, state.CursorCol, scrollRow, state.MaxLines, style) { }
+        : this(state.Lines, state.CursorRow, state.CursorCol, scrollRow, state.MaxLines, style)
+    {
+        SelectionAnchor = state.SelectionAnchor;
+    }
 
     // ── Key handling ─────────────────────────────────────────────────────────
 
@@ -133,7 +143,7 @@ public sealed record TextArea : IFocusable
     /// </remarks>
     public (IFocusable Next, ICmd? Cmd) Update(KeyMsg key)
     {
-        var before = new TextAreaState(Lines, CursorRow, CursorCol, MaxLines);
+        var before = new TextAreaState(Lines, CursorRow, CursorCol, MaxLines, SelectionAnchor);
         var after = before.HandleKey(key);
         if (ReferenceEquals(after, before)) return (this, null);
 
@@ -142,6 +152,7 @@ public sealed record TextArea : IFocusable
             Lines = after.Lines,
             CursorRow = after.CursorRow,
             CursorCol = after.CursorCol,
+            SelectionAnchor = after.SelectionAnchor,
         }, null);
     }
 
@@ -170,6 +181,28 @@ public sealed record TextArea : IFocusable
     // ── Render ───────────────────────────────────────────────────────────────
 
     /// <summary>
+    /// One line that the selection touches: the text before it, the selected run in reverse
+    /// video, and the text after. A line the selection runs past the end of also gets one
+    /// reversed blank, so a selected line break shows.
+    /// </summary>
+    private static void WriteSelectedLine(
+        IRenderContext clip, int x, int row, string line, int lineIdx, TextAreaState selection, Style style)
+    {
+        var ((r1, c1), (r2, c2)) = (selection.SelectionStart, selection.SelectionEnd);
+        int start = lineIdx == r1 ? c1 : 0;
+        int end   = lineIdx == r2 ? c2 : line.Length;
+        int before = TextUtils.VisualWidth(line.AsSpan(0, start));
+        int inside = TextUtils.VisualWidth(line.AsSpan(start, end - start));
+
+        var reversed = style.Reverse();
+        if (start > 0) clip.Write(x, row, line[..start], style);
+        if (end > start) clip.Write(x + before, row, line[start..end], reversed);
+        if (end < line.Length) clip.Write(x + before + inside, row, line[end..], style);
+        if (lineIdx < r2)
+            clip.Write(x + TextUtils.VisualWidth(line), row, " ", reversed);
+    }
+
+    /// <summary>
     /// Renders visible lines into the allocated region.
     /// Lines outside <c>[ScrollRow, ScrollRow + height)</c> are not drawn.
     /// When focused, the cursor position is highlighted with reverse-video.
@@ -192,7 +225,12 @@ public sealed record TextArea : IFocusable
             cursorCol = TextUtils.VisualWidth(cursorLine.AsSpan(0, Math.Clamp(CursorCol, 0, cursorLine.Length)));
             scroll    = TextInput.HorizontalScroll(cursorCol, region.Width);
         }
-        var clipped = scroll > 0 ? new SubRenderContext(ctx, region) : ctx;
+
+        TextAreaState? selection = HasFocus
+            ? new TextAreaState(Lines, CursorRow, CursorCol, MaxLines, SelectionAnchor)
+            : null;
+        bool selecting = selection is { HasSelection: true };
+        var clipped = scroll > 0 || selecting ? new SubRenderContext(ctx, region) : ctx;
 
         for (var rowOffset = 0; rowOffset < region.Height; rowOffset++)
         {
@@ -205,7 +243,12 @@ public sealed record TextArea : IFocusable
             if (lineIdx >= Lines.Count) continue; // past end of document — blank row
 
             var line = Lines[lineIdx];
-            if (line.Length > 0)
+            if (selection is { HasSelection: true } sel
+                && lineIdx >= sel.SelectionStart.Row && lineIdx <= sel.SelectionEnd.Row)
+            {
+                WriteSelectedLine(clipped, region.Col - scroll, absRow, sel.Lines[lineIdx], lineIdx, sel, effectiveStyle);
+            }
+            else if (line.Length > 0)
             {
                 if (scroll == 0)
                     ctx.Write(region.Col, absRow, TextUtils.TruncateToWidth(line, region.Width), effectiveStyle);
