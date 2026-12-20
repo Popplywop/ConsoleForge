@@ -249,9 +249,9 @@ public class RegionReporterTests
 
         public IWidget View() => new Container(Axis.Vertical,
         [
-            new TextInput { FocusKey = "a", HasFocus = Focus.IsFocused("a") },
-            new TextInput { FocusKey = "b", HasFocus = Focus.IsFocused("b") },
-            new TextInput { FocusKey = "c", HasFocus = Focus.IsFocused("c") },
+            Focus.Bind(new TextInput(), "a"),
+            Focus.Bind(new TextInput(), "b"),
+            Focus.Bind(new TextInput(), "c"),
         ]);
     }
 

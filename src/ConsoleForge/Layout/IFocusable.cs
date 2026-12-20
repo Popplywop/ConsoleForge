@@ -20,4 +20,18 @@ public interface IFocusable : IWidget
     /// </summary>
     /// <param name="key">The key event delivered to the focused widget.</param>
     (IFocusable Next, ICmd? Cmd) Update(KeyMsg key);
+
+    /// <summary>
+    /// A copy with <see cref="FocusKey"/> and <see cref="HasFocus"/> set, of the same type as
+    /// this widget, so code that knows only the interface can set both. Return <c>this</c>
+    /// when neither changes.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="FocusState.Bind{T}"/> calls this to set both from the model's focus in one
+    /// call. A record implements it as
+    /// <c>this with { FocusKey = key, HasFocus = hasFocus }</c>.
+    /// </remarks>
+    /// <param name="key">The focus key.</param>
+    /// <param name="hasFocus">Whether the widget has focus.</param>
+    IFocusable WithFocus(string key, bool hasFocus);
 }

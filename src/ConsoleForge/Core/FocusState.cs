@@ -22,8 +22,7 @@ namespace ConsoleForge.Core;
 ///         _                                      => (this, null),
 ///     };
 ///
-///     public IWidget View() =>
-///         new TextInput(Name) { FocusKey = "name", HasFocus = Focus.IsFocused("name") };
+///     public IWidget View() => Focus.Bind(new TextInput(Name), "name");
 /// }
 /// </code>
 /// <para>Messages handled by <see cref="Handle"/>:</para>
@@ -63,6 +62,27 @@ public sealed record FocusState
 
     /// <summary>Whether <paramref name="key"/> has focus.</summary>
     public bool IsFocused(string key) => string.Equals(Focused, key, StringComparison.Ordinal);
+
+    /// <summary>
+    /// <paramref name="widget"/> with its <see cref="Layout.IFocusable.FocusKey"/> set to
+    /// <paramref name="key"/> and its <see cref="Layout.IFocusable.HasFocus"/> set from this
+    /// state, so the view names each key once: <c>Focus.Bind(new TextInput(Name), "name")</c>.
+    /// </summary>
+    /// <typeparam name="T">The widget's type, kept so its own properties stay reachable.</typeparam>
+    /// <param name="widget">The widget to bind.</param>
+    /// <param name="key">Its focus key.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The widget's <see cref="Layout.IFocusable.WithFocus"/> returned a different type.
+    /// </exception>
+    public T Bind<T>(T widget, string key) where T : Layout.IFocusable
+    {
+        ArgumentNullException.ThrowIfNull(widget);
+        ArgumentNullException.ThrowIfNull(key);
+        return widget.WithFocus(key, IsFocused(key)) is T bound
+            ? bound
+            : throw new InvalidOperationException(
+                $"{widget.GetType().Name}.WithFocus must return a {typeof(T).Name}.");
+    }
 
     /// <summary>
     /// Whether <see cref="Handle"/> takes <paramref name="msg"/>: a focus order, a click

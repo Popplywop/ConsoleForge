@@ -94,6 +94,12 @@ public sealed record Tabs : IFocusable
 
     // ── Key handling ─────────────────────────────────────────────────────────
 
+    /// <inheritdoc/>
+    public IFocusable WithFocus(string key, bool hasFocus) =>
+        HasFocus == hasFocus && string.Equals(FocusKey, key, StringComparison.Ordinal)
+            ? this
+            : this with { FocusKey = key, HasFocus = hasFocus };
+
     /// <summary>
     /// Left/Right arrows cycle tabs. Number keys 1–9 jump to a specific tab.
     /// </summary>

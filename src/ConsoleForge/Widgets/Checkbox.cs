@@ -95,6 +95,12 @@ public sealed record Checkbox : IFocusable
     }
 
     /// <inheritdoc/>
+    public IFocusable WithFocus(string key, bool hasFocus) =>
+        HasFocus == hasFocus && string.Equals(FocusKey, key, StringComparison.Ordinal)
+            ? this
+            : this with { FocusKey = key, HasFocus = hasFocus };
+
+    /// <inheritdoc/>
     public (IFocusable Next, ICmd? Cmd) Update(KeyMsg key)
     {
         if (key.Key is ConsoleKey.Spacebar or ConsoleKey.Enter)
