@@ -185,6 +185,12 @@ internal sealed record GraphicsReplyMsg(uint ImageId, string Message) : IMsg;
 /// </summary>
 internal sealed record WorkDrainedMsg : IMsg;
 
+/// <summary>
+/// A hot reload delta was applied: redraw with the current model. Never reaches the model:
+/// the loop handles it (see <c>App.HandleHotReload</c>).
+/// </summary>
+internal sealed record HotReloadMsg : IMsg;
+
 internal sealed record SequenceMsg(IMsg[] Messages) : IMsg;
 
 /// <summary>Triggers a re-render without changing model state (e.g., theme swap).</summary>
