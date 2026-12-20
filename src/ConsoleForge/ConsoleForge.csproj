@@ -14,7 +14,7 @@
 
     <!-- NuGet packaging -->
     <PackageId>ConsoleForge</PackageId>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
     <Authors>Popplywop</Authors>
     <Description>Elm-architecture TUI framework for .NET 10. Immutable model → pure update → declarative view. 14 built-in widgets, 6 themes, mouse support, Unicode-aware layout, composable IComponent sub-programs, and a double-buffered ANSI renderer with per-widget dirty tracking.</Description>
     <PackageTags>tui;terminal;console;elm;ui;widgets;ansi;bubbletea;ncurses;dotnet</PackageTags>
@@ -24,7 +24,8 @@
     <Copyright>Copyright © 2026 Popplywop</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v0.8.0: Layout: SizeConstraint.Percent and Ratio, and Container.Gap. Terminal control: Cmd.Exec hands the terminal to another process, Cmd.Suspend suspends on Ctrl+Z, terminal focus reporting (TerminalFocusChangedMsg), cursor shape and blink, Cmd.SetClipboard and Cmd.RequestClipboard over OSC 52, and underline styles (double, curly, dotted, dashed). A message filter on App.Run sees every message before Update. Spring, a pure damped-spring reducer for animation, and TraceLog.ToFile for tracing a running app. Frames send less, and a Kitty image that leaves the screen and returns is placed again instead of uploaded, with off-screen images capped at 64 MiB. BREAKING: App.Run gained two optional parameters (rebuild libraries compiled against 0.7.x).
+    <PackageReleaseNotes>v0.9.0: Less ceremony for small apps. Update returns Step, which converts from the old tuple and, on the optional Model base record, from the model itself; Init defaults to null. FocusState holds focus with the Tab order taken from the view, and FocusState.Bind sets FocusKey and HasFocus together. Loadable&lt;T&gt; holds async data and ignores stale replies. KeyMap binds keys to commands. New: Button, Container.Justify, Spinner.Ticks, and TextInput/TextArea/List constructors that take their reducer state. BREAKING: IModel.Update returns Step (bodies compile unchanged; rebuild libraries compiled against 0.8.x), and IFocusable gains WithFocus.
+        v0.8.0: Layout: SizeConstraint.Percent and Ratio, and Container.Gap. Terminal control: Cmd.Exec hands the terminal to another process, Cmd.Suspend suspends on Ctrl+Z, terminal focus reporting (TerminalFocusChangedMsg), cursor shape and blink, Cmd.SetClipboard and Cmd.RequestClipboard over OSC 52, and underline styles (double, curly, dotted, dashed). A message filter on App.Run sees every message before Update. Spring, a pure damped-spring reducer for animation, and TraceLog.ToFile for tracing a running app. Frames send less, and a Kitty image that leaves the screen and returns is placed again instead of uploaded, with off-screen images capped at 64 MiB. BREAKING: App.Run gained two optional parameters (rebuild libraries compiled against 0.7.x).
 
         v0.7.0: Inline mode: App.Run(..., viewport: Viewport.Inline()) draws the app in rows under the shell prompt instead of on the alternate screen, sized to content or fixed, and leaves its last frame in scrollback; Cmd.Println prints permanent lines above it. Styled spans: StyledText and TextBlock.Styled draw a sentence with mixed styles as one wrapping text, with List.StyledItems, Table.StyledRows and TextBlock.Wrap/Ellipsis. BREAKING: App.Run gained an optional parameter (rebuild libraries compiled against 0.6.x), and a Container with more content than room clips children in order instead of shrinking each in proportion.
 
