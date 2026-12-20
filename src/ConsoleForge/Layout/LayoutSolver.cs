@@ -285,6 +285,37 @@ internal static class LayoutSolver
     internal static int TotalGap(int gap, int count) => count > 1 ? gap * (count - 1) : 0;
 
     /// <summary>
+    /// The cells along the axis that resolved <paramref name="sizes"/> and their gaps leave
+    /// unclaimed: what <see cref="JustifyShift"/> places. Never negative.
+    /// </summary>
+    internal static int Leftover(ReadOnlySpan<int> sizes, int available, int gap)
+    {
+        int used = TotalGap(gap, sizes.Length);
+        foreach (var size in sizes) used += Math.Max(0, size);
+        return Math.Max(0, available - used);
+    }
+
+    /// <summary>
+    /// How far child <paramref name="index"/> of <paramref name="count"/> moves from where
+    /// packing at the start puts it, to place <paramref name="leftover"/> cells as
+    /// <paramref name="justify"/> says. Exact in integers: shifts never decrease, and the last
+    /// child under <see cref="Justify.End"/> or <see cref="Justify.SpaceBetween"/> ends on the
+    /// container's far edge.
+    /// </summary>
+    internal static int JustifyShift(Justify justify, int index, int count, int leftover)
+    {
+        if (leftover <= 0 || count == 0) return 0;
+        return justify switch
+        {
+            Justify.End          => leftover,
+            Justify.Center       => leftover / 2,
+            Justify.SpaceBetween => count > 1 ? (int)((long)index * leftover / (count - 1)) : 0,
+            Justify.SpaceAround  => (int)((2L * index + 1) * leftover / (2L * count)),
+            _                    => 0,
+        };
+    }
+
+    /// <summary>
     /// The fixed cell count for a constraint, or -1 when it should take a share of the free
     /// space instead.
     /// </summary>

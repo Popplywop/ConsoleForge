@@ -202,17 +202,17 @@ internal sealed record Box(string Title, Node Body, int Look = 0, bool Fit = fal
     public override string ToString() => $"new Box({Code.String(Title)}, {Body}, {Look}, {Code.Bool(Fit)})";
 }
 
-internal sealed record Stack(Axis Direction, Node[] Nodes, int Look = 0, bool Scrollable = false, int Scroll = 0, int Gap = 0) : Node
+internal sealed record Stack(Axis Direction, Node[] Nodes, int Look = 0, bool Scrollable = false, int Scroll = 0, int Gap = 0, int Justify = 0) : Node
 {
     public override IReadOnlyList<Node> Children => Nodes;
 
     public override Node WithChildren(Node[] children) => this with { Nodes = children };
 
     public override IWidget Build(IReadOnlyList<IWidget> panels) =>
-        new Container(Direction, BuildAll(panels), style: Looks[Look], scrollable: Scrollable) { ScrollOffset = Scroll, Gap = Gap };
+        new Container(Direction, BuildAll(panels), style: Looks[Look], scrollable: Scrollable) { ScrollOffset = Scroll, Gap = Gap, Justify = (ConsoleForge.Layout.Justify)Justify };
 
     public override string ToString() =>
-        $"new Stack(Axis.{Direction}, {Code.Array(Nodes)}, {Look}, {Code.Bool(Scrollable)}, {Scroll}, {Gap})";
+        $"new Stack(Axis.{Direction}, {Code.Array(Nodes)}, {Look}, {Code.Bool(Scrollable)}, {Scroll}, {Gap}, {Justify})";
 }
 
 internal sealed record Layers(Node[] Nodes) : Node

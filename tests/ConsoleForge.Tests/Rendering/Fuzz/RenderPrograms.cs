@@ -103,7 +103,8 @@ internal static class RenderPrograms
                     from scrollable in OneIn(3)
                     from scroll in Gen.Choose(0, 4)
                     from gap in Gen.Frequency((2, Gen.Constant(0)), (1, Gen.Choose(1, 2)))
-                    select (Node)new Stack(direction, nodes, look, scrollable, scrollable ? scroll : 0, gap);
+                    from justify in Gen.Frequency((2, Gen.Constant(0)), (1, Gen.Choose(1, 4)))
+                    select (Node)new Stack(direction, nodes, look, scrollable, scrollable ? scroll : 0, gap, justify);
         var layers = children.Select(nodes => (Node)new Layers(nodes));
         var dialog = from body in child
                      from width in Gen.Choose(0, 12)
@@ -209,7 +210,8 @@ internal static class RenderPrograms
             Stack s => [.. Without(s.Nodes).Select(n => s with { Nodes = n }),
                         .. Lower(s.Look).Select(l => s with { Look = l }),
                         .. Lower(s.Scroll).Select(o => s with { Scroll = o }),
-                        .. Lower(s.Gap).Select(g => s with { Gap = g })],
+                        .. Lower(s.Gap).Select(g => s with { Gap = g }),
+                        .. Lower(s.Justify).Select(j => s with { Justify = j })],
             Layers l => Without(l.Nodes).Select(n => l with { Nodes = n }),
             Dialog d => [.. Lower(d.Width).Select(w => d with { Width = w }),
                          .. Lower(d.Height).Select(h => d with { Height = h })],

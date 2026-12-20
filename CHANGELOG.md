@@ -35,6 +35,11 @@ marked **Breaking**.
   applies a `LoadResult<T>` only when it answers the latest request, so a slow old reply
   cannot overwrite a newer one, and a throwing fetch becomes a failed result. `Loading` and
   `Fetch` load at start without the first model and `Init` disagreeing on the request.
+- `Container.Justify` places the space children leave unclaimed: `Start` (the default),
+  `End`, `Center`, `SpaceBetween` or `SpaceAround`. Solved in `LayoutSolver`, so layout,
+  focus, hit-testing and render agree. Pushing a help line to the bottom no longer takes an
+  empty container as a spacer. Flex children take the leftover first, and a scrollable
+  container ignores it.
 
 ### Changed
 

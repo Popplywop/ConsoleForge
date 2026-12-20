@@ -90,6 +90,7 @@ public static class LayoutEngine
         bool scrollable   = container is IScrollableContainer { Scrollable: true };
         int scrollOffset  = scrollable ? ((IScrollableContainer)container).ScrollOffset : 0;
         int gap           = container.Gap;
+        var justify       = scrollable ? Justify.Start : container.Justify;
 
         // ── Fast-path gate: no padding on container, no margins on children ────────────
         bool hasPad = container is IWidget cwp && cwp.Style.HasPadding;
@@ -116,12 +117,14 @@ public static class LayoutEngine
                     var childClip = scrollable ? Intersect(region, clip ?? region) : clip;
                     int cursor = (isHorizontal ? region.Col : region.Row)
                                - (scrollable ? LayoutSolver.ClampScroll(scrollOffset, sizes, available, gap) : 0);
+                    int leftover = justify == Justify.Start ? 0 : LayoutSolver.Leftover(sizes, available, gap);
                     for (var i = 0; i < children.Count; i++)
                     {
                         int size = Math.Max(0, resolved[i]);
+                        int at   = cursor + LayoutSolver.JustifyShift(justify, i, children.Count, leftover);
                         Region childRegion = isHorizontal
-                            ? new Region(cursor, region.Row, size, region.Height)
-                            : new Region(region.Col, cursor, region.Width, size);
+                            ? new Region(at, region.Row, size, region.Height)
+                            : new Region(region.Col, at, region.Width, size);
                         cursor += size + gap;
                         Allocate(children[i], childRegion, target, childClip);
                     }
@@ -158,9 +161,11 @@ public static class LayoutEngine
             int cursor2 = (isHorizontal ? layout.Col : layout.Row)
                         - (scrollable ? LayoutSolver.ClampScroll(scrollOffset, sizes2, avail2, gap) : 0);
             int cross2 = isHorizontal ? layout.Height : layout.Width;
+            int leftover2 = justify == Justify.Start ? 0 : LayoutSolver.Leftover(sizes2, avail2, gap);
             for (var i = 0; i < children.Count; i++)
             {
                 int ts = Math.Max(0, resolved2[i]);
+                int at2 = cursor2 + LayoutSolver.JustifyShift(justify, i, children.Count, leftover2);
                 var cs = children[i].Style;
                 int mS = isHorizontal ? (cs.HasMargin ? cs.MarginLeft : 0) : (cs.HasMargin ? cs.MarginTop : 0);
                 int mE = isHorizontal ? (cs.HasMargin ? cs.MarginRight : 0) : (cs.HasMargin ? cs.MarginBottom : 0);
@@ -169,8 +174,8 @@ public static class LayoutEngine
                 int cm = Math.Max(0, ts - mS - mE), cc = Math.Max(0, cross2 - cS - cE);
                 int xS = (isHorizontal ? layout.Row : layout.Col) + cS;
                 Region childRegion = isHorizontal
-                    ? new Region(cursor2 + mS, xS, cm, cc)
-                    : new Region(xS, cursor2 + mS, cc, cm);
+                    ? new Region(at2 + mS, xS, cm, cc)
+                    : new Region(xS, at2 + mS, cc, cm);
                 cursor2 += ts + gap;
                 Allocate(children[i], childRegion, target, childClip2);
             }
