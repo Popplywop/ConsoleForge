@@ -913,7 +913,10 @@ public sealed class RenderContext : IRenderContext
         var span = cell.AsSpan();
         ReadOnlySpan<char> link = default;
 
+        // Every cell of a frame comes through here, so an unlinked one must cost no more than
+        // it did before links: a styled cell opens with ESC '[', a linked one with ESC ']'.
         if (span.Length > Hyperlink.OpenPrefix.Length + Hyperlink.Close.Length
+            && span[1] == ']'
             && span.StartsWith(Hyperlink.OpenPrefix.AsSpan()) && span.EndsWith(Hyperlink.Close.AsSpan()))
         {
             int st = span.IndexOf(Hyperlink.Terminator.AsSpan());
@@ -924,7 +927,7 @@ public sealed class RenderContext : IRenderContext
             }
         }
 
-        if (!activeLink.SequenceEqual(link))
+        if ((activeLink.Length | link.Length) != 0 && !activeLink.SequenceEqual(link))
         {
             if (activeLink.Length > 0) sb.Append(Hyperlink.Close);
             if (link.Length > 0)
