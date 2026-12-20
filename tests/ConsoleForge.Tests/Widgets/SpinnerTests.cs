@@ -19,4 +19,35 @@ public class SpinnerTests
         sim.Apply(new Renderer().Render(root, 7, 1, Theme.Dark, ColorProfile.TrueColor).Content);
         Assert.Equal("⠋ 中文|", sim.Lines[0]);
     }
+
+    // ── Ticks ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Ticks_WhileRunning_IsOneSubscriptionUnderTheKey()
+    {
+        var subs = Spinner.Ticks("spin", running: true);
+
+        Assert.Single(subs);
+        Assert.Equal("spin", subs[0].Key);
+    }
+
+    [Fact]
+    public void Ticks_WhenNotRunning_IsNothing_SoTheTimerStops()
+    {
+        Assert.Empty(Spinner.Ticks("spin", running: false));
+    }
+
+    [Fact]
+    public void Ticks_CarryTheKey_AndTheTime()
+    {
+        var at = new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
+        Assert.Equal(new SpinnerTickMsg("a", at), Spinner.TickFor("a")(at));
+    }
+
+    [Fact]
+    public void Ticks_ComposeWithOtherSubscriptions()
+    {
+        var all = Sub.Batch(Spinner.Ticks("one", true), Spinner.Ticks("two", false), Spinner.Ticks("three", true));
+        Assert.Equal(["one", "three"], all.Select(s => s.Key));
+    }
 }

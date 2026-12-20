@@ -43,6 +43,9 @@ marked **Breaking**.
 - `FocusState.Bind(widget, key)` sets a widget's `FocusKey` and its `HasFocus` from the
   state in one call and returns the widget's own type: `Focus.Bind(new TextInput(Name),
   "name")` in place of `{ FocusKey = "name", HasFocus = Focus.IsFocused("name") }`.
+- `Spinner.Ticks(key, running)`, the subscription that animates a spinner: a
+  `SpinnerTickMsg` with the key every 80 ms (or a given interval) while `running`, and none
+  otherwise. A spinner no longer needs its own tick message or interval constant.
 
 ### Changed
 

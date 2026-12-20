@@ -106,12 +106,21 @@ lets you replace the `CheckedChar` / `UncheckedChar` glyphs.
 
 `ProgressBar` reads `Value` against `Maximum` and can `ShowPercent`. `Spinner` takes the
 frame index — it does not animate itself, because nothing in a ConsoleForge app animates
-itself. Drive it from a `Cmd.Tick` or a `Sub.Interval`, as in
-[Commands and subscriptions](commands-and-subscriptions.md):
+itself. `Spinner.Ticks(key, running)` is the subscription that drives it: a
+`SpinnerTickMsg` every 80 ms while `running`, and nothing once it is false, so the timer
+stops with the work. The model keeps the frame:
 
 ```csharp
+public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() => Spinner.Ticks("spin", Items.IsLoading);
+
+// in Update:
+SpinnerTickMsg { Key: "spin" } => this with { Frame = Frame + 1 },
+
+// in View:
 new Spinner(Frame, label: "Loading")
 ```
+
+See [Commands and subscriptions](commands-and-subscriptions.md) for subscriptions in general.
 
 ## Structure
 

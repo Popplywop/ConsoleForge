@@ -610,6 +610,10 @@ a throwing fetch into a failed result; `Loading` with `Fetch` covers loading at 
 Finding 7, the spacer: `Container.Justify` from item 28 pushes a help line to the bottom
 with `Justify.SpaceBetween`. A `Spacer` widget and an `Auto` default for horizontal
 containers were not taken.
+Finding 8: `Spinner.Ticks(key, running)` returns the subscription and `SpinnerTickMsg` is
+the tick, so a spinner costs a frame field and one `Update` case. Keeping `ListState`'s
+count in step with the data, and caching a filtered view, were not taken: both are a line
+in the model, and a helper would hide which data the count follows.
 
 ### Correctness
 
