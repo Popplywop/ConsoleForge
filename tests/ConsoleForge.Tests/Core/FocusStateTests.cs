@@ -1,4 +1,6 @@
 using ConsoleForge.Core;
+using ConsoleForge.Layout;
+using ConsoleForge.Widgets;
 
 namespace ConsoleForge.Tests.Core;
 
@@ -144,5 +146,57 @@ public class FocusStateTests
 
         Assert.True(state.IsFocused("Name"));
         Assert.False(state.IsFocused("name"));
+    }
+
+    [Fact]
+    public void Bind_SetsTheKey_AndFocusFromTheState()
+    {
+        var state = Ordered("name", "name", "email");
+
+        TextInput name = state.Bind(new TextInput("x"), "name");
+        TextInput email = state.Bind(new TextInput("y"), "email");
+
+        Assert.Equal(("name", true, "x"), (name.FocusKey, name.HasFocus, name.Value));
+        Assert.Equal(("email", false, "y"), (email.FocusKey, email.HasFocus, email.Value));
+    }
+
+    [Fact]
+    public void Bind_ClearsFocus_ThatTheStateNoLongerGives()
+    {
+        var input = new TextInput { FocusKey = "a", HasFocus = true };
+        Assert.False(Ordered("b", "a", "b").Bind(input, "a").HasFocus);
+    }
+
+    [Fact]
+    public void Bind_ReturnsTheSameWidget_WhenNothingChanges()
+    {
+        var input = new TextInput { FocusKey = "a", HasFocus = true };
+        Assert.Same(input, Ordered("a", "a").Bind(input, "a"));
+    }
+
+    [Fact]
+    public void Bind_ThroughTheInterface_KeepsTheConcreteType()
+    {
+        IFocusable widget = new Checkbox("ok", false);
+        Assert.IsType<Checkbox>(Ordered("c", "c").Bind(widget, "c"));
+    }
+
+    [Fact]
+    public void Bind_Throws_WhenWithFocusChangesTheType()
+    {
+        Assert.Throws<InvalidOperationException>(() => new FocusState("a").Bind(new Shapeshifter(), "a"));
+    }
+
+    // A WithFocus that breaks its contract, to show Bind reports it rather than casting.
+    private sealed record Shapeshifter : IFocusable
+    {
+        public bool HasFocus { get; init; }
+        public string? FocusKey { get; init; }
+        public SizeConstraint Width { get; init; } = SizeConstraint.Flex(1);
+        public SizeConstraint Height { get; init; } = SizeConstraint.Flex(1);
+        public ConsoleForge.Styling.Style Style { get; init; } = ConsoleForge.Styling.Style.Default;
+        public void Render(IRenderContext ctx) { }
+        public (IFocusable Next, ICmd? Cmd) Update(KeyMsg key) => (this, null);
+        public IFocusable WithFocus(string key, bool hasFocus) => new TextInput { FocusKey = key, HasFocus = hasFocus };
     }
 }

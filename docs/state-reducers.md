@@ -112,11 +112,15 @@ sealed record Form(FocusState Focus, TextInputState Name, TextInputState Email) 
 
     public IWidget View() => new Container(Axis.Vertical,
     [
-        new TextInput(Name)  { FocusKey = "name",  HasFocus = Focus.IsFocused("name") },
-        new TextInput(Email) { FocusKey = "email", HasFocus = Focus.IsFocused("email") },
+        Focus.Bind(new TextInput(Name),  "name"),
+        Focus.Bind(new TextInput(Email), "email"),
     ]);
 }
 ```
+
+`Focus.Bind(widget, key)` sets the widget's `FocusKey` to `key` and its `HasFocus` from the
+state, through `IFocusable.WithFocus`, so the view names each key once. A custom focusable
+widget implements `WithFocus` as `this with { FocusKey = key, HasFocus = hasFocus }`.
 
 Start it with `new FocusState()` to focus the first key the first frame draws, or
 `new FocusState("email")` to pick one. Until the first `FocusOrderMsg` the order is empty

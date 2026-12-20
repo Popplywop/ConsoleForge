@@ -111,6 +111,12 @@ public sealed record TextArea : IFocusable
 
     // ── Key handling ─────────────────────────────────────────────────────────
 
+    /// <inheritdoc/>
+    public IFocusable WithFocus(string key, bool hasFocus) =>
+        HasFocus == hasFocus && string.Equals(FocusKey, key, StringComparison.Ordinal)
+            ? this
+            : this with { FocusKey = key, HasFocus = hasFocus };
+
     /// <summary>
     /// Process a key event and return the edited widget. The model stores what this
     /// returns; nothing is dispatched.

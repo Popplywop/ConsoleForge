@@ -40,6 +40,9 @@ marked **Breaking**.
   focus, hit-testing and render agree. Pushing a help line to the bottom no longer takes an
   empty container as a spacer. Flex children take the leftover first, and a scrollable
   container ignores it.
+- `FocusState.Bind(widget, key)` sets a widget's `FocusKey` and its `HasFocus` from the
+  state in one call and returns the widget's own type: `Focus.Bind(new TextInput(Name),
+  "name")` in place of `{ FocusKey = "name", HasFocus = Focus.IsFocused("name") }`.
 
 ### Changed
 
@@ -50,6 +53,10 @@ marked **Breaking**.
   the result by name or deconstructs it; `.Item1` and `.Item2` are gone. A library
   compiled against 0.8.x must be rebuilt. `[DispatchUpdate]` emits the new signature and
   takes handlers returning either.
+- **Breaking:** `IFocusable` has a new member, `WithFocus(string key, bool hasFocus)`, which
+  returns a copy with both set; the built-in widgets implement it, and `FocusState.Bind`
+  calls it. A custom focusable widget adds one line:
+  `public IFocusable WithFocus(string key, bool hasFocus) => this with { FocusKey = key, HasFocus = hasFocus };`.
 - The TodoApp sample keeps a `TextInputState` and a `ListState` in its model instead of a
   `TextInput` widget, takes its help bar from its key bindings, and pastes into the
   draft: 121 lines where it had 159. Samples get copied, and it taught the older style.

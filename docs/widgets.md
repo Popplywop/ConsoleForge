@@ -35,9 +35,14 @@ treats `Auto` as `Flex(1)`. See [Layout](layout.md).
 ## Focus
 
 `TextInput`, `TextArea`, `List`, `Checkbox` and `Tabs` implement `IFocusable`. They carry a
-`HasFocus` flag, but **you never set it**: the framework tracks which widget holds focus and
-pushes the index into your model as a `FocusIndexChangedMsg`. Give a widget a stable
-`FocusKey` when the tree changes shape between frames and you need focus to survive.
+`HasFocus` flag, which draws them focused, and a `FocusKey`, which a click reports back as
+`FocusRequestedMsg`. Which key has focus is model state: keep a `FocusState` and build each
+widget through it, `Focus.Bind(new TextInput(Name), "name")`, which sets both. See
+[State reducers](state-reducers.md).
+
+A custom focusable widget implements `Update(KeyMsg)` and
+`WithFocus(string key, bool hasFocus)`; for a record the second is
+`this with { FocusKey = key, HasFocus = hasFocus }`.
 
 ## Text
 

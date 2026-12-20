@@ -74,6 +74,12 @@ public sealed record TextInput : IFocusable
     public TextInput(TextInputState state, string placeholder = "", Style? style = null)
         : this(state.Value, placeholder, state.Cursor, style) { }
 
+    /// <inheritdoc/>
+    public IFocusable WithFocus(string key, bool hasFocus) =>
+        HasFocus == hasFocus && string.Equals(FocusKey, key, StringComparison.Ordinal)
+            ? this
+            : this with { FocusKey = key, HasFocus = hasFocus };
+
     /// <summary>
     /// Apply one key press to <see cref="Value"/> and <see cref="CursorPosition"/> and
     /// return the edited widget — this instance is never mutated, so the model must store

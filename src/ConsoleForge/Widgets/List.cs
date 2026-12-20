@@ -121,6 +121,12 @@ public sealed record List : IFocusable
         int paddingRight = 0)
         : this(items, state.SelectedIndex, style, selectedItemStyle, paddingLeft, paddingRight, state.ScrollOffset) { }
 
+    /// <inheritdoc/>
+    public IFocusable WithFocus(string key, bool hasFocus) =>
+        HasFocus == hasFocus && string.Equals(FocusKey, key, StringComparison.Ordinal)
+            ? this
+            : this with { FocusKey = key, HasFocus = hasFocus };
+
     // ── Key handling ─────────────────────────────────────────────────────────
     /// <inheritdoc/>
     /// <remarks>

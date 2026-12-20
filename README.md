@@ -599,13 +599,15 @@ sealed record Form(FocusState Focus, TextInputState Name, TextInputState Email) 
 
     public IWidget View() => new Container(Axis.Vertical,
     [
-        new TextInput(Name)  { FocusKey = "name",  HasFocus = Focus.IsFocused("name") },
-        new TextInput(Email) { FocusKey = "email", HasFocus = Focus.IsFocused("email") },
+        Focus.Bind(new TextInput(Name),  "name"),
+        Focus.Bind(new TextInput(Email), "email"),
     ]);
 }
 ```
 
-`Handle` takes Tab, Shift+Tab, `FocusRequestedMsg` from a click, and `FocusOrderMsg`.
+`Bind` sets a widget's `FocusKey` and its `HasFocus` from the state in one call, so each
+key is named once in the view. `Handle` takes Tab, Shift+Tab, `FocusRequestedMsg` from a
+click, and `FocusOrderMsg`.
 `new FocusState()` focuses the first key drawn; `new FocusState("email")` picks one. If the
 focused widget leaves the view, focus moves to the key now in its place.
 
