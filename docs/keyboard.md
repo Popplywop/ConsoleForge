@@ -76,6 +76,72 @@ public static class EditorKeys
 A disabled binding matches nothing and is left out of the help. When the help does not fit
 its width, entries are dropped from the end and replaced by `…`.
 
+## A command palette
+
+`CommandPaletteState` turns a `KeyMap` into a searchable list of what the keys do. Like every
+reducer here it is a value in your model: you open it, route keys to it while it is open, and
+draw it with `CommandPalette`, usually inside a `Modal`. There is no overlay and no state in
+the widget.
+
+<!-- doccheck: snippet -->
+```csharp
+public sealed record SaveMsg : IMsg;
+
+public sealed record Editor(bool IsDirty = true, bool Saved = false, CommandPaletteState? Palette = null) : IModel
+{
+    static readonly KeyBinding OpenPalette = new("ctrl+p", "commands", KeyPattern.WithCtrl(ConsoleKey.P));
+    static readonly KeyBinding Save = new("ctrl+s", "save", KeyPattern.WithCtrl(ConsoleKey.S));
+    static readonly KeyBinding Quit = new("q", "quit", KeyPattern.OfChar('q'));
+
+    // The palette lists what this map lists: a disabled or undescribed binding is left out.
+    KeyMap Keys => new KeyMap()
+        .On(Save with { Enabled = IsDirty }, () => new SaveMsg())
+        .On(Quit, Cmd.Quit());
+
+    public Step Update(IMsg msg)
+    {
+        // While it is open the palette takes every key. Enter hands back the command the
+        // chosen key would have run, and Next is null once it has closed.
+        if (Palette is { } palette && msg is KeyMsg k)
+        {
+            var (next, cmd) = palette.Handle(k);
+            return (this with { Palette = next }, cmd);
+        }
+
+        if (msg is KeyMsg open && OpenPalette.Matches(open))
+            return (this with { Palette = CommandPaletteState.From(Keys) }, null);
+
+        if (Keys.Command(msg) is { } command) return (this, command);
+        if (Keys.Handle(msg) is { } action) msg = action;
+        return msg is SaveMsg ? (this with { Saved = true, IsDirty = false }, null) : (this, null);
+    }
+
+    public IWidget View()
+    {
+        var screen = new TextBlock(Saved ? "saved" : "edit me");
+        return Palette is { } p
+            ? new ZStack([screen, new Modal(
+                title: " Commands ",
+                body: new CommandPalette(p),
+                dialogWidth: 44,
+                dialogHeight: p.Selection.ViewportHeight + 3)])   // border, query row, rows
+            : screen;
+    }
+}
+```
+
+- **What is listed.** The bindings registered through the `KeyBinding` overloads of `KeyMap`
+  (`KeyMap.Actions`) that are enabled and have a non-blank description, in registration order.
+  For commands with no key, build the state from `CommandPaletteEntry` values instead.
+- **Matching.** The query is split on whitespace; an entry matches when every word occurs,
+  ignoring case, in its description or its key label. Matches stay in registration order, so the
+  list does not reshuffle as you type, and the highlight returns to the first match.
+- **Keys.** Up, Down, PageUp and PageDown move the highlight, Enter chooses, Escape closes,
+  and everything else edits the query as `TextInputState` does.
+- **Choosing** returns the command the key itself would have run and closes the palette. A
+  binding on a message factory yields a command delivering that message; one whose factory
+  takes the `KeyMsg` is handed a key synthesized from the binding's first pattern.
+
 ## The Kitty keyboard protocol
 
 Where the terminal supports the

@@ -673,6 +673,13 @@ same message or command the key would have.
 **Decided (2026-12-20):** model-owned, as every other reducer: the app keeps the state,
 binds the key that opens it and draws it in `View`. No framework overlay.
 
+**Landed (Unreleased):** `CommandPaletteState.From(keys)` lists the bindings registered with a
+`KeyBinding` that are enabled and have a description, in registration order; the query's words
+must each appear in the description or key label, and matches keep their order rather than
+being ranked, so the list does not reshuffle while typing. `KeyMap.Actions` pairs each binding
+with the command its key runs, built only when read; a handler that takes the `KeyMsg` gets one
+made from the binding's first pattern. The `CommandPalette` widget draws the query and the rows.
+
 ### Later
 
 Ideas weighed on 2026-12-20 alongside items 40–42 and parked. Each would be its own item
