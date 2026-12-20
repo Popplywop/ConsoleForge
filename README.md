@@ -11,7 +11,7 @@ Built for developers who want the predictability of Bubble Tea in C#: no mutable
 ## Features
 
 - **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy — on a `Model` record, just `this with { … }`. `View` is pure.
-- **16 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar
+- **17 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar
 - **Inline mode** — `Viewport.Inline()` draws a few rows under the shell prompt instead of taking the screen, sized to content, and `Cmd.Println` prints permanent lines above them.
 - **6 named themes** — Dark, Light, Dracula, Nord, Monokai, Tokyo Night. Switch at runtime with one message.
 - **Mouse support** — SGR 1006 extended mouse tracking. Click-to-focus, scroll wheel, button/motion events.
@@ -74,6 +74,7 @@ sealed record HelloModel(int Count = 0) : Model
 | `List` | Scrollable list with selection highlight. Virtualized — only visible rows render. Delegates to `ListState`. |
 | `Table` | Columnar data with headers, selection, separators. Virtualized scrolling. |
 | `Checkbox` | Toggle `[✓] Label` / `[ ] Label`. Customizable indicator characters. |
+| `Button` | `[ Label ]` carrying the message it sends. Enter or Space returns it as a command. |
 | `Tabs` | Tab bar + body content. Left/Right arrows, number keys 1–9. |
 | `ProgressBar` | Horizontal fill bar with optional percentage label. |
 | `Spinner` | Animated spinner with braille, ASCII, and arc frame sets. |
@@ -776,7 +777,7 @@ src/ConsoleForge/
   Terminal/   ITerminal, AnsiTerminal, AnsiTerminalOptions, InputDecoder, StdinReader,
               TerminalCapabilities, TerminalProbe, KittyProtocol, Termios (Unix),
               WindowsConsole
-  Widgets/    TextBlock, TextInput, TextArea, List, Table, Checkbox, Tabs,
+  Widgets/    TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs,
               ProgressBar, Spinner, BorderBox, Container, Modal, ZStack,
               ImageWidget, HorizontalShelf, HelpBar
 

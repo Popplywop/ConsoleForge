@@ -17,6 +17,7 @@ All sixteen ship in `ConsoleForge.Widgets`, except the state reducers, which liv
 | `List` | A vertical list of strings with a selection. | |
 | `Table` | Columns and rows with a selected row. | |
 | `Checkbox` | A labelled on/off box. | |
+| `Button` | `[ Label ]` that sends a message when pressed. | yes |
 | `Tabs` | A row of labels with one active. | |
 | `ProgressBar` | A proportion of a whole. | |
 | `Spinner` | Work is happening, length unknown. | yes |
@@ -34,7 +35,7 @@ treats `Auto` as `Flex(1)`. See [Layout](layout.md).
 
 ## Focus
 
-`TextInput`, `TextArea`, `List`, `Checkbox` and `Tabs` implement `IFocusable`. They carry a
+`TextInput`, `TextArea`, `List`, `Checkbox`, `Button` and `Tabs` implement `IFocusable`. They carry a
 `HasFocus` flag, which draws them focused, and a `FocusKey`, which a click reports back as
 `FocusRequestedMsg`. Which key has focus is model state: keep a `FocusState` and build each
 widget through it, `Focus.Bind(new TextInput(Name), "name")`, which sets both. See
@@ -101,6 +102,21 @@ fixed `Width`; leave the width at `0` and the column shares what is left.
 
 `Tabs` takes `Labels` and an `ActiveIndex`. `Checkbox` takes a `Label` and `IsChecked`, and
 lets you replace the `CheckedChar` / `UncheckedChar` glyphs.
+
+`Button` takes a `Label` and the `Message` it sends. It has no state, so a model builds it in
+`View` rather than storing it, and handles the press in `Update` with `Button.Presses`,
+which is true for Enter or Space — the same keys `Button.Update` answers with
+`Cmd.Msg(Message)`:
+
+```csharp
+KeyMsg k when Focus.IsFocused("submit") && Button.Presses(k) => Submit(),
+// in View:
+Focus.Bind(new Button("Submit", new SubmitMsg()), "submit")
+```
+
+It sizes to `[ Label ]` (`Width` is `Auto`) and is one row tall, so a row of buttons in a
+horizontal `Container` takes only the width they need. A click focuses it, as for any keyed
+widget.
 
 ## Progress
 
