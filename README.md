@@ -77,7 +77,9 @@ dotnet watch run
 
 Only edits the runtime can apply in place keep the model. A "rude edit" — a new record field, a
 changed type, a changed signature — makes `dotnet watch` restart the process, and the model starts over.
-Outside `dotnet watch` the handler never fires.
+Outside `dotnet watch` the handler never fires. `dotnet watch` prints a "changes applied" line into
+the same terminal; the app draws its frame again a second later to cover it, or run
+`dotnet watch --quiet run` to keep that line out.
 
 ## Widgets
 

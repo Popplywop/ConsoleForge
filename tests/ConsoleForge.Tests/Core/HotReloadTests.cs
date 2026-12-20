@@ -4,6 +4,7 @@ using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Testing;
 using ConsoleForge.Widgets;
+using Microsoft.Extensions.Time.Testing;
 
 namespace ConsoleForge.Tests.Core;
 
@@ -48,6 +49,29 @@ public class HotReloadTests
         // A diff against an unchanged frame would write nothing; the text again means a full redraw.
         Assert.True(WritesContaining(terminal, "hello reload") > drawn, "the frame was not redrawn in full");
         Assert.Contains("hello reload", terminal.ScreenContent);
+
+        terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
+        await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task UpdateApplication_RedrawsAgain_AfterDotnetWatchHasPrintedItsLine()
+    {
+        // dotnet watch writes "changes applied" to the terminal just after the delta, which
+        // scrolls the frame drawn for it; the second redraw puts the frame back.
+        var time = new FakeTimeProvider();
+        var terminal = new VirtualTerminal(30, 4);
+        var run = App.Run(new Model(new ConcurrentQueue<IMsg>()), terminal, Theme.Dark, timeProvider: time);
+        await terminal.WaitForFrames(1);
+
+        HotReload.UpdateApplication(null);
+        var frames = terminal.FramesFlushed;
+        await terminal.WaitForFrames(frames);
+        var drawn = WritesContaining(terminal, "hello reload");
+
+        time.Advance(App.HotReloadSettle);
+        await terminal.WaitForFrames(terminal.FramesFlushed + 1);
+        Assert.True(WritesContaining(terminal, "hello reload") > drawn, "no second full redraw after the settle time");
 
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
         await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
