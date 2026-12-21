@@ -774,11 +774,11 @@ record GalleryModel(
                 body: new TextInput(Input1.Value, Input1.Placeholder, Input1.CursorPosition) { HasFocus = true },
                 style: PageBorder);
 
-            var label2 = new TextBlock("Input 2 (pre-filled):",
+            var label2 = new TextBlock("Input 2 (pre-filled, MaskChar = '•', as a password field):",
                 style: T.Warning());
 
             var inputBox2 = new BorderBox(
-                body: new TextInput(Input2.Value, Input2.Placeholder, Input2.CursorPosition) { HasFocus = false },
+                body: new TextInput(Input2.Value, Input2.Placeholder, Input2.CursorPosition) { HasFocus = false, MaskChar = '•' },
                 style: PageBorder);
 
             var lengths = new TextBlock(

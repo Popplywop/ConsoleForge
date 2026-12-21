@@ -88,8 +88,8 @@ the same terminal; the app draws its frame again a second later to cover it, or 
 | Widget | Description |
 |--------|-------------|
 | `TextBlock` | Text display with word-wrap. Supports `\n`, padding, alignment, and styled spans (`StyledText`). |
-| `TextInput` | Single-line input with cursor, word jumps, and grapheme-aware editing. Delegates to `TextInputState`. |
-| `TextArea` | Multi-line editor with cursor navigation, line splitting, and scroll. Delegates to `TextAreaState`. |
+| `TextInput` | Single-line input with cursor, word jumps, and grapheme-aware editing. Delegates to `TextInputState`. `MaskChar` draws a password field. |
+| `TextArea` | Multi-line editor with cursor navigation, line splitting, and scroll. Delegates to `TextAreaState`. `LineNumbers` and `GutterMarkers` add a gutter. |
 | `List` | Scrollable list with selection highlight. Virtualized — only visible rows render. Delegates to `ListState`. |
 | `Table` | Columnar data with headers, selection, separators. Virtualized scrolling, sideways too: a cell cursor and columns sized to content. Built from a `TableState`. |
 | `Checkbox` | Toggle `[✓] Label` / `[ ] Label`. Customizable indicator characters. |
@@ -309,6 +309,19 @@ var keyword = Style.Default.Foreground(Color.Cyan).Bold();
 string text = string.Join('\n', Lines);
 var spans = new List<(int Start, int Length, Style Style)> { (0, 6, keyword) }; // from your tokenizer
 new TextArea(Lines) { StyledLines = StyledText.Lines(text, spans) };
+```
+
+`TextArea.LineNumbers` adds a gutter with each line's number (lines scrolled off the top keep
+theirs), and `GutterMarkers`, a map from line index to a one-column `StyledText`, puts a
+breakpoint or error mark beside chosen lines. The gutter takes `GutterWidth` columns off the
+left; the cursor, sideways scroll and selection work in the rest. `TextInput.MaskChar` draws a
+password field: one mask character per grapheme, with the real text still in `Value`. The widget
+never copies to the clipboard, so leave Ctrl+C unbound (and cut with `DeleteSelection()`) on a
+masked field.
+
+```csharp
+new TextInput(Password, "password") { MaskChar = '*' };
+new TextArea(Lines) { LineNumbers = true, GutterMarkers = new Dictionary<int, StyledText> { [3] = StyledText.Of("!") } };
 ```
 
 ## Mouse Support

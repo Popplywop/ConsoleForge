@@ -68,6 +68,44 @@ constructs work) and `StyledText.Lines(text, spans)` builds from absolute-offset
 whose styled text differs from `Lines[i]` is drawn plain. The selection is still reversed over
 the colours.
 
+### Password fields
+
+`TextInput.MaskChar` draws one mask character per grapheme instead of the text. `Value` still
+holds the real text and editing is unchanged. The cursor, selection and sideways scroll count
+mask columns, so an emoji or a wide glyph is one `*`; an empty field still shows its
+placeholder.
+
+```csharp
+new TextInput(Password, "password") { MaskChar = '*' }
+```
+
+The widget never writes to the clipboard (`Update` returns no command, and `TextInputState`
+leaves Ctrl+C and Ctrl+X unbound). A model that binds them to `Copy()` and `Cut()` would put
+the password on the clipboard in clear: for a masked field leave Ctrl+C unbound, and bind
+Ctrl+X to `DeleteSelection()`.
+
+### Line numbers and markers
+
+`TextArea.LineNumbers` adds a gutter at the left with each line's number, so lines scrolled off
+the top by `ScrollRow` keep their real numbers. `TextArea.GutterMarkers` is a
+`IReadOnlyDictionary<int, StyledText>` from a zero-based line index to a one-column marker (a
+breakpoint, an error): plain data in the model, replaced when the markers change. A non-null
+map reserves the marker column even when empty, so the text does not shift as markers appear.
+`GutterStyle` (faint by default) styles the numbers.
+
+```csharp
+var errors = new Dictionary<int, StyledText>
+{
+    [3] = StyledText.Of(new StyledSpan("●", Style.Default.Foreground(Color.Red))),
+};
+new TextArea(Lines) { LineNumbers = true, GutterMarkers = errors };
+```
+
+The gutter takes `GutterWidth` columns (marker column, digits of the line count, one space) off
+the left of the area; the text, the sideways scroll and the cursor work in what remains. A model
+that maps a mouse click to a column subtracts `GutterWidth` from the click's offset in the area.
+With neither property set there is no gutter and the area draws as before.
+
 ### The cursor's shape
 
 A widget that places the terminal's cursor can also shape it. `CursorDescriptor` takes a

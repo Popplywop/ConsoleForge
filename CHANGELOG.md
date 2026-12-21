@@ -23,6 +23,21 @@ marked **Breaking**.
   The widgets hold no state, so `TextInput` and `TextArea` do not undo by themselves: keep the
   state in the model. An app that binds Ctrl+Z to `Cmd.Suspend` and also forwards keys to an
   editor now has both happen; handle it before the editor.
+- `TextInput.MaskChar`, which draws one mask character per grapheme instead of the text, for
+  password fields (found building Kiln, a SQL Server TUI). `Value` still holds the real text;
+  the cursor, selection and sideways scroll count mask columns, so a wide glyph or an emoji is
+  one mask, and the placeholder still shows when empty. The widget never emits a clipboard
+  command and `TextInputState.HandleKey` leaves Ctrl+C and Ctrl+X unbound, so nothing copies
+  the text out unless the model binds `Copy()` or `Cut()`: for a masked field leave Ctrl+C
+  unbound and cut with `DeleteSelection()`. Unmasked rendering is unchanged and allocates
+  nothing more.
+- `TextArea.LineNumbers`, `GutterMarkers` and `GutterStyle`: an opt-in gutter at the left with
+  each line's number (a scrolled-off line keeps its real one) and, from `GutterMarkers`, a
+  one-column `StyledText` per chosen zero-based line, for breakpoints or errors. A non-null
+  marker map reserves its column even when empty. `GutterWidth` reports the columns taken, for
+  a model mapping a click to a column; the text, sideways scroll, cursor, selection and
+  `StyledLines` all work in what is left. Off by default, and then rendering is unchanged and
+  allocates nothing more.
 - `TextArea.StyledLines`, one `StyledText` per line, drawn in place of the plain text: syntax
   highlighting that stays in the model. An app tokenizes the whole text in `Update` when it
   changes and keeps the result; the widget draws it with the selection still reversed over it
