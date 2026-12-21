@@ -718,6 +718,8 @@ when picked up.
   The Gallery, generalised to the app's own screens.
 - **`dotnet new` templates.** An app (`Model`, `KeyMap`, `HelpBar`, a test project) and a
   component. The first fifty lines are where item 39 found most of the ceremony.
+  *Partly landed:* `ConsoleForge.Templates` ships the app template (`consoleforge`, with
+  `--inline`); the test project and the component template remain.
 - **Roslyn analyzers.** A widget stored in the model, `Console.Write` anywhere, a model
   mutated in place, side effects in `Render`, a focusable with no `FocusKey` in an app that
   keeps a `FocusState` — each with a code fix where one exists.

@@ -11,6 +11,11 @@ marked **Breaking**.
 
 ### Added
 
+- `ConsoleForge.Templates`, a `dotnet new` template pack. `dotnet new install ConsoleForge.Templates`,
+  then `dotnet new consoleforge -n MyApp` makes a small app (a `Model`, a `KeyMap`, a `List` over
+  a `ListState`, a `HelpBar`) that runs with `dotnet run`; `--inline` makes the same app draw under
+  the shell prompt with `Viewport.Inline()`. The generated project references the ConsoleForge
+  version the template was packed with. Published with the other packages.
 - Hot reload keeps the model: under `dotnet watch`, after an edit is applied every running
   `App` draws `View(model)` again with the model it holds, so a change to `View`, `Update` or
   a widget's `Render` shows without a restart or losing state. No app code. It redraws once

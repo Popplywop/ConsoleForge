@@ -5,6 +5,24 @@
 - .NET 10 SDK or later
 - A terminal that supports ANSI escape sequences (Windows Terminal, iTerm2, Kitty, Alacritty, GNOME Terminal, …)
 
+## Templates
+
+The fastest start is the project template:
+
+```bash
+dotnet new install ConsoleForge.Templates
+dotnet new consoleforge -n MyApp
+cd MyApp
+dotnet run
+```
+
+It makes a small app with a `Model`, a `KeyMap`, a `List` and a `HelpBar`; arrow keys move, `q` or Ctrl+C
+quits. Add `--inline` (`dotnet new consoleforge -n MyApp --inline`) for an app that draws in a few rows
+under the shell prompt instead of on the alternate screen. The project references the ConsoleForge version
+the template was packed with, so installing a newer template pack gives newer apps.
+
+The rest of this page builds the same kind of app by hand.
+
 ## Install
 
 ```bash
