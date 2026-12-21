@@ -665,6 +665,14 @@ state plus a `Cmd.SetClipboard` for the selected text (no command when nothing i
 `var (state, cmd) = Filter.Copy();`, then return `cmd` from `Update`; see
 [docs/state-reducers.md](docs/state-reducers.md) for a full binding.
 
+Both text reducers undo: Ctrl+Z is `Undo()`, Ctrl+Y and Ctrl+Shift+Z are `Redo()`, handled by
+`HandleKey`. A run of typed characters (or Backspaces, or Deletes) is one step, a cursor move,
+newline, paste or cut ends it, and undo restores the cursor and selection too. History is
+bounded (`MaxUndo`, 100 by default) and stores only the changed text per step, so a 3000-line
+document costs no more per keystroke than a short one. `CanUndo`, `CanRedo`, `Undo()`, `Redo()`
+and `ClearHistory()` are there for menus and for loading a file; see
+[docs/state-reducers.md](docs/state-reducers.md#undo-and-redo).
+
 `Cursor` is an index into `Value`, always on a grapheme cluster boundary — an emoji or
 an accented letter moves and deletes as one unit, and a `with` expression that would
 leave the cursor mid-cluster is normalised instead. It is not a column: a wide glyph is

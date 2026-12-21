@@ -98,6 +98,48 @@ first and last line. `Insert` replaces a selection, and Enter replaces it with a
 (and does nothing at `MaxLines` when that would leave the selection half removed). `Copy()`,
 `Cut()` and `SelectAll()` behave as in `TextInputState`.
 
+## Undo and redo
+
+`TextInputState` and `TextAreaState` keep their own undo history, so Ctrl+Z needs no extra
+code: `HandleKey` binds Ctrl+Z to `Undo()` and Ctrl+Y or Ctrl+Shift+Z to `Redo()`. (A terminal
+only reports Ctrl+Shift+Z when it speaks the Kitty keyboard protocol or something like it;
+Ctrl+Y works everywhere.) The history lives inside the state record, so it is part of your model
+and a copy of the model has its own.
+
+```csharp
+KeyMsg k => (this with { Body = Body.HandleKey(k) }, null),   // Ctrl+Z, Ctrl+Y included
+
+Body.CanUndo   Body.CanRedo   Body.UndoDepth   Body.RedoDepth
+Body = Body.Undo();   Body = Body.Redo();     // same instance when there is nothing to do
+Body = Body.ClearHistory();                   // after loading a file
+```
+
+**What is one step.** A run of typed characters, a run of Backspaces and a run of Deletes are
+one step each. A cursor or selection move, Enter, a paste (`Insert`), a cut, an edit that
+replaces a selection, a word or line deletion, or a switch from one of those kinds to another
+ends the run and starts a new step. No clock is involved, so a pause does not end a run and
+tests need no timing. `Undo()` restores the text and the cursor and selection as they were
+before the step; `Redo()` restores them as the step left them. A new edit after an undo discards
+what could have been redone.
+
+**What is not an edit.** Replacing the text wholesale starts over with no history:
+`state with { Value = … }`, `state with { Lines = … }`, a constructor, and `Clear()` (which
+empties the text and drops the history, so Ctrl+Z after a submitted message does not bring it
+back). Use `SelectAll().DeleteSelection()` for a clear that can be undone. Moving the cursor
+with `with { Cursor = … }` keeps the history and ends nothing by itself. Equality ignores the
+history and `MaxUndo`: two states with the same text, cursor and selection are equal.
+
+**Memory.** A step stores the text it removed and the text it inserted, with their position and
+four cursor values: not the document. Typing into a 3000-line `TextAreaState` costs the same per
+step as into a one-line one, and a run of 500 keystrokes is one step holding 500 characters.
+At most `MaxUndo` steps are kept (default 100; set `MaxUndo = 0` to turn history off), the oldest
+dropped first. One large edit is one large step: pasting or cutting a whole file keeps that
+text until it ages out or `ClearHistory()` is called.
+
+The `TextInput` and `TextArea` widgets hold the text and cursor, not a state, so they have no
+history of their own; to get undo, keep the state in your model and build the widget from it
+(`new TextArea(Body)`).
+
 ## ListState
 
 `ListState` is the one that earns its keep, because selection and scrolling have to agree.

@@ -41,6 +41,24 @@ namespace ConsoleForge.Core;
 /// want it to select rather than jump to the line start.
 /// </para>
 /// <para>
+/// <b>Undo and redo</b> are part of the state, as in <see cref="TextInputState"/>: Ctrl+Z is
+/// <see cref="Undo"/>, Ctrl+Y and Ctrl+Shift+Z (which needs a terminal that reports modifiers,
+/// such as one speaking the Kitty protocol) are <see cref="Redo"/>. Each edit through
+/// <see cref="HandleKey"/>, <see cref="SplitLine"/>, <see cref="JoinWithPrevious"/>,
+/// <see cref="JoinWithNext"/>, <see cref="Insert"/>, <see cref="DeleteSelection"/> and
+/// <see cref="Cut"/> is a step holding only the lines it removed and inserted plus the cursor and
+/// selection before and after, so <see cref="Undo"/> restores both and memory depends on the
+/// size of the edits, not of the document: a 3000-line document costs the same per step as a
+/// one-line one. Consecutive typed characters, consecutive Backspaces and consecutive Deletes
+/// each form one step; a cursor move, Enter, a paste, a cut, a replaced selection or a switch
+/// between those kinds ends the run. There is no clock: a pause does not end a run. At most
+/// <see cref="MaxUndo"/> steps are kept; a new edit after an undo discards what could be redone.
+/// Replacing the document with <c>with { Lines = … }</c> or a constructor, and
+/// <see cref="Clear"/>, are not edits and start with empty history; call
+/// <see cref="ClearHistory"/> after loading text that Ctrl+Z should not unwind. History is not
+/// part of equality.
+/// </para>
+/// <para>
 /// Scrolling is not here. It needs a viewport height, which is a layout result — see
 /// <see cref="ListState"/>, which carries one, or <c>TextArea.ComputeScrollRow</c>.
 /// </para>
@@ -52,6 +70,13 @@ public sealed record TextAreaState
     private readonly int _cursorCol;
     private readonly (int Row, int Col)? _anchor;
 
+    // Undo bookkeeping. Not readonly: Attach stamps it onto a state this reducer just built.
+    private UndoHistory<TextAreaEdit>? _history;
+    private int _maxUndo = DefaultMaxUndo;
+
+    /// <summary>The default for <see cref="MaxUndo"/>: 100 steps.</summary>
+    public const int DefaultMaxUndo = 100;
+
     /// <summary>
     /// The document, one string per logical line. Never null and never empty — an empty
     /// document is a single empty line. Contains no newline characters.
@@ -61,6 +86,9 @@ public sealed record TextAreaState
         get => _lines;
         init
         {
+            // Replacing the document invalidates every recorded step, which describe edits to
+            // the old one; applying one to the new would corrupt it.
+            _history = null;
             (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(value, _cursorRow, _cursorCol, _anchor);
         }
     }
@@ -135,6 +163,23 @@ public sealed record TextAreaState
     /// </summary>
     public int MaxLines { get; init; }
 
+    /// <summary>
+    /// The most undo steps kept, 100 by default; the oldest is dropped past it. 0 turns history
+    /// off: nothing is recorded, <see cref="Undo"/> does nothing, and any history is discarded.
+    /// A step costs the lines it removed and inserted plus a few dozen bytes, whatever the
+    /// size of the document — though one step can be large when one edit is, such as pasting or
+    /// cutting a whole file.
+    /// </summary>
+    public int MaxUndo
+    {
+        get => _maxUndo;
+        init
+        {
+            _maxUndo = Math.Max(0, value);
+            _history = _history?.Limit(_maxUndo);
+        }
+    }
+
     /// <summary>An empty document: one empty line, cursor at the start.</summary>
     public TextAreaState() { }
 
@@ -182,6 +227,14 @@ public sealed record TextAreaState
     public TextAreaState HandleKey(KeyMsg key)
     {
         if (key is null) return this;
+        if (UndoKeys.IsUndo(key)) return Undo();
+        if (UndoKeys.IsRedo(key)) return Redo();
+        return Track(HandleKeyCore(key), UndoKeys.Classify(key, HasSelection));
+    }
+
+    private TextAreaState HandleKeyCore(KeyMsg key)
+    {
+        if (key is null) return this;
 
         // Movement first: Shift turns it into selecting, and no Shift drops the selection.
         // The cursor goes where the key sends it with no selection in play, then the anchor
@@ -202,29 +255,29 @@ public sealed record TextAreaState
         if (HasSelection)
         {
             if (key.Key is ConsoleKey.Backspace or ConsoleKey.Delete || (key.Ctrl && key.Key == ConsoleKey.W))
-                return DeleteSelection();
+                return DeleteSelectionCore();
 
             if (key.Key == ConsoleKey.Enter)
             {
                 // A split the line limit refuses must not leave the deletion half done.
-                var cleared = DeleteSelection();
-                var split = cleared.SplitLine();
+                var cleared = DeleteSelectionCore();
+                var split = cleared.SplitLineCore();
                 return ReferenceEquals(split, cleared) ? this : split;
             }
 
-            if (TextInputState.IsPrintable(key)) return DeleteSelection().HandleKey(key);
+            if (TextInputState.IsPrintable(key)) return DeleteSelectionCore().HandleKeyCore(key);
         }
 
         switch (key.Key)
         {
             case ConsoleKey.Enter:
-                return SplitLine();
+                return SplitLineCore();
 
             case ConsoleKey.Backspace when _cursorCol == 0:
-                return JoinWithPrevious();
+                return JoinWithPreviousCore();
 
             case ConsoleKey.Delete when _cursorCol == CurrentLine.Length:
-                return JoinWithNext();
+                return JoinWithNextCore();
         }
 
         return EditLine(key);
@@ -267,7 +320,7 @@ public sealed record TextAreaState
     private TextAreaState EditLine(KeyMsg key)
     {
         var before = new TextInputState(CurrentLine, _cursorCol);
-        var after = before.HandleKey(key);
+        var after = before.HandleKeyCore(key);
         if (ReferenceEquals(after, before)) return this;
 
         return new TextAreaState(ReplaceLine(_cursorRow, after.Value), _cursorRow, after.Cursor, MaxLines);
@@ -279,7 +332,9 @@ public sealed record TextAreaState
     /// Split the current line at the cursor, moving the tail onto a new line below and
     /// putting the cursor at its start. A no-op at <see cref="MaxLines"/>.
     /// </summary>
-    public TextAreaState SplitLine()
+    public TextAreaState SplitLine() => Track(SplitLineCore(), EditKind.Other);
+
+    private TextAreaState SplitLineCore()
     {
         if (MaxLines > 0 && _lines.Count >= MaxLines) return this;
 
@@ -298,7 +353,9 @@ public sealed record TextAreaState
     /// Append the current line to the previous one and remove it, leaving the cursor at
     /// the join. A no-op on the first line.
     /// </summary>
-    public TextAreaState JoinWithPrevious()
+    public TextAreaState JoinWithPrevious() => Track(JoinWithPreviousCore(), EditKind.Other);
+
+    private TextAreaState JoinWithPreviousCore()
     {
         if (_cursorRow == 0) return this;
 
@@ -313,7 +370,9 @@ public sealed record TextAreaState
     /// Append the next line to the current one and remove it, leaving the cursor where it
     /// was. A no-op on the last line.
     /// </summary>
-    public TextAreaState JoinWithNext()
+    public TextAreaState JoinWithNext() => Track(JoinWithNextCore(), EditKind.Other);
+
+    private TextAreaState JoinWithNextCore()
     {
         if (_cursorRow >= _lines.Count - 1) return this;
 
@@ -328,15 +387,17 @@ public sealed record TextAreaState
     /// line feed; a selection is replaced by it. Use this for paste, where text arrives as a block rather than as keys.
     /// </summary>
     /// <param name="text">Text to insert. Null or empty leaves the state unchanged.</param>
-    public TextAreaState Insert(string text)
+    public TextAreaState Insert(string text) => Track(InsertCore(text), EditKind.Other);
+
+    private TextAreaState InsertCore(string text)
     {
         if (string.IsNullOrEmpty(text)) return this;
-        if (HasSelection) return DeleteSelection().Insert(text);
+        if (HasSelection) return DeleteSelectionCore().InsertCore(text);
 
         var parts = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         if (parts.Length == 1)
         {
-            var edited = new TextInputState(CurrentLine, _cursorCol).Insert(text);
+            var edited = new TextInputState(CurrentLine, _cursorCol).InsertCore(text);
             return new TextAreaState(ReplaceLine(_cursorRow, edited.Value), _cursorRow, edited.Cursor, MaxLines);
         }
 
@@ -360,7 +421,9 @@ public sealed record TextAreaState
     /// Delete the selected text, across lines if it spans them, and put the cursor where it
     /// started. Returns this instance when nothing is selected.
     /// </summary>
-    public TextAreaState DeleteSelection()
+    public TextAreaState DeleteSelection() => Track(DeleteSelectionCore(), EditKind.Other);
+
+    private TextAreaState DeleteSelectionCore()
     {
         if (!HasSelection) return this;
 
@@ -373,7 +436,9 @@ public sealed record TextAreaState
     }
 
     /// <summary>Select the whole document, with the cursor at the end. A no-op on an empty one.</summary>
-    public TextAreaState SelectAll()
+    public TextAreaState SelectAll() => Track(SelectAllCore(), EditKind.Other);
+
+    private TextAreaState SelectAllCore()
     {
         if (IsEmpty) return this;
 
@@ -398,9 +463,122 @@ public sealed record TextAreaState
     public (TextAreaState State, ICmd? Cmd) Cut() =>
         HasSelection ? (DeleteSelection(), Cmd.SetClipboard(SelectedText)) : (this, null);
 
-    /// <summary>Empty the document and reset the cursor.</summary>
+    /// <summary>
+    /// Empty the document and reset the cursor. This replaces the document rather than editing
+    /// it, so it is not an undo step and it drops the history — Ctrl+Z after a submitted
+    /// message is cleared must not bring it back. To clear as an edit that can be undone, use
+    /// <c>SelectAll().DeleteSelection()</c>.
+    /// </summary>
     public TextAreaState Clear() =>
-        IsEmpty && _cursorRow == 0 && _cursorCol == 0 ? this : new TextAreaState(null, 0, 0, MaxLines);
+        IsEmpty && _cursorRow == 0 && _cursorCol == 0
+            ? ClearHistory()
+            : new TextAreaState(null, 0, 0, MaxLines) { _maxUndo = _maxUndo };
+
+    // ── Undo and redo ─────────────────────────────────────────────────────────
+
+    /// <summary>True when <see cref="Undo"/> would change something.</summary>
+    public bool CanUndo => _history is { UndoDepth: > 0 };
+
+    /// <summary>True when <see cref="Redo"/> would change something.</summary>
+    public bool CanRedo => _history is { RedoDepth: > 0 };
+
+    /// <summary>How many steps <see cref="Undo"/> can still take back.</summary>
+    public int UndoDepth => _history?.UndoDepth ?? 0;
+
+    /// <summary>How many undone steps <see cref="Redo"/> can still bring back.</summary>
+    public int RedoDepth => _history?.RedoDepth ?? 0;
+
+    /// <summary>
+    /// Take back the newest step: the text, the cursor and the selection return to what they
+    /// were before it. Returns this instance when there is nothing to undo. Bound to Ctrl+Z by
+    /// <see cref="HandleKey"/>.
+    /// </summary>
+    public TextAreaState Undo()
+    {
+        if (_history?.Top is not { } e) return this;
+
+        var lines = TextAreaEdit.Splice(_lines, e.Start, TextAreaEdit.EndOf(e.Start, e.Inserted), e.Removed);
+        if (lines is null) return ClearHistory(); // the document is not what the step recorded; refuse rather than corrupt it
+
+        var next = new TextAreaState(lines, e.CursorBefore.Row, e.CursorBefore.Col, MaxLines, e.AnchorBefore);
+        next._maxUndo = _maxUndo;
+        next._history = _history.Undone();
+        return next;
+    }
+
+    /// <summary>
+    /// Bring back the step most recently undone. Returns this instance when there is nothing to
+    /// redo. Bound to Ctrl+Y and Ctrl+Shift+Z by <see cref="HandleKey"/>.
+    /// </summary>
+    public TextAreaState Redo()
+    {
+        if (_history?.RedoTop is not { } e) return this;
+
+        var lines = TextAreaEdit.Splice(_lines, e.Start, TextAreaEdit.EndOf(e.Start, e.Removed), e.Inserted);
+        if (lines is null) return ClearHistory();
+
+        var next = new TextAreaState(lines, e.CursorAfter.Row, e.CursorAfter.Col, MaxLines, e.AnchorAfter);
+        next._maxUndo = _maxUndo;
+        next._history = _history.Redone();
+        return next;
+    }
+
+    /// <summary>
+    /// Forget every undo and redo step, keeping the text. Call it after loading text that
+    /// Ctrl+Z should not unwind. Returns this instance when there is no history.
+    /// </summary>
+    public TextAreaState ClearHistory() => _history is null ? this : Attach(null, _maxUndo);
+
+    /// <summary>
+    /// Equality of the lines (by reference, as for any list), cursor, selection and
+    /// <see cref="MaxLines"/>. The undo history and <see cref="MaxUndo"/> are bookkeeping, not
+    /// content, and are left out.
+    /// </summary>
+    public bool Equals(TextAreaState? other) =>
+        other is not null
+        && EqualityComparer<IReadOnlyList<string>>.Default.Equals(_lines, other._lines)
+        && _cursorRow == other._cursorRow && _cursorCol == other._cursorCol
+        && _anchor == other._anchor && MaxLines == other.MaxLines;
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(_lines, _cursorRow, _cursorCol, _anchor, MaxLines);
+
+    /// <summary>A copy of this state with the given history; used on states a reducer has just built.</summary>
+    private TextAreaState Attach(UndoHistory<TextAreaEdit>? history, int maxUndo)
+    {
+        var copy = this with { };
+        copy._history = history;
+        copy._maxUndo = maxUndo;
+        return copy;
+    }
+
+    /// <summary>
+    /// Fold the result of one reducer step into the history. <paramref name="result"/> was
+    /// built by the history-free rules, so it starts with none: this gives it this state's,
+    /// extended with the step.
+    /// </summary>
+    private TextAreaState Track(TextAreaState result, EditKind kind)
+    {
+        if (ReferenceEquals(result, this)) return this;
+
+        // A cursor or selection move: no step, but it ends any run. Movement hands the same
+        // list on, so a reference check is the whole test.
+        if (_maxUndo == 0 || ReferenceEquals(result._lines, _lines))
+            return result.Attach(_maxUndo == 0 ? null : _history?.Closed(), _maxUndo);
+
+        var edit = TextAreaEdit.Diff(
+            _lines, result._lines, Min(SelectionStart, (result._cursorRow, result._cursorCol)),
+            (_cursorRow, _cursorCol), _anchor, (result._cursorRow, result._cursorCol), result._anchor);
+        if (edit is null) return result.Attach(_history?.Closed(), _maxUndo);
+
+        var history = _history ?? UndoHistory<TextAreaEdit>.Empty;
+        bool joins = kind != EditKind.Other && history.Open == kind && history.Top is { } top
+            && top.CursorAfter == (_cursorRow, _cursorCol) && top.AnchorAfter == _anchor;
+        var merged = joins ? TextAreaEdit.TryMerge(history.Top!, edit, kind) : null;
+        return result.Attach(merged is null ? history.Push(edit, kind, _maxUndo) : history.Replace(merged, kind), _maxUndo);
+    }
+
+    private static (int Row, int Col) Min((int Row, int Col) a, (int Row, int Col) b) => a.CompareTo(b) <= 0 ? a : b;
 
     /// <inheritdoc/>
     public override string ToString() => Text();
