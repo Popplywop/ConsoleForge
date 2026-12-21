@@ -405,7 +405,12 @@ public class AllocationBudgetTests
         long offBytes = Frame(off);
         long hiddenBytes = Frame(hidden);
 
-        Assert.Equal(offBytes, hiddenBytes);
+        // Not Equal: the figure is an average over the iterations, so something allocated
+        // once during them (JIT tiering, a cache warming) shows up as a few bytes a frame, and
+        // CI saw 1,282 against 1,280. No object is smaller than 24 bytes, so anything the
+        // hidden inspector allocated every frame would still fail this.
+        Assert.True(hiddenBytes - offBytes < 24,
+            $"A hidden inspector cost {hiddenBytes - offBytes} bytes a frame ({hiddenBytes} against {offBytes}).");
         AssertUnder(10_000, offBytes, "20 Auto TextBlocks through Renderer.Render, inspector off");
     }
 }

@@ -6,28 +6,9 @@ An Elm-architecture TUI framework for .NET 10. Immutable model → pure update �
 **NuGet:** [ConsoleForge](https://www.nuget.org/packages/ConsoleForge) &nbsp;|
 **SourceGen:** [ConsoleForge.SourceGen](https://www.nuget.org/packages/ConsoleForge.SourceGen)
 
+![The Gallery sample: a styles page with an animated gradient, a table switching between themes, and a modal dialog](https://raw.githubusercontent.com/Popplywop/ConsoleForge/main/docs/images/demo.gif)
+
 Built for developers who want the predictability of Bubble Tea in C#: no mutable widget state, no hidden side effects, and a render pipeline that only touches the cells that actually changed.
-
-## Features
-
-- **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy — on a `Model` record, just `this with { … }`. `View` is pure.
-- **18 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar, CommandPalette
-- **Inline mode** — `Viewport.Inline()` draws a few rows under the shell prompt instead of taking the screen, sized to content, and `Cmd.Println` prints permanent lines above them.
-- **6 named themes** — Dark, Light, Dracula, Nord, Monokai, Tokyo Night. Switch at runtime with one message.
-- **Mouse support** — SGR 1006 extended mouse tracking. Click-to-focus, scroll wheel, button/motion events.
-- **Keyboard input decoded by the framework** — modified keys (Ctrl+PageUp, Shift+F5, …), the Kitty keyboard protocol where the terminal offers it (instant Escape, Ctrl+Enter, Shift+Enter, Ctrl+I distinct from Tab), and opt-in bracketed paste. Replies the terminal sends to queries never reach your model as keystrokes.
-- **Unicode-aware layout** — CJK, emoji, and full-width characters render at correct column widths, from a table generated out of the Unicode Character Database.
-- **Inline images** — `ImageWidget` draws PNGs through the Kitty graphics protocol where the terminal supports it, and falls back to half-block cells with 24-bit colour everywhere else.
-- **Composable sub-programs** — `IComponent` / `IComponent<TResult>` for self-contained pages with own state, keymaps, and lifecycle.
-- **Declarative keybindings** — `KeyMap` + `KeyPattern` replace giant switch statements. Composable, context-aware, and layout-independent for printable keys via `KeyPattern.OfChar`.
-- **Virtualized scrolling** — List and Table render only visible rows. 1,000 items costs the same as 20.
-- **Double-buffered renderer** — Cell-level diff with per-widget dirty tracking. Only changed cells hit the terminal.
-- **Margin & padding** — `Style.Padding(1)` and `Style.Margin(1)` enforced by the layout engine.
-- **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed`, `Flex`, `Percent` and `Ratio` cover the rest.
-- **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`, `FocusState`: editing, cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
-- **Spring animation** — `Spring` is a damped spring as a pure value: `Step(dt)` solves it exactly, so any frame time is stable, and a `Sub.Interval` runs only while it is not settled.
-- **Async commands** — `Cmd.Run`, `Cmd.Batch`, `Cmd.Sequence`, `Cmd.Tick`, and `Cmd.Debounce` / `Cmd.Throttle`, which rate-limit by key so a cmd built fresh in `Update` still coalesces.
-- **Subscriptions** — `Sub.Interval`, `Sub.FromAsyncEnumerable`, `Sub.FromObservable` for continuous data streams.
 
 ## Quick Start
 
@@ -63,6 +44,27 @@ sealed record HelloModel(int Count = 0) : Model
             ]));
 }
 ```
+
+## Features
+
+- **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy — on a `Model` record, just `this with { … }`. `View` is pure.
+- **18 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar, CommandPalette
+- **Inline mode** — `Viewport.Inline()` draws a few rows under the shell prompt instead of taking the screen, sized to content, and `Cmd.Println` prints permanent lines above them.
+- **6 named themes** — Dark, Light, Dracula, Nord, Monokai, Tokyo Night. Switch at runtime with one message.
+- **Mouse support** — SGR 1006 extended mouse tracking. Click-to-focus, scroll wheel, button/motion events.
+- **Keyboard input decoded by the framework** — modified keys (Ctrl+PageUp, Shift+F5, …), the Kitty keyboard protocol where the terminal offers it (instant Escape, Ctrl+Enter, Shift+Enter, Ctrl+I distinct from Tab), and opt-in bracketed paste. Replies the terminal sends to queries never reach your model as keystrokes.
+- **Unicode-aware layout** — CJK, emoji, and full-width characters render at correct column widths, from a table generated out of the Unicode Character Database.
+- **Inline images** — `ImageWidget` draws PNGs through the Kitty graphics protocol where the terminal supports it, and falls back to half-block cells with 24-bit colour everywhere else.
+- **Composable sub-programs** — `IComponent` / `IComponent<TResult>` for self-contained pages with own state, keymaps, and lifecycle.
+- **Declarative keybindings** — `KeyMap` + `KeyPattern` replace giant switch statements. Composable, context-aware, and layout-independent for printable keys via `KeyPattern.OfChar`.
+- **Virtualized scrolling** — List and Table render only visible rows. 1,000 items costs the same as 20.
+- **Double-buffered renderer** — Cell-level diff with per-widget dirty tracking. Only changed cells hit the terminal.
+- **Margin & padding** — `Style.Padding(1)` and `Style.Margin(1)` enforced by the layout engine.
+- **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed`, `Flex`, `Percent` and `Ratio` cover the rest.
+- **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`, `FocusState`: editing, cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
+- **Spring animation** — `Spring` is a damped spring as a pure value: `Step(dt)` solves it exactly, so any frame time is stable, and a `Sub.Interval` runs only while it is not settled.
+- **Async commands** — `Cmd.Run`, `Cmd.Batch`, `Cmd.Sequence`, `Cmd.Tick`, and `Cmd.Debounce` / `Cmd.Throttle`, which rate-limit by key so a cmd built fresh in `Update` still coalesces.
+- **Subscriptions** — `Sub.Interval`, `Sub.FromAsyncEnumerable`, `Sub.FromObservable` for continuous data streams.
 
 ## Hot Reload
 
