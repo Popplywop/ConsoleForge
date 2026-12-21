@@ -176,8 +176,10 @@ public class AllocationBudgetTests
     {
         // The gutter is opt-in: with LineNumbers off and no markers the frame must cost what it
         // did before it existed. A scrolled, selected frame is the dearest plain path (the
-        // clip and the selection state): 400 bytes a frame, measured on the commit before the
-        // gutter. A gutter leaking into the plain path shows as bytes over that.
+        // clip and the selection state): 424 bytes a frame, measured on the commit before the
+        // gutter. That was 400 until undo gave TextAreaState two more fields, which the render
+        // pays for in the selection state it builds. A gutter leaking into the plain path shows
+        // as bytes over that.
         var area = new TextArea(["select * from t where x = 1 and y = 2 and z = 3", "where x = 1", ""], 0, 40)
         {
             HasFocus = true, SelectionAnchor = (0, 2),
@@ -190,7 +192,7 @@ public class AllocationBudgetTests
             area.Render(ctx);
         });
 
-        Assert.True(perFrame <= 400, $"{perFrame} bytes a frame");
+        Assert.True(perFrame <= 424, $"{perFrame} bytes a frame");
     }
 
     [Fact]
