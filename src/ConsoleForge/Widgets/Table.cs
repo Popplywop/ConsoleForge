@@ -7,11 +7,35 @@ namespace ConsoleForge.Widgets;
 /// <summary>Defines a single column in a <see cref="Table"/> widget.</summary>
 /// <param name="Header">Column header text.</param>
 /// <param name="Width">
-/// Column width in characters. Use 0 to distribute remaining space equally
-/// among all zero-width columns.
+/// Column width in characters, padding included. Use 0 to distribute remaining space equally
+/// among all zero-width columns, or <see cref="TableColumn.AutoWidth"/> to size to content.
 /// </param>
 /// <param name="Style">Optional per-column style for the data cells.</param>
-public sealed record TableColumn(string Header, int Width = 0, Style? Style = null);
+public sealed record TableColumn(string Header, int Width = 0, Style? Style = null)
+{
+    /// <summary>
+    /// Pass as <c>Width</c> to size the column to its content: the widest of the header and
+    /// the cells <em>currently visible</em> (the rows in the viewport), plus the table's
+    /// padding, up to <see cref="MaxWidth"/>. Only the visible rows are measured, so the cost
+    /// is the same for a thousand rows as for twenty — and a column can change width as rows
+    /// scroll past. For a width that never moves, measure once in <c>Update</c> and set
+    /// <c>Width</c>.
+    /// </summary>
+    public const int AutoWidth = -1;
+
+    /// <summary>
+    /// Upper bound for an <see cref="AutoWidth"/> column, in the same unit as <c>Width</c>
+    /// (padding included). 0 means no bound. Ignored for other widths.
+    /// </summary>
+    public int MaxWidth { get; init; }
+
+    /// <summary>A column sized to its content, no wider than <paramref name="maxWidth"/>.</summary>
+    /// <param name="header">Column header text.</param>
+    /// <param name="maxWidth">Widest the column may grow, padding included; 0 for no bound.</param>
+    /// <param name="style">Optional per-column style for the data cells.</param>
+    public static TableColumn Auto(string header, int maxWidth = 40, Style? style = null) =>
+        new(header, AutoWidth, style) { MaxWidth = maxWidth };
+}
 
 /// <summary>
 /// A tabular data widget. Renders a header row followed by data rows.
@@ -20,8 +44,12 @@ public sealed record TableColumn(string Header, int Width = 0, Style? Style = nu
 /// </summary>
 /// <remarks>
 /// Columns with <c>Width == 0</c> share the remaining horizontal space equally.
-/// Content that exceeds a column's width is truncated. No scrolling — clip to
-/// the available height. For scrolling, wrap in a scrollable <see cref="Container"/>.
+/// Content that exceeds a column's width is truncated. Only the rows in the viewport are
+/// drawn, starting at <see cref="ScrollOffset"/>. A table wider than its region scrolls
+/// sideways from <see cref="ColumnOffset"/>, with a cell cursor at <see cref="SelectedColumn"/>;
+/// a model holds a <see cref="TableState"/> to keep all four consistent and builds the widget
+/// from it with <see cref="Table(IReadOnlyList{TableColumn}, IReadOnlyList{IReadOnlyList{string}}, TableState, Style?, Style?, int, int)"/>.
+/// The widget draws; keys go to <see cref="TableState.HandleKey"/>.
 /// </remarks>
 public sealed record Table : IWidget
 {
@@ -67,8 +95,39 @@ public sealed record Table : IWidget
     /// <summary>Style applied to the currently selected row (when <see cref="SelectedIndex"/> ≥ 0).</summary>
     public Style SelectedRowStyle { get; init; } = Style.Default.Reverse(true);
 
+    /// <summary>
+    /// Style of the cell at <see cref="SelectedIndex"/>, <see cref="SelectedColumn"/>, drawn
+    /// over <see cref="SelectedRowStyle"/>. Defaults to the row's reverse video switched
+    /// back off and bold, so the cell reads as the cursor inside the highlighted row.
+    /// </summary>
+    public Style SelectedCellStyle { get; init; } = Style.Default.Reverse(false).Bold(true);
+
     /// <summary>Zero-based index of the selected row. -1 means no selection.</summary>
     public int SelectedIndex { get; init; } = -1;
+
+    /// <summary>
+    /// Zero-based index of the cell cursor's column. -1, the default, draws no cursor cell,
+    /// so existing tables look as they did. A selected column is always scrolled into view
+    /// at render time, whatever <see cref="ColumnOffset"/> says.
+    /// </summary>
+    public int SelectedColumn { get; init; } = -1;
+
+    /// <summary>
+    /// Zero-based index of the first column drawn. Columns left of it are scrolled out.
+    /// Clamped at render time so the columns never end short of the right edge, and moved
+    /// the least distance that shows <see cref="SelectedColumn"/>. A model keeps it in
+    /// step with a <see cref="TableState"/>.
+    /// </summary>
+    public int ColumnOffset { get; init; }
+
+    /// <summary>
+    /// Draws <c>‹</c> at the left edge of the header when columns are scrolled out on the
+    /// left, and <c>›</c> at the right edge when columns continue past it. Shown only
+    /// while the table scrolls sideways (<see cref="ColumnOffset"/> above 0 or a
+    /// <see cref="SelectedColumn"/>), so a table that never opts in is unchanged. The marker
+    /// replaces whatever the header cell has in that column. Defaults to <c>true</c>.
+    /// </summary>
+    public bool ColumnMarkers { get; init; } = true;
 
     /// <summary>
     /// Zero-based index of the first data row rendered in the viewport.
@@ -128,6 +187,32 @@ public sealed record Table : IWidget
         ScrollOffset  = Math.Max(0, scrollOffset);
     }
 
+    /// <summary>
+    /// Show <paramref name="rows"/> with the cell cursor and scroll of <paramref name="state"/>,
+    /// as a model holding a <see cref="TableState"/> keeps them.
+    /// </summary>
+    /// <param name="columns">Column definitions.</param>
+    /// <param name="rows">Data rows; <paramref name="state"/> should count them.</param>
+    /// <param name="state">Selected cell, first visible row and first visible column.</param>
+    /// <param name="headerStyle">Optional style for the header row.</param>
+    /// <param name="rowStyle">Optional style for data rows.</param>
+    /// <param name="paddingLeft">Blank columns to the left of each cell's text.</param>
+    /// <param name="paddingRight">Blank columns to the right of each cell's text.</param>
+    public Table(
+        IReadOnlyList<TableColumn> columns,
+        IReadOnlyList<IReadOnlyList<string>> rows,
+        TableState state,
+        Style? headerStyle = null,
+        Style? rowStyle = null,
+        int paddingLeft = 1,
+        int paddingRight = 1)
+        : this(columns, rows, state.IsEmpty ? -1 : state.SelectedIndex, headerStyle, rowStyle,
+               paddingLeft, paddingRight, state.ScrollOffset)
+    {
+        SelectedColumn = state.IsEmpty ? -1 : state.SelectedColumn;
+        ColumnOffset   = state.ColumnOffset;
+    }
+
     // ── Render ───────────────────────────────────────────────────────────────
     /// <summary>
     /// Renders the header row, separator line, and data rows into <paramref name="ctx"/>'s
@@ -144,9 +229,17 @@ public sealed record Table : IWidget
         var effectiveHeader   = HeaderStyle.Inherit(ctx.Theme.BaseStyle);
         var effectiveRow      = RowStyle.Inherit(ctx.Theme.BaseStyle);
         var effectiveSelected = SelectedRowStyle.Inherit(ctx.Theme.BaseStyle);
+        var effectiveCell     = SelectedCellStyle.Inherit(effectiveSelected);
 
         int renderRow = region.Row;
         int maxRow    = region.Row + region.Height;
+
+        // The data window, settled before the widths: an auto column is measured over
+        // exactly the rows about to be drawn. The offset is clamped as List's is: one past
+        // the end drew an empty table.
+        var visibleRows = Math.Max(0, region.Height - 1); // rows remaining after header
+        var scroll      = Math.Clamp(ScrollOffset, 0, Math.Max(0, RowCount - visibleRows));
+        var lastRow     = Math.Min(scroll + visibleRows, RowCount);
 
         // ── Resolve column widths — stack-allocated for small tables ─────────
         int[]? rentedWidths = null;
@@ -156,24 +249,34 @@ public sealed record Table : IWidget
 
         try
         {
-            ResolveColumnWidths(region.Width, colWidths);
+            ResolveColumnWidths(region.Width, colWidths, scroll, lastRow);
+
+            // First column drawn: the same rule TableState applies, so a model holding one
+            // and a widget drawing it agree. It also covers a model that sets only
+            // SelectedColumn, or whose state does not know the widths.
+            var gap   = Separator != '\0' ? 1 : 0;
+            var first = TableState.FitOffset(colWidths, gap, region.Width,
+                SelectedColumn < colCount ? SelectedColumn : -1, ColumnOffset);
+
+            var scrolling = first > 0 || SelectedColumn >= 0;
 
             // Header row — iterate Columns directly, no ToList()
             if (renderRow < maxRow)
             {
-                RenderHeaderRow(ctx, region.Col, renderRow, colWidths, effectiveHeader);
+                var more = RenderHeaderRow(ctx, region, renderRow, colWidths, first, effectiveHeader);
+                if (ColumnMarkers && scrolling)
+                {
+                    if (first > 0) ctx.Write(region.Col, renderRow, "‹", effectiveHeader);
+                    if (more) ctx.Write(region.Col + region.Width - 1, renderRow, "›", effectiveHeader);
+                }
                 renderRow++;
             }
 
-            // Data rows — only render the visible window [ScrollOffset, ScrollOffset+visibleRows)
-            // The offset is clamped as List's is: one past the end drew an empty table.
-            var visibleRows = maxRow - renderRow; // rows remaining after header
-            var scroll      = Math.Clamp(ScrollOffset, 0, Math.Max(0, RowCount - visibleRows));
-            var lastRow     = Math.Min(scroll + visibleRows, RowCount);
+            // Data rows — only render the visible window [scroll, scroll+visibleRows)
             for (var i = scroll; i < lastRow && renderRow < maxRow; i++, renderRow++)
             {
                 var style = i == SelectedIndex ? effectiveSelected : effectiveRow;
-                RenderDataRow(ctx, region.Col, renderRow, colWidths, i, style, effectiveRow);
+                RenderDataRow(ctx, region, renderRow, colWidths, first, i, style, effectiveRow, effectiveCell);
             }
         }
         finally
@@ -185,7 +288,7 @@ public sealed record Table : IWidget
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    private void ResolveColumnWidths(int totalWidth, Span<int> colWidths)
+    private void ResolveColumnWidths(int totalWidth, Span<int> colWidths, int firstRow, int lastRow)
     {
         // Only reserve space for separator characters when one is actually configured.
         var separatorCount = Separator != '\0' ? Columns.Count - 1 : 0;
@@ -196,6 +299,7 @@ public sealed record Table : IWidget
         for (var i = 0; i < Columns.Count; i++)
         {
             var w = Columns[i].Width;
+            if (w < 0) w = MeasureColumn(i, firstRow, lastRow);
             colWidths[i] = w;
             if (w > 0) fixedTotal += w;
             else        flexCount++;
@@ -212,15 +316,45 @@ public sealed record Table : IWidget
         }
     }
 
-    private void RenderHeaderRow(IRenderContext ctx, int startCol, int row,
-        Span<int> colWidths, Style style)
+    // Width of an AutoWidth column: header and the rows being drawn, plus padding, capped.
+    // Never touches a row outside [firstRow, lastRow), so 100k rows cost what 20 do.
+    private int MeasureColumn(int column, int firstRow, int lastRow)
     {
-        var col    = startCol;
+        var widest = TextUtils.VisualWidth(Columns[column].Header);
+        for (var r = firstRow; r < lastRow; r++)
+        {
+            string? text = null;
+            if (StyledRows is { } styled)
+            {
+                if (column < styled[r].Count) text = styled[r][column].PlainText;
+            }
+            else if (column < Rows[r].Count)
+            {
+                text = Rows[r][column];
+            }
+            if (text is not null) widest = Math.Max(widest, TextUtils.VisualWidth(text));
+        }
+
+        var width = widest + Math.Max(0, PaddingLeft) + Math.Max(0, PaddingRight);
+        var cap   = Columns[column].MaxWidth;
+        if (cap > 0) width = Math.Min(width, cap);
+        return Math.Max(1, width);
+    }
+
+    // Draws the header from column `first` to the region's right edge. True when a column
+    // is cut off at, or lies beyond, that edge.
+    private bool RenderHeaderRow(IRenderContext ctx, Region region, int row,
+        Span<int> colWidths, int first, Style style)
+    {
+        var col    = region.Col;
+        var right  = region.Col + region.Width;
         var padL   = Math.Max(0, PaddingLeft);
         var padR   = Math.Max(0, PaddingRight);
-        for (var i = 0; i < colWidths.Length; i++)
+        for (var i = first; i < colWidths.Length; i++)
         {
-            if (i > 0 && Separator != '\0')
+            if (col >= right) return true;
+
+            if (i > first && Separator != '\0')
             {
                 // Separator always uses the base header style — never inherits selection.
                 ctx.Write(col, row, SeparatorStr, style);
@@ -240,19 +374,23 @@ public sealed record Table : IWidget
             ctx.Write(col + padL + textW, row, TextUtils.Spaces(padR), style);
             col += w;
         }
+        return col > right;
     }
 
-    private void RenderDataRow(IRenderContext ctx, int startCol, int row,
-        Span<int> colWidths, int rowIndex, Style rowStyle, Style baseRowStyle)
+    private void RenderDataRow(IRenderContext ctx, Region region, int row,
+        Span<int> colWidths, int first, int rowIndex, Style rowStyle, Style baseRowStyle, Style selectedCellStyle)
     {
         var cells       = StyledRows is null ? Rows[rowIndex] : null;
         var styledCells = StyledRows?[rowIndex];
-        var col  = startCol;
+        var col   = region.Col;
+        var right = region.Col + region.Width;
         var padL = Math.Max(0, PaddingLeft);
         var padR = Math.Max(0, PaddingRight);
-        for (var i = 0; i < colWidths.Length; i++)
+        for (var i = first; i < colWidths.Length; i++)
         {
-            if (i > 0 && Separator != '\0')
+            if (col >= right) break;
+
+            if (i > first && Separator != '\0')
             {
                 // Separator is always rendered with the neutral base row style so it
                 // never gets reverse-highlighted when the row is selected.
@@ -265,10 +403,13 @@ public sealed record Table : IWidget
 
             var textW = Math.Max(0, w - padL - padR);
 
-            // Per-column style override (applied on top of rowStyle).
-            var cellStyle = (Columns[i].Style?.Inherit(rowStyle)) ?? rowStyle;
+            // The cursor cell replaces the column's own style; elsewhere it is applied on
+            // top of rowStyle.
+            var cursor    = i == SelectedColumn && rowIndex == SelectedIndex;
+            var cellPad   = cursor ? selectedCellStyle : rowStyle;
+            var cellStyle = cursor ? selectedCellStyle : (Columns[i].Style?.Inherit(rowStyle)) ?? rowStyle;
 
-            ctx.Write(col,          row, TextUtils.Spaces(padL), rowStyle);
+            ctx.Write(col,          row, TextUtils.Spaces(padL), cellPad);
             if (styledCells is not null)
             {
                 // Fill the cell first so the spans' text sits on its background, as
@@ -283,7 +424,7 @@ public sealed record Table : IWidget
                 var text = i < cells!.Count ? cells[i] : ""; // cells is set whenever styledCells is not
                 ctx.Write(col + padL, row, TextUtils.FitToWidth(text, textW), cellStyle);
             }
-            ctx.Write(col + padL + textW, row, TextUtils.Spaces(padR), rowStyle);
+            ctx.Write(col + padL + textW, row, TextUtils.Spaces(padR), cellPad);
             col += w;
         }
     }

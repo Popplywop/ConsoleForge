@@ -21,6 +21,11 @@ static class GalleryKeys
     public static readonly KeyBinding PreviousJustify = new("←", "previous justify", KeyPattern.Of(ConsoleKey.LeftArrow));
     public static readonly KeyBinding NextJustify     = new("→", "next justify", KeyPattern.Of(ConsoleKey.RightArrow));
 
+    public static readonly KeyBinding PreviousColumn = new("←", "column left", KeyPattern.Of(ConsoleKey.LeftArrow));
+    public static readonly KeyBinding NextColumn     = new("→", "column right", KeyPattern.Of(ConsoleKey.RightArrow));
+    public static readonly KeyBinding FirstColumn    = new("home", "first column", KeyPattern.Of(ConsoleKey.Home));
+    public static readonly KeyBinding LastColumn     = new("end", "last column", KeyPattern.Of(ConsoleKey.End));
+
     public static readonly KeyBinding OpenModal  = new("enter", "open modal", KeyPattern.Of(ConsoleKey.Enter));
     public static readonly KeyBinding Confirm    = new("y", "yes", KeyPattern.Of(ConsoleKey.Y));
     public static readonly KeyBinding Cancel     = new("n", "no", KeyPattern.Of(ConsoleKey.N));

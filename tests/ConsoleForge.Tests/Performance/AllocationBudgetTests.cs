@@ -102,6 +102,41 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void WideTable_SizedToContentAndScrolled_AllocatesNoMoreThanFixedWidths()
+    {
+        // Measuring auto columns, finding the first column and drawing the cursor cell are
+        // arithmetic over spans: they must add nothing to what writing the cells costs.
+        // 1,000 rows of 40 columns of 6 characters; the 20 rows in view are what is measured.
+        var rows = Enumerable.Range(0, 1000)
+            .Select(r => (IReadOnlyList<string>)[.. Enumerable.Range(0, 40).Select(c => $"{r:D3}.{c:D2}")])
+            .ToArray();
+        // "000.00" plus one padding column each side: 8, so both tables lay out the same.
+        var fixedWidths = new Table([.. Enumerable.Range(0, 40).Select(c => new TableColumn($"h{c}", 8))], rows, selectedIndex: 3);
+        var auto = new Table([.. Enumerable.Range(0, 40).Select(c => TableColumn.Auto($"h{c}"))], rows, selectedIndex: 3)
+        {
+            SelectedColumn = 7,
+            ColumnOffset = 5,
+        };
+
+        long Frame(IWidget table)
+        {
+            var ctx = Primed(table, 80, 22);
+            return AllocatedPerCall(() =>
+            {
+                ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+                table.Render(ctx);
+            });
+        }
+
+        long baseline = Frame(fixedWidths);
+        long measured = Frame(auto);
+
+        // Slack for the cursor cell's own strings; a per-cell or per-row allocation in the
+        // measuring pass would be 20 x 40 cells and show as kilobytes.
+        AssertUnder(baseline + 512, measured, $"auto-width scrolled table (fixed-width baseline {baseline})");
+    }
+
+    [Fact]
     public void OneLineTextBlock_RendersWithoutAllocating()
     {
         // A label that fits is written as it stands. Wrapping it built a list holding a

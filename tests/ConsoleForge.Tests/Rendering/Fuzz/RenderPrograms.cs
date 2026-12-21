@@ -74,6 +74,17 @@ internal static class RenderPrograms
                     from scroll in Gen.Choose(0, 3)
                     from look in Look()
                     select (Node)new Items([.. values], selected, scroll, look);
+        var grid = from columns in Gen.Choose(1, 6)
+                   from widths in Gen.ListOf(Gen.Elements(-1, 0, 3, 4, 5, 8), columns)
+                   from rows in Gen.Choose(0, 5)
+                   from cells in Gen.ListOf(TextOf(5), rows * columns)
+                   from selected in Gen.Choose(-1, 5)
+                   from selectedColumn in Gen.Choose(-1, 6)
+                   from offset in Gen.Choose(0, 6)
+                   from scroll in Gen.Choose(0, 3)
+                   from separator in OneIn(3)
+                   from look in Look()
+                   select (Node)new Grid([.. widths], [.. cells], selected, selectedColumn, offset, scroll, separator, look);
         var input = from value in TextOf(8)
                     from cursor in Gen.Choose(0, 12)
                     from selects in OneIn(2)
@@ -91,7 +102,7 @@ internal static class RenderPrograms
                     from fill in OneIn(3)
                     select (Node)new Press(label, focused, look, !fill);
 
-        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (1, input), (1, editor), (1, press) };
+        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (2, grid), (1, input), (1, editor), (1, press) };
         if (panels > 0) leaves.Add((5, Gen.Choose(0, panels - 1).Select(i => (Node)new Panel(i))));
         return Gen.Frequency(leaves);
     }
@@ -217,6 +228,14 @@ internal static class RenderPrograms
                         .. Lower(i.Selected).Select(s => i with { Selected = s }),
                         .. Lower(i.Scroll).Select(s => i with { Scroll = s }),
                         .. Lower(i.Look).Select(l => i with { Look = l })],
+            Grid g => [.. Without(g.Cells).Select(c => g with { Cells = c }),
+                       .. Each(g.Cells, Shorter).Select(c => g with { Cells = c }),
+                       .. Lower(g.Selected).Select(x => g with { Selected = x }),
+                       .. Lower(g.SelectedColumn).Select(x => g with { SelectedColumn = x }),
+                       .. Lower(g.ColumnOffset).Select(x => g with { ColumnOffset = x }),
+                       .. Lower(g.Scroll).Select(x => g with { Scroll = x }),
+                       .. (g.Separator ? [g with { Separator = false }] : Array.Empty<Node>()),
+                       .. Lower(g.Look).Select(l => g with { Look = l })],
             Press b => [.. Shorter(b.Label).Select(l => b with { Label = l }),
                          .. Lower(b.Look).Select(l => b with { Look = l }),
                          .. (b.Focused ? [b with { Focused = false }] : Array.Empty<Node>()),

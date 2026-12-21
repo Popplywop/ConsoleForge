@@ -232,4 +232,41 @@ public class GalleryTests
         var layers = Assert.IsType<ZStack>(view);
         Assert.IsType<Modal>(layers.Layers[^1]);
     }
+
+    // ── Wide table ────────────────────────────────────────────────────────────
+
+    private static string[] Screen(GalleryModel model, int width, int height)
+    {
+        var terminal = new ConsoleForge.Testing.VirtualTerminal(width, height);
+        var renderer = new Renderer();
+        renderer.Render(model.View(), width, height, ConsoleForge.Styling.Theme.Dark, ConsoleForge.Styling.ColorProfile.TrueColor);
+        renderer.Flush(terminal);
+        var screen = terminal.Snapshot();
+        return [.. Enumerable.Range(0, height).Select(r =>
+            string.Concat(Enumerable.Range(0, width).Select(c => screen[r, c].Grapheme ?? " ")))];
+    }
+
+    [Fact]
+    public void The_wide_table_keeps_its_cell_cursor_on_screen_as_it_scrolls_right()
+    {
+        var model = Send(Focused(Page.Table), new WindowResizeMsg(100, 40));
+        for (var column = 0; column < 20; column++)
+        {
+            Assert.Contains(Screen(model, 100, 40), line => line.Contains($"r0c{column}"));
+            model = Send(model, Key(ConsoleKey.RightArrow));
+        }
+    }
+
+    [Fact]
+    public void The_wide_table_draws_where_its_state_says()
+    {
+        // The state is told the window's size less a guess at the chrome. If the guess were
+        // off, the widget would scroll on its own and walking left would jump.
+        var model = Send(Focused(Page.Table), new WindowResizeMsg(100, 40));
+        model = Send(model, Key(ConsoleKey.End));
+        var offset = model.WideGrid!.ColumnOffset;
+        var header = Screen(model, 100, 40).First(line => line.Contains("Col 19"));
+        Assert.Contains($"Col {offset}", header);
+        Assert.DoesNotContain($"Col {offset - 1}", header);
+    }
 }

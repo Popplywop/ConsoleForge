@@ -192,6 +192,33 @@ internal sealed record Items(string[] Values, int Selected = 0, int Scroll = 0, 
         $"new Items([{string.Join(", ", Values.Select(Code.String))}], {Selected}, {Scroll}, {Look})";
 }
 
+/// <summary>
+/// A table whose columns may be fixed, flexible or sized to content, scrolled sideways with
+/// a cell cursor. Cells run row by row, <c>Widths.Length</c> to a row. Where a cell is cut at
+/// the right edge, or a wide glyph meets a column boundary, is what this reaches.
+/// </summary>
+internal sealed record Grid(int[] Widths, string[] Cells, int Selected, int SelectedColumn,
+    int ColumnOffset, int Scroll, bool Separator, int Look = 0) : Node
+{
+    public override IWidget Build(IReadOnlyList<IWidget> panels)
+    {
+        var columns = Widths.Select((w, i) => new TableColumn($"h{i}", w) { MaxWidth = 6 }).ToArray();
+        var rows = Enumerable.Range(0, Cells.Length / Math.Max(1, Widths.Length))
+            .Select(r => (IReadOnlyList<string>)Cells.Skip(r * Widths.Length).Take(Widths.Length).ToArray())
+            .ToArray();
+        return new Table(columns, rows, Selected, rowStyle: Looks[Look], scrollOffset: Scroll)
+        {
+            SelectedColumn = SelectedColumn,
+            ColumnOffset = ColumnOffset,
+            Separator = Separator ? '|' : '\0',
+        };
+    }
+
+    public override string ToString() =>
+        $"new Grid([{string.Join(", ", Widths)}], [{string.Join(", ", Cells.Select(Code.String))}], " +
+        $"{Selected}, {SelectedColumn}, {ColumnOffset}, {Scroll}, {Code.Bool(Separator)}, {Look})";
+}
+
 /// <summary>A focused text input, which places the terminal cursor, with a selection when <paramref name="Anchor"/> is set.</summary>
 internal sealed record Input(string Value, int Cursor, int? Anchor = null) : Node
 {
