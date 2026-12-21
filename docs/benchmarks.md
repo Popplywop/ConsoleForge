@@ -56,10 +56,9 @@ BenchmarkDotNet 0.15.8, .NET 10.0.15.
 
 ## Results
 
-> **Provisional.** These come from a `--job short` run (3 warmup, 3 measured iterations, one
-> launch) on a shared development machine, so the error bars are wide. A full run on a quiet
-> machine replaces them before anything is published. Treat differences under about 2x as
-> unproven, and use allocations (exact, not sampled) as the steadier column.
+BenchmarkDotNet's default job, run with nothing else on the machine. Standard deviation is
+under 4% of the mean in every row, so differences under about 10% are not worth reading into;
+allocations are exact, not sampled.
 
 Machine: Intel Core i5-6500 (4 cores, 3.2 GHz), 31 GB, Ubuntu 24.04, .NET 10.0.15.
 
@@ -67,21 +66,24 @@ Machine: Intel Core i5-6500 (4 cores, 3.2 GHz), 31 GB, Ubuntu 24.04, .NET 10.0.1
 
 | Framework | Cold | Cold alloc | Changed row | Changed alloc |
 |---|---:|---:|---:|---:|
-| ConsoleForge | 67 µs | 68 KB | 59 µs | 9.8 KB |
-| Spectre.Console | 479 µs | 277 KB | 465 µs | 277 KB |
-| SharpConsoleUI | 516 µs | 137 KB | 1,749 µs | 120 KB |
-| XenoAtom.Terminal.UI | 673 µs | 83 KB | 827 µs | 17 KB |
-| Terminal.Gui | 3,135 µs | 589 KB | 2,668 µs | 418 KB |
+| ConsoleForge | 69 µs | 68 KB | 51 µs | 9.8 KB |
+| Spectre.Console | 436 µs | 277 KB | 439 µs | 277 KB |
+| SharpConsoleUI | 540 µs | 137 KB | 1,609 µs | 120 KB |
+| XenoAtom.Terminal.UI | 667 µs | 83 KB | 768 µs | 17 KB |
+| Terminal.Gui | 3,265 µs | 589 KB | 2,610 µs | 418 KB |
 
 ### Text (80x24, 20 lines)
 
 | Framework | Cold | Cold alloc | Changed row | Changed alloc |
 |---|---:|---:|---:|---:|
-| ConsoleForge | 56 µs | 62 KB | 28 µs | 4.1 KB |
-| Spectre.Console | 159 µs | 114 KB | 150 µs | 114 KB |
-| SharpConsoleUI | 382 µs | 29 KB | 247 µs | 14 KB |
-| XenoAtom.Terminal.UI | 544 µs | 62 KB | 409 µs | 9.4 KB |
-| Terminal.Gui | 2,814 µs | 1,467 KB | 1,938 µs | 1,303 KB |
+| ConsoleForge | 60 µs | 62 KB | 23 µs | 4.1 KB |
+| Spectre.Console | 136 µs | 114 KB | 148 µs | 114 KB |
+| SharpConsoleUI | 392 µs | 29 KB | 251 µs | 14 KB |
+| XenoAtom.Terminal.UI | 542 µs | 62 KB | 396 µs | 9.4 KB |
+| Terminal.Gui | 2,769 µs | 1,467 KB | 1,920 µs | 1,303 KB |
+
+ConsoleForge is not the lightest everywhere: on a cold text frame SharpConsoleUI allocates
+less than half as much (29 KB against 62 KB).
 
 Output size of the changed frame, from the setup check, for reference (characters; cold in
 brackets). Table: ConsoleForge 24 (2,527), XenoAtom 61 (5,916), SharpConsoleUI 108 (9,403),
@@ -134,7 +136,7 @@ ConsoleForge it says so.
 10. **Defaults, not tuning.** Each library is used the way its documentation suggests for this
     workload, by one person who knows ConsoleForge best. A maintainer of another library may
     well find a faster configuration; pull requests that do are welcome.
-11. **Short job, one machine, one terminal size.** See the note above the results. The CPU is
+11. **One machine, one terminal size.** The CPU is
     an older desktop part; absolute numbers will differ elsewhere and ratios may as well.
 12. **Microseconds per frame are rarely the bottleneck.** At 60 frames a second a frame has
     16,000 µs, and a real terminal's own parsing and painting usually costs more than any
