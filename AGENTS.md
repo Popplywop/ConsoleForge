@@ -196,6 +196,8 @@ run, `dotnet pack` of `src/ConsoleForge` and `src/ConsoleForge.SourceGen` with
    `src/ConsoleForge/ConsoleForge.csproj` and
    `src/ConsoleForge.SourceGen/ConsoleForge.SourceGen.csproj`.
 4. `dotnet build ConsoleForge.slnx -c Release && dotnet test ConsoleForge.slnx -c Release`.
+   If the Gallery looks different, re-record the README demo: `dotnet build -c Release
+   samples/ConsoleForge.Gallery && vhs docs/demo.tape` (needs VHS, ttyd and ffmpeg).
 5. Tag `vX.Y.Z` on `main` and push the tag — **only with the maintainer's explicit
    go-ahead**, since it publishes publicly.
 
