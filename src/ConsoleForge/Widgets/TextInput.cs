@@ -101,7 +101,9 @@ public sealed record TextInput : IFocusable
     /// </remarks>
     public (IFocusable Next, ICmd? Cmd) Update(KeyMsg key)
     {
-        var before = new TextInputState(Value, CursorPosition, SelectionAnchor);
+        // The widget holds the text, not a state, so there is no history for it to extend: keep
+        // the reducer from recording steps nobody can reach. Models wanting undo hold the state.
+        var before = new TextInputState(Value, CursorPosition, SelectionAnchor) { MaxUndo = 0 };
         var after = before.HandleKey(key);
         if (ReferenceEquals(after, before)) return (this, null);
 

@@ -11,6 +11,18 @@ marked **Breaking**.
 
 ### Added
 
+- Undo and redo in `TextInputState` and `TextAreaState`. `HandleKey` binds Ctrl+Z to `Undo()` and
+  Ctrl+Y and Ctrl+Shift+Z (where the terminal reports the modifiers, as with the Kitty protocol) to
+  `Redo()`; `CanUndo`, `CanRedo`, `UndoDepth`, `RedoDepth` and `ClearHistory()` are there for the
+  rest. Undo restores the text and the cursor and selection. A run of typed characters, of
+  Backspaces or of Deletes is one step, ended by a cursor move, Enter, a paste, a cut or a change
+  of kind; there is no clock. A step holds only the text it removed and inserted, so history costs
+  the same on a 3000-line document as on a short one, and at most `MaxUndo` (default 100, 0 turns
+  it off) are kept. Replacing the text with `with { Value = … }` / `with { Lines = … }`, a
+  constructor or `Clear()` is not an edit and drops the history. History is left out of equality.
+  The widgets hold no state, so `TextInput` and `TextArea` do not undo by themselves: keep the
+  state in the model. An app that binds Ctrl+Z to `Cmd.Suspend` and also forwards keys to an
+  editor now has both happen; handle it before the editor.
 - `TextArea.StyledLines`, one `StyledText` per line, drawn in place of the plain text: syntax
   highlighting that stays in the model. An app tokenizes the whole text in `Update` when it
   changes and keeps the result; the widget draws it with the selection still reversed over it
