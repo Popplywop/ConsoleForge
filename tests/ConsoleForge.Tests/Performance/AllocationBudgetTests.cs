@@ -172,6 +172,46 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void TextArea_WithoutGutter_CostsWhatItDidBeforeTheGutter()
+    {
+        // The gutter is opt-in: with LineNumbers off and no markers the frame must cost what it
+        // did before it existed. A scrolled, selected frame is the dearest plain path (the
+        // clip and the selection state): 424 bytes a frame, measured on the commit before the
+        // gutter. That was 400 until undo gave TextAreaState two more fields, which the render
+        // pays for in the selection state it builds. A gutter leaking into the plain path shows
+        // as bytes over that.
+        var area = new TextArea(["select * from t where x = 1 and y = 2 and z = 3", "where x = 1", ""], 0, 40)
+        {
+            HasFocus = true, SelectionAnchor = (0, 2),
+        };
+        var ctx = Primed(area, 20, 3);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            area.Render(ctx);
+        });
+
+        Assert.True(perFrame <= 424, $"{perFrame} bytes a frame");
+    }
+
+    [Fact]
+    public void TextInput_WithoutMask_RendersWithoutAllocating()
+    {
+        // MaskChar is a null check on the plain path: no mask string, no index mapping cost.
+        var input = new TextInput("a plain value", cursorPosition: 5) { HasFocus = true };
+        var ctx = Primed(input, 40, 1);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            input.Render(ctx);
+        });
+
+        Assert.Equal(0, perFrame);
+    }
+
+    [Fact]
     public void SteadyStateFrame_OfReusableComposites_StaysWithinBudget()
     {
         // Guards the widget render cache. When RegisterWidget consumed the previous frame's

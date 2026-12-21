@@ -35,6 +35,27 @@ public sealed record TextInput : IFocusable
     /// input has focus.
     /// </summary>
     public int? SelectionAnchor { get; init; }
+    /// <summary>
+    /// Draw each grapheme of <see cref="Value"/> as this character instead of itself, as a
+    /// password field does; null (the default) shows the text. <see cref="Value"/> still
+    /// holds the real text and editing is unchanged — only what is drawn differs.
+    /// </summary>
+    /// <remarks>
+    /// <para>One grapheme is one mask character however many UTF-16 units or columns it
+    /// takes (an emoji, a combining sequence or a wide glyph each show one mask), so the
+    /// field shows neither the length in code units nor the width of what was typed. Pick
+    /// a narrow character such as <c>'*'</c> or <c>'•'</c>. The cursor, the selection and
+    /// the sideways scroll are placed by mask columns, and the
+    /// <see cref="Placeholder"/> shows unmasked while the value is empty.</para>
+    /// <para><b>Clipboard</b> — the widget never touches the clipboard:
+    /// <see cref="Update"/> always returns a null command, and
+    /// <see cref="TextInputState.HandleKey"/> leaves Ctrl+C, Ctrl+X and Ctrl+V unbound. The
+    /// leak is in the model, which binds those keys to <see cref="TextInputState.Copy"/> and
+    /// <see cref="TextInputState.Cut"/>: for a masked field leave Ctrl+C unbound and make
+    /// Ctrl+X <see cref="TextInputState.DeleteSelection"/>, so a selection cannot be copied
+    /// out as clear text.</para>
+    /// </remarks>
+    public char? MaskChar { get; init; }
     /// <summary>Visual style for the input text. Inherits theme base style when no properties are set.</summary>
     public Style Style { get; init; } = Style.Default;
     /// <summary>
@@ -131,15 +152,19 @@ public sealed record TextInput : IFocusable
         // of the text before it — a wide glyph or an emoji is one index step and two
         // columns. The text used to be cut at the box's width and the cursor pinned to its
         // edge, so typing past the width went on invisibly.
+        //
+        // A masked value is drawn as one mask per grapheme, so every index into Value is
+        // mapped to one into the mask string (Shown) before it measures anything.
+        var shown = MaskChar is { } mask ? MaskText(Value, mask) : Value;
         int cursorCol = 0, scroll = 0;
         if (HasFocus && Value.Length > 0)
         {
             int pos = Math.Clamp(CursorPosition, 0, Value.Length);
-            cursorCol = TextUtils.VisualWidth(Value.AsSpan(0, pos));
+            cursorCol = TextUtils.VisualWidth(shown.AsSpan(0, ShownIndex(pos)));
             scroll    = HorizontalScroll(cursorCol, textWidth);
         }
 
-        var display = Value.Length > 0 ? Value : Placeholder;
+        var display = Value.Length > 0 ? shown : Placeholder;
         // Built only when there is an anchor: normalising the state walks the text, which a
         // focused input with no selection has no reason to pay for every frame.
         TextInputState? selection = HasFocus && Value.Length > 0 && SelectionAnchor is not null
@@ -149,12 +174,12 @@ public sealed record TextInput : IFocusable
         {
             // Three runs, the middle one reversed, through the clip so a scrolled or
             // overlong line is cut at the box the same way as below.
-            int start = selection.SelectionStart, end = selection.SelectionEnd;
-            int before = TextUtils.VisualWidth(selection.Value.AsSpan(0, start));
-            int inside = TextUtils.VisualWidth(selection.Value.AsSpan(start, end - start));
+            int start = ShownIndex(selection.SelectionStart), end = ShownIndex(selection.SelectionEnd);
+            int before = TextUtils.VisualWidth(shown.AsSpan(0, start));
+            int inside = TextUtils.VisualWidth(shown.AsSpan(start, end - start));
             var clip = new SubRenderContext(ctx, new Region(textCol, region.Row, textWidth, 1));
             int x = textCol - scroll;
-            var text = selection.Value;
+            var text = shown;
             if (start > 0) clip.Write(x, region.Row, text[..start], effectiveStyle);
             clip.Write(x + before, region.Row, text[start..end], effectiveStyle.Reverse());
             if (end < text.Length) clip.Write(x + before + inside, region.Row, text[end..], effectiveStyle);
@@ -179,6 +204,27 @@ public sealed record TextInput : IFocusable
                 Blink = CursorBlink,
             });
     }
+
+    /// <summary>Index into the drawn text for <paramref name="index"/> into <see cref="Value"/>: itself, or the number of graphemes before it when masked.</summary>
+    private int ShownIndex(int index) =>
+        MaskChar is null ? index : GraphemesStartingBefore(Value, index);
+
+    /// <summary>
+    /// How many grapheme clusters of <paramref name="text"/> start before <paramref name="index"/>.
+    /// Walks the whole text rather than a prefix: an index inside a cluster (a cursor a model
+    /// put mid-emoji) must not cut it in two and count the halves, which would put the
+    /// cursor past the last mask.
+    /// </summary>
+    private static int GraphemesStartingBefore(string text, int index)
+    {
+        int count = 0;
+        for (int at = 0; at < index && at < text.Length; count++)
+            at += TextUtils.NextCluster(text.AsSpan(at), out _);
+        return count;
+    }
+
+    private static string MaskText(string value, char mask) =>
+        value.Length == 0 ? "" : new string(mask, GraphemesStartingBefore(value, value.Length));
 
     /// <summary>
     /// Columns to scroll so a cursor at <paramref name="cursorCol"/> is inside a box

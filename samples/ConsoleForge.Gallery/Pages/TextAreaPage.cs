@@ -119,5 +119,13 @@ sealed record TextAreaComponent(
 
     public IWidget View() =>
         new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow)
-            { HasFocus = true, FocusKey = TextAreaKey };
+            {
+                HasFocus = true, FocusKey = TextAreaKey,
+                // Line numbers, and an arrow in the gutter beside the cursor's line.
+                LineNumbers = true,
+                GutterMarkers = new Dictionary<int, StyledText>
+                {
+                    [CursorRow] = StyledText.Of(new StyledSpan("▶", Style.Default.Foreground(Color.Cyan))),
+                },
+            };
 }

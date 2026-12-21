@@ -433,4 +433,99 @@ public class TextInputTests
         Assert.Equal([false, false, false, false, false, false, true, true, true, false], reversed);
     }
 
+
+    // ── MaskChar ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Mask_DrawsOneMaskPerGrapheme_NotTheText()
+    {
+        // An emoji family is 11 UTF-16 units and 2 columns; a combining sequence is 2 units.
+        var input = new TextInput("a\U0001F468\u200D\U0001F469\u200D\U0001F467e\u0301") { MaskChar = '*' };
+        var (text, _) = Draw(input, 10, 1);
+        Assert.Equal("***       ", text);
+    }
+
+    [Fact]
+    public void Mask_Unset_DrawsTheText()
+    {
+        Assert.StartsWith("abc", Draw(new TextInput("abc"), 10, 1).Text);
+    }
+
+    [Fact]
+    public void Mask_EmptyValue_StillShowsThePlaceholder()
+    {
+        var (text, _) = Draw(new TextInput("", "password") { MaskChar = '*' }, 10, 1);
+        Assert.StartsWith("password", text);
+    }
+
+    [Fact]
+    public void Mask_CursorSitsAfterTheMasksBeforeIt_WhateverTheRealWidths()
+    {
+        // "中a" is three real columns and two masks: cursor after both is column 2, not 3.
+        var (line, cursor) = Typed(new TextInput("\u4E2Da", cursorPosition: 2) { MaskChar = '*', HasFocus = true }, 10);
+        Assert.Equal("**        |", line);
+        Assert.Equal(2, cursor.Col);
+    }
+
+    [Fact]
+    public void Mask_CursorBetweenGraphemes_CountsClustersNotUnits()
+    {
+        var value = "e\u0301x"; // 3 units, 2 graphemes
+        var (_, cursor) = Typed(new TextInput(value, cursorPosition: 2) { MaskChar = '*', HasFocus = true }, 10);
+        Assert.Equal(1, cursor.Col);
+    }
+
+    [Fact]
+    public void Mask_CursorInsideAGrapheme_DoesNotRunPastTheLastMask()
+    {
+        // Found by the render fuzz: a cursor set between the halves of a family emoji counted
+        // the halves as two graphemes and indexed past the mask string.
+        var family = "\U0001F468\u200D\U0001F469\u200D\U0001F467";
+        var input = new TextInput("\t" + family, cursorPosition: 8) { MaskChar = '*', HasFocus = true, SelectionAnchor = 0 };
+        var (line, cursor) = Typed(input, 6);
+        Assert.Equal("**    |", line);
+        Assert.Equal(2, cursor.Col);
+    }
+
+    [Fact]
+    public void Mask_ScrollsByMaskColumns()
+    {
+        // Eight wide glyphs are 16 columns unmasked; masked they are 8, which fits in 10.
+        var wide = "\u4E2D\u6587\u4E2D\u6587\u4E2D\u6587\u4E2D\u6587";
+        var (fits, fitsCursor) = Typed(new TextInput(wide, cursorPosition: 8) { MaskChar = '*', HasFocus = true }, 10);
+        Assert.Equal("********  |", fits);
+        Assert.Equal(8, fitsCursor.Col);
+
+        var (line, cursor) = Typed(new TextInput(wide, cursorPosition: 8) { MaskChar = '*', HasFocus = true }, 5);
+        Assert.Equal("**** |", line); // scrolled so the cursor takes the last column
+        Assert.Equal(4, cursor.Col);
+    }
+
+    [Fact]
+    public void Mask_SelectionReversesTheMasksOfTheSelectedGraphemes()
+    {
+        var state = new TextInputState("\u4E2Dxy\u00E9z", cursor: 3, anchor: 1);
+        var input = new TextInput(state) { MaskChar = '*', HasFocus = true };
+        var (text, reversed) = Draw(input, 8, 1);
+        Assert.Equal("*****   ", text);
+        Assert.Equal([false, true, true, false], reversed.Take(4));
+    }
+
+    [Fact]
+    public void Mask_Update_NeverReturnsAClipboardCommand_AndEditsTheRealValue()
+    {
+        var input = new TextInput(new TextInputState("secret", cursor: 6, anchor: 0)) { MaskChar = '*', HasFocus = true };
+
+        var (copied, copyCmd) = input.Update(new KeyMsg(ConsoleKey.C, '\x03', Ctrl: true));
+        var (cut, cutCmd) = input.Update(new KeyMsg(ConsoleKey.X, '\x18', Ctrl: true));
+        var (typed, typeCmd) = input.Update(new KeyMsg(ConsoleKey.Q, 'q'));
+
+        Assert.Null(copyCmd);
+        Assert.Null(cutCmd);
+        Assert.Null(typeCmd);
+        Assert.Equal("secret", ((TextInput)copied).Value);
+        Assert.Equal("secret", ((TextInput)cut).Value);
+        Assert.Equal("q", ((TextInput)typed).Value);
+        Assert.Equal('*', ((TextInput)typed).MaskChar);
+    }
 }
