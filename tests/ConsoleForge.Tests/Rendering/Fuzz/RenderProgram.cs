@@ -203,6 +203,35 @@ internal sealed record Input(string Value, int Cursor, int? Anchor = null) : Nod
         $"new Input({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")})";
 }
 
+/// <summary>
+/// A focused text area over <paramref name="Value"/>, split into lines as <c>StyledText.Lines</c>
+/// does, with a selection when <paramref name="Anchor"/> is set and, when <paramref name="Highlight"/>
+/// is, every few characters in another look.
+/// </summary>
+internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool Highlight = false) : Node
+{
+    public override IWidget Build(IReadOnlyList<IWidget> panels)
+    {
+        var spans = new List<(int, int, Style)>();
+        for (int at = 0, i = 0; at < Value.Length; at += 3, i++)
+            spans.Add((at, 3, Looks[i % Looks.Length]));
+        var styled = StyledText.Lines(Value, spans);
+        var lines = styled.Select(l => l.PlainText).ToArray();
+        int row = Math.Min(Cursor, lines.Length - 1);
+        return new TextArea(lines, row, Cursor)
+        {
+            HasFocus = true,
+            SelectionAnchor = Anchor is { } a ? (Math.Min(a, lines.Length - 1), a) : null,
+            StyledLines = Highlight ? styled : null,
+            // Flex: only fixed rows in too small a container are a LayoutConstraintException.
+            Height = SizeConstraint.Flex(1),
+        };
+    }
+
+    public override string ToString() =>
+        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")})";
+}
+
 /// <summary>A button, focused or not, whose padding past the label takes the base style.</summary>
 /// <param name="Fit">Sized to its label, the button's default, instead of sharing the free space.</param>
 internal sealed record Press(string Label, bool Focused = false, int Look = 0, bool Fit = true) : Node

@@ -11,6 +11,13 @@ marked **Breaking**.
 
 ### Added
 
+- `TextArea.StyledLines`, one `StyledText` per line, drawn in place of the plain text: syntax
+  highlighting that stays in the model. An app tokenizes the whole text in `Update` when it
+  changes and keeps the result; the widget draws it with the selection still reversed over it
+  and the cursor and sideways scroll as before. A line whose styled text differs from
+  `Lines[i]`, or that has no entry, is drawn plain. `StyledText.Lines(text, spans)` cuts spans
+  given as absolute offsets over the whole text into that per-line list, splitting at line
+  breaks. Plain `TextArea` rendering is unchanged and allocates nothing more.
 - `ConsoleForge.Templates`, a `dotnet new` template pack. `dotnet new install ConsoleForge.Templates`,
   then `dotnet new consoleforge -n MyApp` makes a small app (a `Model`, a `KeyMap`, a `List` over
   a `ListState`, a `HelpBar`) that runs with `dotnet run`; `--inline` makes the same app draw under

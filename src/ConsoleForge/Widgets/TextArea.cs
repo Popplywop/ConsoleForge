@@ -39,6 +39,24 @@ public sealed record TextArea : IFocusable
     /// <summary>Lines of text. Never null; empty list = empty document.</summary>
     public IReadOnlyList<string> Lines { get; init; } = [""];
 
+    /// <summary>
+    /// One <see cref="StyledText"/> per line of <see cref="Lines"/>, drawn in place of the
+    /// plain text when set: syntax highlighting, as the model computes it. The widget never
+    /// tokenizes; an app tokenizes the whole text when it changes (so a block comment or a
+    /// string across lines is seen whole) and keeps the result, and
+    /// <see cref="StyledText.Lines"/> cuts spans over the whole text into this list. A span
+    /// takes what its style leaves unset from <see cref="Style"/> and the theme. The
+    /// selection still draws in reverse video over the highlighted text, and the cursor,
+    /// scrolling and cutting at the box's width behave as for plain lines.
+    /// </summary>
+    /// <remarks>
+    /// Line <c>i</c> is drawn styled only if <c>StyledLines[i].PlainText</c> equals
+    /// <c>Lines[i]</c>. A line with no entry, or whose entry differs, is drawn plain and
+    /// nothing throws — right after an edit and before the model re-tokenizes, a stale
+    /// list shows the changed line unhighlighted rather than wrong.
+    /// </remarks>
+    public IReadOnlyList<StyledText>? StyledLines { get; init; }
+
     /// <summary>Zero-based row of the cursor within <see cref="Lines"/>.</summary>
     public int CursorRow { get; init; }
 
@@ -180,13 +198,24 @@ public sealed record TextArea : IFocusable
 
     // ── Render ───────────────────────────────────────────────────────────────
 
+    // Clipping is the context's job once text is shifted sideways or selected.
+    private const int Unbounded = 1 << 20;
+
+    /// <summary>The styled text for line <paramref name="index"/>, or null when it is drawn plain.</summary>
+    private StyledText? StyledFor(int index, string line) =>
+        StyledLines is { } styled && index < styled.Count && styled[index] is { } text
+            && string.Equals(text.PlainText, line, StringComparison.Ordinal)
+            ? text
+            : null;
+
     /// <summary>
     /// One line that the selection touches: the text before it, the selected run in reverse
     /// video, and the text after. A line the selection runs past the end of also gets one
     /// reversed blank, so a selected line break shows.
     /// </summary>
     private static void WriteSelectedLine(
-        IRenderContext clip, int x, int row, string line, int lineIdx, TextAreaState selection, Style style)
+        IRenderContext clip, int x, int row, string line, int lineIdx, TextAreaState selection, Style style,
+        StyledText? styled = null)
     {
         var ((r1, c1), (r2, c2)) = (selection.SelectionStart, selection.SelectionEnd);
         int start = lineIdx == r1 ? c1 : 0;
@@ -195,9 +224,19 @@ public sealed record TextArea : IFocusable
         int inside = TextUtils.VisualWidth(line.AsSpan(start, end - start));
 
         var reversed = style.Reverse();
-        if (start > 0) clip.Write(x, row, line[..start], style);
-        if (end > start) clip.Write(x + before, row, line[start..end], reversed);
-        if (end < line.Length) clip.Write(x + before + inside, row, line[end..], style);
+        if (styled is not null)
+        {
+            // Spans keep their colours under the selection; reverse comes from the base.
+            if (start > 0) StyledWriter.WriteLine(clip, x, row, styled, 0, start, Unbounded, style, out _);
+            if (end > start) StyledWriter.WriteLine(clip, x + before, row, styled, start, end, Unbounded, reversed, out _);
+            if (end < line.Length) StyledWriter.WriteLine(clip, x + before + inside, row, styled, end, line.Length, Unbounded, style, out _);
+        }
+        else
+        {
+            if (start > 0) clip.Write(x, row, line[..start], style);
+            if (end > start) clip.Write(x + before, row, line[start..end], reversed);
+            if (end < line.Length) clip.Write(x + before + inside, row, line[end..], style);
+        }
         if (lineIdx < r2)
             clip.Write(x + TextUtils.VisualWidth(line), row, " ", reversed);
     }
@@ -248,11 +287,19 @@ public sealed record TextArea : IFocusable
             if (selection is { HasSelection: true } sel
                 && lineIdx >= sel.SelectionStart.Row && lineIdx <= sel.SelectionEnd.Row)
             {
-                WriteSelectedLine(clipped, region.Col - scroll, absRow, sel.Lines[lineIdx], lineIdx, sel, effectiveStyle);
+                WriteSelectedLine(clipped, region.Col - scroll, absRow, sel.Lines[lineIdx], lineIdx, sel, effectiveStyle,
+                    StyledFor(lineIdx, sel.Lines[lineIdx]));
             }
             else if (line.Length > 0)
             {
-                if (scroll == 0)
+                if (StyledFor(lineIdx, line) is { } styled)
+                {
+                    if (scroll == 0)
+                        StyledWriter.WriteLine(ctx, region.Col, absRow, styled, 0, line.Length, region.Width, effectiveStyle, out _);
+                    else
+                        StyledWriter.WriteLine(clipped, region.Col - scroll, absRow, styled, 0, line.Length, Unbounded, effectiveStyle, out _);
+                }
+                else if (scroll == 0)
                     ctx.Write(region.Col, absRow, TextUtils.TruncateToWidth(line, region.Width), effectiveStyle);
                 else
                     clipped.Write(region.Col - scroll, absRow, line, effectiveStyle);

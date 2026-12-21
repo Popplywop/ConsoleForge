@@ -62,6 +62,12 @@ nothing else — the cursor arithmetic belongs to the reducers in
 new TextInput(Filter)
 ```
 
+`TextArea.StyledLines` draws syntax highlighting the same way: one `StyledText` per line, which
+the model computes in `Update` when the text changes (tokenizing the whole text, so multi-line
+constructs work) and `StyledText.Lines(text, spans)` builds from absolute-offset spans. A line
+whose styled text differs from `Lines[i]` is drawn plain. The selection is still reversed over
+the colours.
+
 ### The cursor's shape
 
 A widget that places the terminal's cursor can also shape it. `CursorDescriptor` takes a

@@ -1,5 +1,6 @@
 using ConsoleForge.Core;
 using ConsoleForge.Layout;
+using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
 
 namespace ConsoleForge.Gallery;
@@ -10,12 +11,83 @@ sealed record TextAreaComponent(
     int                    CursorRow = 0,
     int                    CursorCol = 0,
     int                    ScrollRow = 0,
-    int                    ViewportHeight = 0) : IComponent
+    int                    ViewportHeight = 0,
+    IReadOnlyList<StyledText>? Highlighted = null) : IComponent
 {
+    private static readonly string[] DefaultLines =
+    [
+        "-- a toy highlighter: keywords, strings, comments",
+        "SELECT name, 'it''s here' FROM users",
+        "/* a comment that",
+        "   spans lines */ WHERE id = 1;",
+        "",
+    ];
+
+    private static readonly HashSet<string> Keywords =
+        new(["SELECT", "FROM", "WHERE", "AND", "OR", "INSERT", "UPDATE", "DELETE", "JOIN"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The component showing the sample text, already highlighted.</summary>
+    public static TextAreaComponent Initial { get; } = new TextAreaComponent(DefaultLines) with { Highlighted = Highlight(DefaultLines) };
+
+    /// <summary>
+    /// Tokenizes the whole text, so a comment across lines is one token, then cuts the spans
+    /// into one <see cref="StyledText"/> per line. Called from Update when the text changes;
+    /// the widget only draws what it is given.
+    /// </summary>
+    private static IReadOnlyList<StyledText> Highlight(IReadOnlyList<string> lines)
+    {
+        string text = string.Join('\n', lines);
+        var keyword = Style.Default.Foreground(Color.Cyan).Bold(true);
+        var literal = Style.Default.Foreground(Color.Green);
+        var comment = Style.Default.Foreground(Color.BrightBlack).Italic();
+        var spans = new List<(int, int, Style)>();
+
+        for (int i = 0; i < text.Length;)
+        {
+            if (text.AsSpan(i).StartsWith("--"))
+            {
+                int end = text.IndexOf('\n', i);
+                end = end < 0 ? text.Length : end;
+                spans.Add((i, end - i, comment));
+                i = end;
+            }
+            else if (text.AsSpan(i).StartsWith("/*"))
+            {
+                int end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                end = end < 0 ? text.Length : end + 2;
+                spans.Add((i, end - i, comment));
+                i = end;
+            }
+            else if (text[i] == '\'')
+            {
+                // A doubled quote is an escaped one, not the end.
+                int end = i + 1;
+                while (end < text.Length)
+                {
+                    if (text[end] != '\'') { end++; continue; }
+                    if (end + 1 < text.Length && text[end + 1] == '\'') { end += 2; continue; }
+                    end++;
+                    break;
+                }
+                spans.Add((i, end - i, literal));
+                i = end;
+            }
+            else if (char.IsLetter(text[i]))
+            {
+                int end = i;
+                while (end < text.Length && char.IsLetterOrDigit(text[end])) end++;
+                if (Keywords.Contains(text[i..end])) spans.Add((i, end - i, keyword));
+                i = end;
+            }
+            else i++;
+        }
+        return StyledText.Lines(text, spans);
+    }
+
     internal const string TextAreaKey = "gallery-textarea";
 
     /// <summary>The actual lines, with a default when null.</summary>
-    public IReadOnlyList<string> ActualLines => Lines ?? ["Hello, ConsoleForge!", "Edit this text\u2026", ""];
+    public IReadOnlyList<string> ActualLines => Lines ?? DefaultLines;
 
     public ICmd? Init() => null;
 
@@ -38,6 +110,7 @@ sealed record TextAreaComponent(
             updated.CursorRow, ViewportHeight, ScrollRow);
         return (this with {
             Lines     = updated.Lines,
+            Highlighted = ReferenceEquals(updated.Lines, ActualLines) ? Highlighted : Highlight(updated.Lines),
             CursorRow = updated.CursorRow,
             CursorCol = updated.CursorCol,
             ScrollRow = scroll,

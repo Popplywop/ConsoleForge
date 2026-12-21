@@ -79,13 +79,19 @@ internal static class RenderPrograms
                     from selects in OneIn(2)
                     from anchor in Gen.Choose(0, 12)
                     select (Node)new Input(value, cursor, selects ? anchor : null);
+        var editor = from value in TextOf(10)
+                     from cursor in Gen.Choose(0, 12)
+                     from selects in OneIn(2)
+                     from anchor in Gen.Choose(0, 12)
+                     from highlight in OneIn(2)
+                     select (Node)new Editor(value, cursor, selects ? anchor : null, highlight);
         var press = from label in TextOf(4)
                     from focused in OneIn(2)
                     from look in Look()
                     from fill in OneIn(3)
                     select (Node)new Press(label, focused, look, !fill);
 
-        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (1, input), (1, press) };
+        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (1, input), (1, editor), (1, press) };
         if (panels > 0) leaves.Add((5, Gen.Choose(0, panels - 1).Select(i => (Node)new Panel(i))));
         return Gen.Frequency(leaves);
     }
@@ -218,6 +224,10 @@ internal static class RenderPrograms
             Input i => [.. Shorter(i.Value).Select(v => i with { Value = v }),
                         .. Lower(i.Cursor).Select(c => i with { Cursor = c }),
                         .. (i.Anchor is { } a ? [i with { Anchor = null }, .. Lower(a).Select(x => i with { Anchor = x })] : Array.Empty<Node>())],
+            Editor e => [.. Shorter(e.Value).Select(v => e with { Value = v }),
+                         .. Lower(e.Cursor).Select(c => e with { Cursor = c }),
+                         .. (e.Highlight ? [e with { Highlight = false }] : Array.Empty<Node>()),
+                         .. (e.Anchor is { } a ? [e with { Anchor = null }, .. Lower(a).Select(x => e with { Anchor = x })] : Array.Empty<Node>())],
             Box b => [.. Shorter(b.Title).Select(t => b with { Title = t }),
                       .. Lower(b.Look).Select(l => b with { Look = l })],
             Stack s => [.. Without(s.Nodes).Select(n => s with { Nodes = n }),

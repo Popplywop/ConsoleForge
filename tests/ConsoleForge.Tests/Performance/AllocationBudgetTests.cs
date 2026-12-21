@@ -119,6 +119,24 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void TextArea_WithoutStyledLines_RendersAsItDidBefore()
+    {
+        // StyledLines is a null check on the plain path: it must cost the checks and no
+        // bytes. The ceiling is the measured plain frame, so a styled-path cost leaking into
+        // plain lines shows up as bytes here.
+        var area = new TextArea(["select * from t", "where x = 1", ""], 1, 3) { HasFocus = true };
+        var ctx = Primed(area, 40, 3);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            area.Render(ctx);
+        });
+
+        Assert.Equal(0, perFrame);
+    }
+
+    [Fact]
     public void SteadyStateFrame_OfReusableComposites_StaysWithinBudget()
     {
         // Guards the widget render cache. When RegisterWidget consumed the previous frame's

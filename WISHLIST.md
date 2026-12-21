@@ -281,6 +281,11 @@ inherits what it leaves unset from the block's style. `List.StyledItems` and
 false` cuts each line with an ellipsis instead of wrapping, and `Cmd.Println(StyledText)`
 prints styled lines above an inline viewport (item 15).
 
+**Landed (Unreleased):** `TextArea.StyledLines`, one `StyledText` per line, for syntax
+highlighting computed by the app in `Update` over the whole text (so a block comment across
+lines is seen whole), and `StyledText.Lines`, which cuts absolute-offset spans into that list.
+The widget takes no highlighter callback.
+
 ### 23. Adaptive colours for light and dark terminals
 
 `Theme.Default` assumes one background. On a light terminal, colours chosen for dark
