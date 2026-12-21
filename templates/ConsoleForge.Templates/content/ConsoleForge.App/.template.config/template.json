@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Popplywop",
+  "classifications": [ "Console", "TUI" ],
+  "identity": "ConsoleForge.App",
+  "name": "ConsoleForge app",
+  "description": "A small terminal UI app on the ConsoleForge Elm-architecture framework.",
+  "shortName": "consoleforge",
+  "sourceName": "ConsoleForge.App",
+  "preferNameDirectory": true,
+  "tags": { "language": "C#", "type": "project" },
+  "symbols": {
+    "inline": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Draw the app in rows under the shell prompt instead of on the alternate screen."
+    },
+    "frameworkVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "__CONSOLEFORGE_VERSION__",
+      "replaces": "__CONSOLEFORGE_VERSION__",
+      "description": "ConsoleForge package version. Defaults to the version this template was packed with."
+    }
+  },
+  "primaryOutputs": [ { "path": "ConsoleForge.App.csproj" } ],
+  "postActions": []
+}

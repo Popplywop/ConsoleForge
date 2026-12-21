@@ -11,6 +11,11 @@ marked **Breaking**.
 
 ### Added
 
+- `ConsoleForge.Templates`, a `dotnet new` template pack. `dotnet new install ConsoleForge.Templates`,
+  then `dotnet new consoleforge -n MyApp` makes a small app (a `Model`, a `KeyMap`, a `List` over
+  a `ListState`, a `HelpBar`) that runs with `dotnet run`; `--inline` makes the same app draw under
+  the shell prompt with `Viewport.Inline()`. The generated project references the ConsoleForge
+  version the template was packed with. Published with the other packages.
 - `benchmarks/ConsoleForge.Comparison` and `docs/benchmarks.md`: a cross-framework render
   benchmark against Terminal.Gui, Spectre.Console, XenoAtom.Terminal.UI and SharpConsoleUI, with
   the harness for each and the caveats. Outside `ConsoleForge.slnx`, so the other libraries stay
