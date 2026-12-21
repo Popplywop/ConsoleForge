@@ -220,14 +220,15 @@ internal sealed record Grid(int[] Widths, string[] Cells, int Selected, int Sele
 }
 
 /// <summary>A focused text input, which places the terminal cursor, with a selection when <paramref name="Anchor"/> is set.</summary>
-internal sealed record Input(string Value, int Cursor, int? Anchor = null) : Node
+/// <param name="Masked">Drawn as one <c>*</c> per grapheme, as a password field is.</param>
+internal sealed record Input(string Value, int Cursor, int? Anchor = null, bool Masked = false) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels) =>
         // Flex: only fixed rows in too small a container are a LayoutConstraintException.
-        new TextInput(Value, "type", Cursor) { HasFocus = true, SelectionAnchor = Anchor, Height = SizeConstraint.Flex(1) };
+        new TextInput(Value, "type", Cursor) { HasFocus = true, SelectionAnchor = Anchor, Height = SizeConstraint.Flex(1), MaskChar = Masked ? '*' : null };
 
     public override string ToString() =>
-        $"new Input({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")})";
+        $"new Input({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {Code.Bool(Masked)})";
 }
 
 /// <summary>
@@ -235,7 +236,9 @@ internal sealed record Input(string Value, int Cursor, int? Anchor = null) : Nod
 /// does, with a selection when <paramref name="Anchor"/> is set and, when <paramref name="Highlight"/>
 /// is, every few characters in another look.
 /// </summary>
-internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool Highlight = false) : Node
+/// <param name="Gutter">0 none; 1 line numbers; 2 numbers and markers; 3 markers only.</param>
+/// <param name="Scroll">First line drawn, so a gutter numbers lines scrolled off the top.</param>
+internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool Highlight = false, int Gutter = 0, int Scroll = 0) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels)
     {
@@ -250,13 +253,19 @@ internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool
             HasFocus = true,
             SelectionAnchor = Anchor is { } a ? (Math.Min(a, lines.Length - 1), a) : null,
             StyledLines = Highlight ? styled : null,
+            ScrollRow = Math.Min(Scroll, lines.Length - 1),
+            LineNumbers = Gutter is 1 or 2,
+            GutterMarkers = Gutter >= 2
+                ? Enumerable.Range(0, lines.Length).Where(i => i % 2 == 0)
+                    .ToDictionary(i => i, i => StyledText.Of(new StyledSpan("!", Looks[i % Looks.Length])))
+                : null,
             // Flex: only fixed rows in too small a container are a LayoutConstraintException.
             Height = SizeConstraint.Flex(1),
         };
     }
 
     public override string ToString() =>
-        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")})";
+        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")}, {Gutter}, {Scroll})";
 }
 
 /// <summary>A button, focused or not, whose padding past the label takes the base style.</summary>

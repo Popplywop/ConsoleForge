@@ -96,6 +96,64 @@ public sealed record TextArea : IFocusable
     /// </summary>
     public bool CursorBlink { get; init; }
 
+    /// <summary>
+    /// Show a line number beside every line, right-aligned in a gutter at the left edge: the
+    /// number is the line's index plus one, so lines scrolled off the top by
+    /// <see cref="ScrollRow"/> keep their real numbers. Off by default, and a text area
+    /// without a gutter draws exactly as it did before there was one.
+    /// </summary>
+    /// <remarks>
+    /// The gutter takes <see cref="GutterWidth"/> columns off the left of the area. The
+    /// text, the sideways scroll that keeps the cursor in view, the selection, the cursor
+    /// and the cutting at the edge all work in what is left, so a line's column
+    /// <c>0</c> is drawn <see cref="GutterWidth"/> columns right of the area's own left edge:
+    /// a model that maps a mouse position to a cursor column subtracts it. The gutter's
+    /// width follows the digits of the line count, so it grows as a document goes from 9 to
+    /// 10 lines.
+    /// </remarks>
+    public bool LineNumbers { get; init; }
+
+    /// <summary>
+    /// A marker for chosen lines — a breakpoint, an error, a changed line — drawn in the
+    /// gutter's first column, keyed by the zero-based line index (as <see cref="CursorRow"/>
+    /// is). Null (the default) means no marker column; a non-null map, even an empty one,
+    /// reserves one column so the text does not shift as markers come and go. Plain data,
+    /// kept in the model and replaced when the markers change.
+    /// </summary>
+    /// <remarks>
+    /// The marker column is one cell wide: of a longer text only what fits is drawn, and the
+    /// spans' own styles take what they leave unset from <see cref="GutterStyle"/>. Markers
+    /// show with or without <see cref="LineNumbers"/>; keys with no matching line are
+    /// ignored.
+    /// </remarks>
+    public IReadOnlyDictionary<int, StyledText>? GutterMarkers { get; init; }
+
+    /// <summary>
+    /// Style of the gutter's line numbers and blank cells, and the base of the markers'.
+    /// Whatever it leaves unset comes from <see cref="Style"/> and the theme. Faint by
+    /// default, so the numbers recede from the text.
+    /// </summary>
+    public Style GutterStyle { get; init; } = Style.Default.Faint();
+
+    /// <summary>
+    /// Columns the gutter takes at the left of the area: the marker column when
+    /// <see cref="GutterMarkers"/> is set, the digits of the line count when
+    /// <see cref="LineNumbers"/> is, and one space between it and the text; 0 with neither.
+    /// </summary>
+    public int GutterWidth =>
+        !LineNumbers && GutterMarkers is null ? 0
+        : (GutterMarkers is null ? 0 : 1) + (LineNumbers ? NumberDigits : 0) + 1;
+
+    private int NumberDigits
+    {
+        get
+        {
+            int digits = 1;
+            for (int n = Lines.Count; n >= 10; n /= 10) digits++;
+            return digits;
+        }
+    }
+
     // ── Constructors ─────────────────────────────────────────────────────────
 
     /// <summary>Object-initializer constructor; all properties default.</summary>
@@ -253,6 +311,43 @@ public sealed record TextArea : IFocusable
         var region = ctx.Region;
         if (region.Width <= 0 || region.Height <= 0) return;
 
+        int gutter = GutterWidth;
+        if (gutter == 0)
+        {
+            RenderText(ctx, region);
+            return;
+        }
+
+        // The text lives in what the gutter leaves, laid out as if that were the whole
+        // area; a gutter as wide as the area leaves no text at all.
+        var gutterClip = gutter < region.Width ? ctx : new SubRenderContext(ctx, region);
+        DrawGutter(gutterClip, region, gutter);
+        if (gutter < region.Width)
+            RenderText(ctx, new Region(region.Col + gutter, region.Row, region.Width - gutter, region.Height));
+    }
+
+    private void DrawGutter(IRenderContext ctx, Region region, int width)
+    {
+        var style = GutterStyle.Inherit(Style.Inherit(ctx.Theme.BaseStyle));
+        int digits = LineNumbers ? NumberDigits : 0;
+        int numberCol = region.Col + (GutterMarkers is null ? 0 : 1);
+        var blank = TextUtils.Spaces(width);
+        for (var rowOffset = 0; rowOffset < region.Height; rowOffset++)
+        {
+            var lineIdx = ScrollRow + rowOffset;
+            var absRow = region.Row + rowOffset;
+            ctx.Write(region.Col, absRow, blank, style);
+            if (lineIdx < 0 || lineIdx >= Lines.Count) continue;
+
+            if (LineNumbers)
+                ctx.Write(numberCol, absRow, (lineIdx + 1).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(digits), style);
+            if (GutterMarkers is { } markers && markers.TryGetValue(lineIdx, out var marker) && marker is not null)
+                StyledWriter.WriteLine(ctx, region.Col, absRow, marker, 0, marker.PlainText.Length, 1, style, out _);
+        }
+    }
+
+    private void RenderText(IRenderContext ctx, Region region)
+    {
         var effectiveStyle = Style.Inherit(ctx.Theme.BaseStyle);
         var fill = TextUtils.Spaces(region.Width);
 

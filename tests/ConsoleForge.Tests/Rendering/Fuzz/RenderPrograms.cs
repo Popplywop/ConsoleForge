@@ -89,13 +89,16 @@ internal static class RenderPrograms
                     from cursor in Gen.Choose(0, 12)
                     from selects in OneIn(2)
                     from anchor in Gen.Choose(0, 12)
-                    select (Node)new Input(value, cursor, selects ? anchor : null);
+                    from masked in OneIn(3)
+                    select (Node)new Input(value, cursor, selects ? anchor : null, masked);
         var editor = from value in TextOf(10)
                      from cursor in Gen.Choose(0, 12)
                      from selects in OneIn(2)
                      from anchor in Gen.Choose(0, 12)
                      from highlight in OneIn(2)
-                     select (Node)new Editor(value, cursor, selects ? anchor : null, highlight);
+                     from gutter in Gen.Choose(0, 3)
+                     from scroll in Gen.Choose(0, 4)
+                     select (Node)new Editor(value, cursor, selects ? anchor : null, highlight, gutter, scroll);
         var press = from label in TextOf(4)
                     from focused in OneIn(2)
                     from look in Look()
@@ -242,10 +245,13 @@ internal static class RenderPrograms
                          .. (b.Fit ? Array.Empty<Node>() : [b with { Fit = true }])],
             Input i => [.. Shorter(i.Value).Select(v => i with { Value = v }),
                         .. Lower(i.Cursor).Select(c => i with { Cursor = c }),
+                        .. (i.Masked ? [i with { Masked = false }] : Array.Empty<Node>()),
                         .. (i.Anchor is { } a ? [i with { Anchor = null }, .. Lower(a).Select(x => i with { Anchor = x })] : Array.Empty<Node>())],
             Editor e => [.. Shorter(e.Value).Select(v => e with { Value = v }),
                          .. Lower(e.Cursor).Select(c => e with { Cursor = c }),
                          .. (e.Highlight ? [e with { Highlight = false }] : Array.Empty<Node>()),
+                         .. Lower(e.Gutter).Select(g => e with { Gutter = g }),
+                         .. Lower(e.Scroll).Select(o => e with { Scroll = o }),
                          .. (e.Anchor is { } a ? [e with { Anchor = null }, .. Lower(a).Select(x => e with { Anchor = x })] : Array.Empty<Node>())],
             Box b => [.. Shorter(b.Title).Select(t => b with { Title = t }),
                       .. Lower(b.Look).Select(l => b with { Look = l })],
