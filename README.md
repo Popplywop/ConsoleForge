@@ -61,7 +61,7 @@ sealed record HelloModel(int Count = 0) : Model
 - **Double-buffered renderer** — Cell-level diff with per-widget dirty tracking. Only changed cells hit the terminal.
 - **Margin & padding** — `Style.Padding(1)` and `Style.Margin(1)` enforced by the layout engine.
 - **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed`, `Flex`, `Percent` and `Ratio` cover the rest.
-- **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`, `FocusState`: editing, cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
+- **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`, `TableState`, `FocusState`: editing, cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
 - **Spring animation** — `Spring` is a damped spring as a pure value: `Step(dt)` solves it exactly, so any frame time is stable, and a `Sub.Interval` runs only while it is not settled.
 - **Async commands** — `Cmd.Run`, `Cmd.Batch`, `Cmd.Sequence`, `Cmd.Tick`, and `Cmd.Debounce` / `Cmd.Throttle`, which rate-limit by key so a cmd built fresh in `Update` still coalesces.
 - **Subscriptions** — `Sub.Interval`, `Sub.FromAsyncEnumerable`, `Sub.FromObservable` for continuous data streams.
@@ -91,7 +91,7 @@ the same terminal; the app draws its frame again a second later to cover it, or 
 | `TextInput` | Single-line input with cursor, word jumps, and grapheme-aware editing. Delegates to `TextInputState`. |
 | `TextArea` | Multi-line editor with cursor navigation, line splitting, and scroll. Delegates to `TextAreaState`. |
 | `List` | Scrollable list with selection highlight. Virtualized — only visible rows render. Delegates to `ListState`. |
-| `Table` | Columnar data with headers, selection, separators. Virtualized scrolling. |
+| `Table` | Columnar data with headers, selection, separators. Virtualized scrolling, sideways too: a cell cursor and columns sized to content. Built from a `TableState`. |
 | `Checkbox` | Toggle `[✓] Label` / `[ ] Label`. Customizable indicator characters. |
 | `Button` | `[ Label ]` carrying the message it sends. Enter or Space returns it as a command. |
 | `Tabs` | Tab bar + body content. Left/Right arrows, number keys 1–9. |
@@ -631,7 +631,7 @@ if (next.IsCompleted())
     return (this with { Picker = null, ChosenFile = next.Result }, cmd);
 ```
 
-## State Reducers — `TextInputState`, `TextAreaState`, `ListState`, `FocusState`
+## State Reducers — `TextInputState`, `TextAreaState`, `ListState`, `TableState`, `FocusState`
 
 Editing and selection rules as pure values, so a model owns its state and never needs a
 stateful sub-program to manage it. Each widget delegates to its reducer, so storing the
@@ -719,6 +719,40 @@ region of every focusable widget with a `FocusKey` that appeared, moved or resiz
 > **Note:** the `List` widget itself cannot use the viewport half — a widget learns its
 > region only at render time — so it leaves `ScrollOffset` to the model via
 > `List.ComputeScrollOffset`. A model holding a `ListState` gets both.
+
+### `TableState` — a cell cursor and scroll in both directions
+
+`ListState` for rows, plus a selected column and a first visible column. Like it, it holds
+the *sizes* of the data (`RowCount`, `ColumnCount`), never the data, and `SelectedCell` is
+the `(Row, Column)` to index your own rows with, e.g. to copy a value. `Table` draws it:
+
+```csharp
+sealed record Model(TableState Grid, TableColumn[] Columns, string[][] Rows) : IModel
+{
+    public Step Update(IMsg msg) => msg switch
+    {
+        WindowResizeMsg r => (this with { Grid = Grid.WithViewport(r.Height - Chrome, r.Width - Sidebar) }, null),
+        KeyMsg k          => (this with { Grid = Grid.HandleKey(k) }, null),
+        _                 => (this, null),
+    };
+
+    public IWidget View() => new Table(Columns, Rows, Grid) { Separator = '│' };
+}
+```
+
+`HandleKey`: Up, Down, PageUp, PageDown move the row; Left, Right move the column; Home and
+End jump to the first and last column and Ctrl+Home and Ctrl+End to the first and last row,
+as in a spreadsheet. Tab is left alone: it moves focus.
+
+Whether a column fits depends on its width, so give the state the widths (`WithColumnWidths`,
+and a `gap` of 1 when the table has a `Separator`) and the region's width (`WithViewport`).
+With them the selected column is always fully visible and the offset never leaves blank
+space past the last column. Without them `Table` slides the offset at render time to show
+the selected column, using the same rule, but the state cannot tell how far to scroll.
+
+`‹` and `›` mark the header's edges when columns are scrolled out on that side
+(`Table.ColumnMarkers`). The cursor cell uses `SelectedCellStyle`; set `SelectedColumn` to -1
+for no cursor, as before.
 
 ### `FocusState` — which widget has focus
 

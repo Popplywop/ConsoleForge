@@ -15,7 +15,7 @@ All sixteen ship in `ConsoleForge.Widgets`, except the state reducers, which liv
 | `TextInput` | One line of editable text. | |
 | `TextArea` | Multiple lines of editable text. | |
 | `List` | A vertical list of strings with a selection. | |
-| `Table` | Columns and rows with a selected row. | |
+| `Table` | Columns and rows with a selected row, or cell. | |
 | `Checkbox` | A labelled on/off box. | |
 | `Button` | `[ Label ]` that sends a message when pressed. | yes |
 | `Tabs` | A row of labels with one active. | |
@@ -105,7 +105,16 @@ new List(Items, selectedIndex: Rows.SelectedIndex, scrollOffset: Rows.ScrollOffs
 > `using List = ConsoleForge.Widgets.List;`
 
 `Table` is the same idea with columns. A `TableColumn` carries a header and an optional
-fixed `Width`; leave the width at `0` and the column shares what is left.
+fixed `Width`; leave the width at `0` and the column shares what is left, or use
+`TableColumn.Auto("Name", maxWidth: 30)` to size a column to the widest of its header and the
+rows in view, up to the cap. Only the visible rows are measured, so it costs the same for a
+hundred thousand rows as for twenty.
+
+A table wider than its region scrolls sideways. Hold a `TableState` in the model, pass it as
+`new Table(columns, rows, state)`, and feed it keys with `state.HandleKey(key)`: Left and Right
+move a cell cursor drawn in `SelectedCellStyle`, the columns scroll to keep it in view, and
+`‹` / `›` in the header mark the edges that hide more. `state.SelectedCell` is the
+`(Row, Column)` of the cell, to copy its value. See [State reducers](state-reducers.md).
 
 `Tabs` takes `Labels` and an `ActiveIndex`. `Checkbox` takes a `Label` and `IsChecked`, and
 lets you replace the `CheckedChar` / `UncheckedChar` glyphs.

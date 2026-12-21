@@ -58,7 +58,9 @@ record GalleryModel(
     // Layout page: how the Justify demo row places its boxes
     Justify LayoutJustify = Justify.Center,
     // The command palette, while it is open: it holds the query and the highlight itself
-    CommandPaletteState? Palette = null) : IModel, IHasSubscriptions
+    CommandPaletteState? Palette = null,
+    // Table page: the wide table's cell cursor and scroll, null until first used
+    TableState? WideGrid = null) : IModel, IHasSubscriptions
 {
     private static readonly string[] PageNames =
         [.. Enum.GetValues<Page>().Select(p => p.ToString())];
@@ -125,7 +127,11 @@ record GalleryModel(
 
     static readonly KeyMap TableKeys = new KeyMap()
         .On(GalleryKeys.Up, () => new NavUpMsg())
-        .On(GalleryKeys.Down, () => new NavDownMsg());
+        .On(GalleryKeys.Down, () => new NavDownMsg())
+        .On(GalleryKeys.PreviousColumn, () => new TableCellMsg(ConsoleKey.LeftArrow))
+        .On(GalleryKeys.NextColumn, () => new TableCellMsg(ConsoleKey.RightArrow))
+        .On(GalleryKeys.FirstColumn, () => new TableCellMsg(ConsoleKey.Home))
+        .On(GalleryKeys.LastColumn, () => new TableCellMsg(ConsoleKey.End));
 
     static readonly KeyMap TabsKeys = new KeyMap()
         .On(GalleryKeys.PreviousTab, () => new NavUpMsg())
@@ -289,10 +295,22 @@ record GalleryModel(
             // List / ProgressBar cases now handled by component delegation (default branch)
 
             // ── Content: Table ────────────────────────────────────────────
+            // Up and down move the small tables' row and the wide table's cell together;
+            // left and right belong to the wide table, which owns a TableState.
             case NavUpMsg when FocusIndex == 1 && ActivePage == Page.Table:
-                return (this with { TableSelected = Math.Max(0, TableSelected - 1) }, null);
+                return (this with
+                {
+                    TableSelected = Math.Max(0, TableSelected - 1),
+                    WideGrid = Grid.HandleKey(new KeyMsg(ConsoleKey.UpArrow, null)),
+                }, null);
             case NavDownMsg when FocusIndex == 1 && ActivePage == Page.Table:
-                return (this with { TableSelected = Math.Min(TableRows.Count - 1, TableSelected + 1) }, null);
+                return (this with
+                {
+                    TableSelected = Math.Min(TableRows.Count - 1, TableSelected + 1),
+                    WideGrid = Grid.HandleKey(new KeyMsg(ConsoleKey.DownArrow, null)),
+                }, null);
+            case TableCellMsg cell when FocusIndex == 1 && ActivePage == Page.Table:
+                return (this with { WideGrid = Grid.HandleKey(new KeyMsg(cell.Key, null)) }, null);
 
             // Checkbox cases now handled by component delegation (default branch)
 
@@ -372,6 +390,12 @@ record GalleryModel(
                     var (next, cmd) = Component.Delegate(TextAreaPage, msg);
                     return (next is { } n ? this with { TextAreaPage = n } : this, cmd);
                 }
+
+            // The wide table's room: the window less the sidebar and the page's border. A column
+            // of slack is harmless — Table.Render shows the selected column in full whatever
+            // the state believes.
+            case WindowResizeMsg r:
+                return (this with { WideGrid = Grid.WithViewport(WideViewportRows, r.Width - WideChrome) }, null);
 
             // ── Tick ──────────────────────────────────────────────────────
             case SpinnerTickMsg { Key: "spinner" }:
@@ -1005,12 +1029,26 @@ record GalleryModel(
                     height: SizeConstraint.Fixed(4 + 2),
                     children: [tableSep]));
 
+            // A table wider than its region: a TableState keeps the cell cursor and the first
+            // visible column; the widget draws from them and marks the cut edges.
+            var wide = new Table(WideColumns, WideRows, Grid, headerStyle: Heading)
+            {
+                Separator = '│',
+            };
+            var (wideRow, wideCol) = Grid.SelectedCell;
+            var tableWide = Section(
+                $"Wide table (← → home end scroll sideways) — cell [{wideRow}, {wideCol}] = {WideRows[wideRow][wideCol]}",
+                new Container(Axis.Vertical,
+                    height: SizeConstraint.Fixed(WideViewportRows + 1),
+                    children: [wide]));
+
             return new BorderBox("Table",
                 body: new Container(Axis.Vertical, [
                     new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [heading]),
                 new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [hint]),
                 tableWithSep,
                 tableCustomSep,
+                tableWide,
                 ]),
                 style: PageBorder);
         }
@@ -1262,6 +1300,20 @@ record GalleryModel(
         "Apple", "Banana", "Cherry", "Date", "Elderberry",
         "Fig", "Grape", "Honeydew", "Kiwi", "Lemon",
     ];
+
+    // The wide table: 20 columns of 10, 30 rows. The state is told the widths and the rows
+    // in view; the width of the region it learns from WindowResizeMsg.
+    private const int WideViewportRows = 6;
+    private const int WideChrome = 22 + 2; // sidebar, the page's two border columns
+    private static readonly IReadOnlyList<TableColumn> WideColumns =
+        [.. Enumerable.Range(0, 20).Select(c => new TableColumn($"Col {c}", 10))];
+    private static readonly IReadOnlyList<IReadOnlyList<string>> WideRows =
+        [.. Enumerable.Range(0, 30).Select(r =>
+            (IReadOnlyList<string>)[.. Enumerable.Range(0, 20).Select(c => $"r{r}c{c}")])];
+
+    private TableState Grid => WideGrid ??
+        new TableState(WideRows.Count, WideColumns.Count, viewportHeight: WideViewportRows)
+            .WithColumnWidths([.. WideColumns.Select(c => c.Width)], gap: 1);
 
     private static readonly IReadOnlyList<IReadOnlyList<string>> TableRows =
     [

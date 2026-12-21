@@ -18,6 +18,21 @@ marked **Breaking**.
   `Lines[i]`, or that has no entry, is drawn plain. `StyledText.Lines(text, spans)` cuts spans
   given as absolute offsets over the whole text into that per-line list, splitting at line
   breaks. Plain `TextArea` rendering is unchanged and allocates nothing more.
+- `TableState`, a reducer for a table's cell cursor and scroll in both directions: `ListState`
+  for the rows, plus `SelectedColumn`, `ColumnOffset`, `ViewportWidth` and `ColumnWidths`, so
+  the selected cell stays visible when a table is wider than its region. `HandleKey` takes
+  Up, Down, PageUp and PageDown for rows, Left and Right for columns, Home and End for the
+  first and last column, Ctrl+Home and Ctrl+End for the first and last row. `SelectedCell` is
+  the `(Row, Column)` to read a value with.
+- `Table` scrolls sideways: `ColumnOffset` is the first column drawn, `SelectedColumn` a cell
+  cursor drawn in the new `SelectedCellStyle`, and `‹` / `›` in the header mark columns
+  scrolled out on either side (`ColumnMarkers`). `new Table(columns, rows, TableState)` builds
+  it from the state. A selected column is always scrolled into view at render time. A table that
+  sets none of these draws as before.
+- `TableColumn.Auto(header, maxWidth)` (`Width = TableColumn.AutoWidth`, with `MaxWidth`): a
+  column sized to the widest of its header and the rows in view, plus padding, up to the cap.
+  Only visible rows are measured.
+
 - `ConsoleForge.Templates`, a `dotnet new` template pack. `dotnet new install ConsoleForge.Templates`,
   then `dotnet new consoleforge -n MyApp` makes a small app (a `Model`, a `KeyMap`, a `List` over
   a `ListState`, a `HelpBar`) that runs with `dotnet run`; `--inline` makes the same app draw under

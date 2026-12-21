@@ -19,3 +19,5 @@ record ToggleCheckboxMsg : IMsg;
 record CycleThemeMsg   : IMsg;
 record ButtonPressedMsg(string Name) : IMsg;
 record OpenPaletteMsg  : IMsg;
+/// <summary>A key that moves the wide table's cell cursor.</summary>
+record TableCellMsg(ConsoleKey Key) : IMsg;

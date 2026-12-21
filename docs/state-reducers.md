@@ -4,13 +4,14 @@ Editing and selection are the two places a terminal UI usually grows hidden stat
 box that owns its cursor, a list that owns its scroll position. ConsoleForge puts both in
 your model instead, as plain values.
 
-Three reducers live in `ConsoleForge.Core`:
+Four reducers live in `ConsoleForge.Core`:
 
 | Reducer | Owns |
 |---|---|
 | <xref:ConsoleForge.Core.TextInputState> | One line of text and a cursor. |
 | <xref:ConsoleForge.Core.TextAreaState> | Many lines, a cursor row and column. |
 | <xref:ConsoleForge.Core.ListState> | A count, a selected index, a scroll offset, a viewport. |
+| <xref:ConsoleForge.Core.TableState> | `ListState` for rows, plus a selected column, a first visible column and the column widths. |
 
 Each is an immutable record. Every method returns a new one. The matching widget renders
 what you pass it and delegates its key handling to the same reducer, so the widget and the
@@ -128,6 +129,42 @@ list, not just the terminal, and nothing has to subtract the chrome by hand.
 
 Keep `Count` in step with the collection you are actually rendering. `WithCount` clamps the
 selection for you when the list shrinks.
+
+## TableState
+
+`TableState` is `ListState` with a second axis. It adds `SelectedColumn`, `ColumnOffset` (the
+index of the first visible column), `ViewportWidth` and `ColumnWidths`, and keeps the selected
+cell visible in both directions:
+
+```csharp
+sealed record Model(TableState Grid, TableColumn[] Columns, string[][] Rows) : IModel
+{
+    public Step Update(IMsg msg) => msg switch
+    {
+        WindowResizeMsg r => (this with { Grid = Grid.WithViewport(r.Height - Chrome, r.Width) }, null),
+        KeyMsg k          => (this with { Grid = Grid.HandleKey(k) }, null),
+        _                 => (this, null),
+    };
+
+    public IWidget View() => new Table(Columns, Rows, Grid);
+}
+```
+
+Up, Down, PageUp and PageDown move the row; Left and Right move the column; Home and End
+jump to the first and last column, Ctrl+Home and Ctrl+End to the first and last row. Tab is
+not handled, because it moves focus. `SelectedCell` is the `(Row, Column)` to read from your
+own data, for instance to copy a value with `Cmd.SetClipboard`.
+
+How many columns fit depends on their widths, so `WithColumnWidths(widths, gap)` takes the
+on-screen width of each column (padding included, the unit of `TableColumn.Width`) and
+`gap: 1` when the table draws a `Separator`. Without widths the state cannot tell how far to
+scroll right, and `Table` slides the offset at render time with the same rule to keep the
+selected column in view.
+
+Columns can be sized to content with `TableColumn.Auto(header, maxWidth)`: the widest of the
+header and the rows in view, capped. Only the visible rows are measured, so a column can
+change width as rows scroll past. For a width that never moves, measure once in `Update` and
+set `Width`.
 
 ## FocusState
 
