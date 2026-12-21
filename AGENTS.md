@@ -192,9 +192,11 @@ run, `dotnet pack` of `src/ConsoleForge` and `src/ConsoleForge.SourceGen` with
    table.
 2. Promote `CHANGELOG.md` `[Unreleased]` to `[X.Y.Z]`. Mark breaking changes **Breaking**;
    while the major version is 0, they ship in minor releases.
-3. Bump `<Version>` and `<PackageReleaseNotes>` in both
-   `src/ConsoleForge/ConsoleForge.csproj` and
-   `src/ConsoleForge.SourceGen/ConsoleForge.SourceGen.csproj`.
+3. Bump `<Version>` and `<PackageReleaseNotes>` in
+   `src/ConsoleForge/ConsoleForge.csproj`,
+   `src/ConsoleForge.SourceGen/ConsoleForge.SourceGen.csproj` and
+   `templates/ConsoleForge.Templates/ConsoleForge.Templates.csproj`. The template pack
+   stamps its version into the generated app's `ConsoleForge` reference.
 4. `dotnet build ConsoleForge.slnx -c Release && dotnet test ConsoleForge.slnx -c Release`.
 5. Tag `vX.Y.Z` on `main` and push the tag — **only with the maintainer's explicit
    go-ahead**, since it publishes publicly.

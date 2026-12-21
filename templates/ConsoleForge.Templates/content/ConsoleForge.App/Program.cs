@@ -47,20 +47,24 @@ sealed record AppModel(ListState Rows) : Model
         };
     }
 
-    public override IWidget View()
-    {
-        var box = new BorderBox("ConsoleForge",
+    public override IWidget View() =>
+        new BorderBox("ConsoleForge",
             body: new Container(Axis.Vertical,
             [
                 new TextBlock($"Selected: {Items[Rows.SelectedIndex]}") { Height = SizeConstraint.Fixed(1) },
-                new List(Items, Rows),
-                new HelpBar(Map.Bindings) { Style = Style.Default.Faint(true) },
-            ]));
 //#if (inline)
-        // Inline rows have no terminal to fill, so say how tall: list + selected line + help + border.
-        return box with { Height = SizeConstraint.Fixed(Items.Length + 4) };
+                // A List fills whatever height it is offered, so inline it gets one row per item.
+                new List(Items, Rows) { Height = SizeConstraint.Fixed(Items.Length) },
 //#else
-        return box;
+                new List(Items, Rows),
 //#endif
-    }
+                new HelpBar(Map.Bindings) { Style = Style.Default.Faint(true) },
+//#if (inline)
+            ])
+            // Inline, the viewport is as tall as the view measures. Auto makes the container
+            // measure its rows; the default, Flex, would fill the terminal.
+            { Height = SizeConstraint.Auto });
+//#else
+            ]));
+//#endif
 }
