@@ -117,6 +117,74 @@ public sealed class StyledText : IEquatable<StyledText>
     }
 
     /// <summary>
+    /// Cuts <paramref name="text"/> into lines and styles each by the absolute-offset
+    /// <paramref name="spans"/> over the whole text: the list a model keeps for
+    /// <c>TextArea.StyledLines</c> after tokenizing in <c>Update</c>. A span that crosses a
+    /// line break is split at it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Lines end at <c>\n</c>, <c>\r\n</c> or <c>\r</c>, as <see cref="Core.TextAreaState"/> splits
+    /// text, so line <c>i</c>'s <see cref="PlainText"/> equals line <c>i</c> of the text and
+    /// the result is the right length for <c>TextArea.Lines</c> built from the same text.
+    /// Text no span covers is a span in the default style. Offsets and lengths count UTF-16
+    /// characters, as <c>string</c> indexes do.
+    /// </para>
+    /// <para>
+    /// Spans need not be sorted. One that is empty, or lies outside the text, is dropped or
+    /// clipped to it; where spans overlap, the one that starts first keeps the overlap and
+    /// the other loses it. Line breaks themselves are never styled.
+    /// </para>
+    /// </remarks>
+    /// <param name="text">The whole text.</param>
+    /// <param name="spans">Start, length and style of each styled run in <paramref name="text"/>.</param>
+    /// <returns>One <see cref="StyledText"/> per line; at least one, empty for empty text.</returns>
+    public static IReadOnlyList<StyledText> Lines(
+        string text, IReadOnlyList<(int Start, int Length, Style Style)> spans)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(spans);
+
+        // Sorted, clipped and made disjoint, so one pass over the lines can consume them.
+        var runs = new List<(int Start, int End, Style Style)>(spans.Count);
+        foreach (var (start, length, style) in spans.OrderBy(s => s.Start))
+        {
+            long end = Math.Min((long)start + Math.Max(0, length), text.Length);
+            int from = Math.Max(Math.Max(0, start), runs.Count > 0 ? runs[^1].End : 0);
+            if (end > from) runs.Add((from, (int)end, style));
+        }
+
+        var lines = new List<StyledText>();
+        int lineStart = 0, next = 0;
+        while (true)
+        {
+            int lineEnd = lineStart;
+            while (lineEnd < text.Length && text[lineEnd] is not ('\n' or '\r')) lineEnd++;
+
+            while (next < runs.Count && runs[next].End <= lineStart) next++;
+            var pieces = new List<StyledSpan>();
+            int at = lineStart;
+            for (int r = next; r < runs.Count && runs[r].Start < lineEnd; r++)
+            {
+                int from = Math.Max(runs[r].Start, lineStart), to = Math.Min(runs[r].End, lineEnd);
+                if (from > at) pieces.Add(new StyledSpan(text[at..from]));
+                pieces.Add(new StyledSpan(text[from..to], runs[r].Style));
+                at = to;
+            }
+            if (at < lineEnd) pieces.Add(new StyledSpan(text[at..lineEnd]));
+            lines.Add(pieces.Count == 0 ? Empty : new StyledText(pieces));
+
+            if (lineEnd >= text.Length) return lines;
+            lineStart = lineEnd + (text[lineEnd] == '\r' && lineEnd + 1 < text.Length && text[lineEnd + 1] == '\n' ? 2 : 1);
+            if (lineStart >= text.Length)
+            {
+                lines.Add(Empty); // text ends in a break: a last, empty line
+                return lines;
+            }
+        }
+    }
+
+    /// <summary>
     /// The span that the character at <paramref name="index"/> of <see cref="PlainText"/>
     /// belongs to, searching forward from <paramref name="from"/>: callers walk text left to
     /// right, so each lookup starts where the last one ended.

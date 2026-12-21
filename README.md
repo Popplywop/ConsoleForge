@@ -297,6 +297,20 @@ new TextBlock(StyledText.Of("Saved ", new StyledSpan("3", bold), " files"));
 selected row's highlight. `TextBlock { Wrap = false }` keeps each line on one row, cutting one
 too wide with `Ellipsis` (`"…"` by default).
 
+`TextArea.StyledLines` does the same for an editor, for syntax highlighting. The widget never
+tokenizes: the model does that in `Update` over the whole text, so a block comment or a string
+across lines is seen whole, and keeps the result. `StyledText.Lines` cuts spans given as
+offsets into the text into one `StyledText` per line; the selection still draws in reverse
+video over the colours. A line whose styled text differs from `Lines[i]` (a list not yet
+refreshed after an edit) is drawn plain.
+
+```csharp
+var keyword = Style.Default.Foreground(Color.Cyan).Bold();
+string text = string.Join('\n', Lines);
+var spans = new List<(int Start, int Length, Style Style)> { (0, 6, keyword) }; // from your tokenizer
+new TextArea(Lines) { StyledLines = StyledText.Lines(text, spans) };
+```
+
 ## Mouse Support
 
 ```csharp

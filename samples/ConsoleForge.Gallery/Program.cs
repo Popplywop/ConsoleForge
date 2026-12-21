@@ -95,7 +95,7 @@ record GalleryModel(
         ListPage: new ListPageComponent(),
         ProgressPage: new ProgressBarComponent(),
         CheckboxPage: new CheckboxComponent() { States = [false, true, false] },
-        TextAreaPage: new TextAreaComponent(),
+        TextAreaPage: TextAreaComponent.Initial,
         SpinnerFrame: 0,
         TableSelected: 0,
         TickCount: 0,
@@ -1177,14 +1177,14 @@ record GalleryModel(
             var heading = new TextBlock("TextArea Widget",
                 style: Heading);
             var desc = new TextBlock(
-                "Multiline editor \u2014 type, \u2191\u2193\u2190\u2192, Enter, Backspace, Delete, Home/End.",
+                "Multiline editor with a toy SQL highlighter \u2014 type, \u2191\u2193\u2190\u2192, Enter, Backspace, Delete, Home/End.",
                 style: Muted);
             var ta = new TextArea(
                 lines: TextAreaPage.ActualLines,
                 cursorRow: TextAreaPage.CursorRow,
                 cursorCol: TextAreaPage.CursorCol,
                 scrollRow: TextAreaPage.ScrollRow)
-            { HasFocus = FocusIndex == 1 };
+            { HasFocus = FocusIndex == 1, StyledLines = TextAreaPage.Highlighted };
             var editorBox = new BorderBox(
                 body: ta,
                 style: FocusIndex == 1 ? FocusedBorder : UnfocusedBorder);
