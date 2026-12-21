@@ -37,7 +37,7 @@ jobs:
       - name: Test
         run: dotnet test ConsoleForge.slnx -c Release --no-build
 
-      # ── Pack both packages ──────────────────────────────────────────────
+      # ── Pack the packages ───────────────────────────────────────────────
       - name: Pack ConsoleForge
         run: >
           dotnet pack src/ConsoleForge/ConsoleForge.csproj
@@ -48,6 +48,12 @@ jobs:
         run: >
           dotnet pack src/ConsoleForge.SourceGen/ConsoleForge.SourceGen.csproj
           -c Release --no-build -o ./artifacts
+          -p:Version=${{ steps.version.outputs.VERSION }}
+
+      - name: Pack ConsoleForge.Templates
+        run: >
+          dotnet pack templates/ConsoleForge.Templates/ConsoleForge.Templates.csproj
+          -c Release -o ./artifacts
           -p:Version=${{ steps.version.outputs.VERSION }}
 
       # ── Publish to NuGet.org (OIDC trusted publishing) ─────────────────

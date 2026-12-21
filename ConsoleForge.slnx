@@ -3,6 +3,9 @@
     <Project Path="src/ConsoleForge.SourceGen/ConsoleForge.SourceGen.csproj" />
     <Project Path="src/ConsoleForge/ConsoleForge.csproj" />
   </Folder>
+  <Folder Name="/templates/">
+    <Project Path="templates/ConsoleForge.Templates/ConsoleForge.Templates.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ConsoleForge.Benchmarks/ConsoleForge.Benchmarks.csproj" />
     <Project Path="tests/ConsoleForge.SourceGen.Tests/ConsoleForge.SourceGen.Tests.csproj" />
