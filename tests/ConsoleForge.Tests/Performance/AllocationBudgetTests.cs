@@ -82,6 +82,43 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void EmittingAFrame_ReusesItsBuilder()
+    {
+        // The builder a frame's ANSI is assembled in was a new one every frame, sized for
+        // the whole screen whatever changed: 3,912 bytes on an unchanged 80x24 frame, half
+        // of what the frame path allocated. Kept on the context, an unchanged frame emits
+        // for nothing.
+        var root = TwentyTextBlocks();
+        var ctx  = Primed(root);
+        root.Render(ctx);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            ctx.ToAnsiFrame();
+        });
+
+        Assert.Equal(0, perFrame);
+    }
+
+    [Fact]
+    public void OneLineTextBlock_RendersWithoutAllocating()
+    {
+        // A label that fits is written as it stands. Wrapping it built a list holding a
+        // copy of its text, every frame, for every TextBlock on screen.
+        var block = new TextBlock("Item 01");
+        var ctx   = Primed(block, height: 1);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            block.Render(ctx);
+        });
+
+        Assert.Equal(0, perFrame);
+    }
+
+    [Fact]
     public void SteadyStateFrame_OfReusableComposites_StaysWithinBudget()
     {
         // Guards the widget render cache. When RegisterWidget consumed the previous frame's

@@ -60,6 +60,10 @@ marked **Breaking**.
 - The Gallery animates its spinners with `Spinner.Ticks` and its Styles gradient with a
   `Sub.Interval`, each only while its page shows, instead of a 120 ms `Cmd.Tick` chained
   from `Init` that redrew every page forever.
+- A frame allocates a sixth of what it did: the builder its ANSI is assembled in is kept
+  for the next frame instead of a new screen-sized one each time, and a `TextBlock` whose
+  plain text is one line that fits is written as it stands, without the per-frame line list.
+  An unchanged 80x24 frame of 20 TextBlocks went from 7,752 to 1,280 bytes.
 
 ## [0.9.0]
 

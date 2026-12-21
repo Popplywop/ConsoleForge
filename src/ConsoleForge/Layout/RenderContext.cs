@@ -54,6 +54,7 @@ public sealed class RenderContext : IRenderContext
     // Sequences freeing held content, written at the start of the next frame's raw
     // payloads, ahead of any upload that reuses an id they free.
     private StringBuilder? _pendingRelease;
+    private StringBuilder? _frameBuilder;
 
     /// <summary>
     /// The most image data, in bytes, kept in the terminal for payloads that are off screen.
@@ -662,7 +663,11 @@ public sealed class RenderContext : IRenderContext
             ? 6 + Region.Height * (10 + Region.Width * 6)
             : Region.Width * Region.Height;
 
-        var sb = new StringBuilder(capacity);
+        // Kept for the next frame: the builder is the largest allocation of a frame, and its
+        // contents are copied out by ToString below, so nothing holds on to it.
+        var sb = _frameBuilder ??= new StringBuilder(capacity);
+        sb.Clear();
+        sb.EnsureCapacity(capacity);
 
         int w = Region.Width;
         int h = Region.Height;
