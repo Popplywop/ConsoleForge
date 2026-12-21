@@ -16,6 +16,10 @@ marked **Breaking**.
   a `ListState`, a `HelpBar`) that runs with `dotnet run`; `--inline` makes the same app draw under
   the shell prompt with `Viewport.Inline()`. The generated project references the ConsoleForge
   version the template was packed with. Published with the other packages.
+- `benchmarks/ConsoleForge.Comparison` and `docs/benchmarks.md`: a cross-framework render
+  benchmark against Terminal.Gui, Spectre.Console, XenoAtom.Terminal.UI and SharpConsoleUI, with
+  the harness for each and the caveats. Outside `ConsoleForge.slnx`, so the other libraries stay
+  out of the normal build.
 - Hot reload keeps the model: under `dotnet watch`, after an edit is applied every running
   `App` draws `View(model)` again with the model it holds, so a change to `View`, `Update` or
   a widget's `Render` shows without a restart or losing state. No app code. It redraws once
