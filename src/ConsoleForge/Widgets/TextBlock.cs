@@ -81,6 +81,15 @@ public sealed record TextBlock : IWidget, IMeasurable
         int textHeight= Math.Max(0, region.Height - padT - padB);
         if (textWidth <= 0 || textHeight <= 0) return;
 
+        // The usual label: one line of plain text that fits. Wrapped or cut, it comes out
+        // as it stands, so it is written directly rather than through a list of lines (or a
+        // StyledText and its line ranges) built for it every frame.
+        if (Styled is null && !Text.Contains('\n') && TextUtils.VisualWidth(Text) <= textWidth)
+        {
+            ctx.Write(textCol, textRow, Text, effectiveStyle);
+            return;
+        }
+
         if (!Wrap)
         {
             // One copy of the cut-and-ellipsis rule: plain text goes through it as a

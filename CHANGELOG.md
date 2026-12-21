@@ -37,13 +37,6 @@ marked **Breaking**.
   Ctrl+X or Ctrl+V: the app does, since Ctrl+C often means quit.
 - `TextInput` and `TextArea` carry `SelectionAnchor` and draw the selection in reverse video
   while focused. `CommandPalette` draws a selection in its query the same way.
-
-### Changed
-
-- With a selection, typing, Enter, `Insert` (and so paste), Backspace, Delete,
-  Ctrl+Backspace, Ctrl+Delete and Ctrl+W replace or delete it. Shift with a movement key used
-  to move the cursor only, and now selects. Without a selection nothing changes.
-
 - `Color.Adaptive(light, dark)` and `Theme.Adaptive`: colours the renderer settles from the
   terminal's background as it draws, never a message to `Update`; an unknown background draws
   as dark. `TerminalCapabilities.HasDarkBackground` comes from an OSC 11 query sent with the
@@ -57,6 +50,9 @@ marked **Breaking**.
 
 ### Changed
 
+- With a selection, typing, Enter, `Insert` (and so paste), Backspace, Delete,
+  Ctrl+Backspace, Ctrl+Delete and Ctrl+W replace or delete it. Shift with a movement key used
+  to move the cursor only, and now selects. Without a selection nothing changes.
 - An OSC 11 reply is decoded as the terminal's background instead of dropped as an unknown OSC.
 - The Gallery has a Button page — three buttons whose presses come back as the message each
   carries, and a dialog bar pushed right with `Justify.End` — and its Layout page cycles a
@@ -64,6 +60,10 @@ marked **Breaking**.
 - The Gallery animates its spinners with `Spinner.Ticks` and its Styles gradient with a
   `Sub.Interval`, each only while its page shows, instead of a 120 ms `Cmd.Tick` chained
   from `Init` that redrew every page forever.
+- A frame allocates a sixth of what it did: the builder its ANSI is assembled in is kept
+  for the next frame instead of a new screen-sized one each time, and a `TextBlock` whose
+  plain text is one line that fits is written as it stands, without the per-frame line list.
+  An unchanged 80x24 frame of 20 TextBlocks went from 7,752 to 1,280 bytes.
 
 ## [0.9.0]
 
