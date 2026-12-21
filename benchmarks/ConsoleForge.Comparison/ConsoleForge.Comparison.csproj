@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Deliberately not in ConsoleForge.slnx: it pulls in four third-party UI libraries
+       that the normal build and CI must not depend on. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ConsoleForge.Comparison</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageReference Include="Spectre.Console" Version="0.57.2" />
+    <PackageReference Include="Terminal.Gui" Version="2.6.0" />
+    <PackageReference Include="SharpConsoleUI" Version="2.13.0" />
+    <PackageReference Include="XenoAtom.Terminal.UI" Version="3.13.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ConsoleForge\ConsoleForge.csproj" />
+  </ItemGroup>
+
+</Project>
