@@ -73,6 +73,12 @@ public sealed class SubRenderContext : IRenderContext
         _parent.Write(col, row, text, style);
     }
 
+    /// <summary>
+    /// Dims what is already drawn in <paramref name="area"/>, within this context's clip.
+    /// Does nothing when the buffer behind it is not the framework's own.
+    /// </summary>
+    internal void Dim(Region area) => _root?.Dim(area, Clip);
+
     /// <inheritdoc/>
     public bool TryReuseWidget(IWidget widget, Region region) =>
         _root?.TryReuseWidget(widget, region, Clip)

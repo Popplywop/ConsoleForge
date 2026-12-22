@@ -362,19 +362,44 @@ internal sealed record TabBar(string[] Labels, Node Body, int Active = 0, bool F
 }
 
 /// <param name="Fit">Sized to its content instead of sharing the free space.</param>
-internal sealed record Box(string Title, Node Body, int Look = 0, bool Fit = false) : Node
+/// <param name="Right">Text right-aligned in the top edge.</param>
+/// <param name="Footer">Text at the left of the bottom edge.</param>
+/// <param name="FooterRight">Text right-aligned in the bottom edge.</param>
+/// <param name="TitleLook">Index into <see cref="Node.Looks"/> for the title style, or -1 for none.</param>
+/// <param name="Padding">Blanks around each piece of edge text.</param>
+/// <param name="Styled">Give the title and right text as spans in two looks instead of plain strings.</param>
+internal sealed record Box(
+    string Title, Node Body, int Look = 0, bool Fit = false,
+    string Right = "", string Footer = "", string FooterRight = "",
+    int TitleLook = -1, int Padding = 0, bool Styled = false) : Node
 {
     public override IReadOnlyList<Node> Children => [Body];
 
     public override Node WithChildren(Node[] children) => this with { Body = children[0] };
 
+    private static StyledText Spans(string text, int look) =>
+        StyledText.Of(new StyledSpan(text[..(text.Length / 2)], Looks[look]), new StyledSpan(text[(text.Length / 2)..]));
+
     public override IWidget Build(IReadOnlyList<IWidget> panels)
     {
         var size = Fit ? SizeConstraint.Auto : SizeConstraint.Flex(1);
-        return new BorderBox(Title, Body.Build(panels), Looks[Look]) { Width = size, Height = size };
+        return new BorderBox(Title, Body.Build(panels), Looks[Look])
+        {
+            Width = size,
+            Height = size,
+            TitleRight = Right,
+            Footer = Footer,
+            FooterRight = FooterRight,
+            TitleStyle = TitleLook < 0 ? null : Looks[TitleLook],
+            TitlePadding = Padding,
+            StyledTitle = Styled ? Spans(Title, Look) : null,
+            StyledTitleRight = Styled ? Spans(Right, Look) : null,
+        };
     }
 
-    public override string ToString() => $"new Box({Code.String(Title)}, {Body}, {Look}, {Code.Bool(Fit)})";
+    public override string ToString() =>
+        $"new Box({Code.String(Title)}, {Body}, {Look}, {Code.Bool(Fit)}, {Code.String(Right)}, {Code.String(Footer)}, " +
+        $"{Code.String(FooterRight)}, {TitleLook}, {Padding}, {Code.Bool(Styled)})";
 }
 
 internal sealed record Stack(Axis Direction, Node[] Nodes, int Look = 0, bool Scrollable = false, int Scroll = 0, int Gap = 0, int Justify = 0) : Node
@@ -401,16 +426,16 @@ internal sealed record Layers(Node[] Nodes) : Node
     public override string ToString() => $"new Layers({Code.Array(Nodes)})";
 }
 
-internal sealed record Dialog(Node Body, int Width, int Height, bool Backdrop = false) : Node
+internal sealed record Dialog(Node Body, int Width, int Height, bool Backdrop = false, bool Dim = false) : Node
 {
     public override IReadOnlyList<Node> Children => [Body];
 
     public override Node WithChildren(Node[] children) => this with { Body = children[0] };
 
     public override IWidget Build(IReadOnlyList<IWidget> panels) =>
-        new Modal("M", Body.Build(panels), Width, Height, Backdrop);
+        new Modal("M", Body.Build(panels), Width, Height, Backdrop) { Backdrop = Dim ? ModalBackdrop.Dim : ModalBackdrop.None };
 
-    public override string ToString() => $"new Dialog({Body}, {Width}, {Height}, {Code.Bool(Backdrop)})";
+    public override string ToString() => $"new Dialog({Body}, {Width}, {Height}, {Code.Bool(Backdrop)}, {Code.Bool(Dim)})";
 }
 
 /// <summary>

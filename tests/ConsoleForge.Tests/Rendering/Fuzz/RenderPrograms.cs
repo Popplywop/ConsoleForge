@@ -138,7 +138,13 @@ internal static class RenderPrograms
                   from body in child
                   from look in Look()
                   from fit in OneIn(3)
-                  select (Node)new Box(title, body, look, fit);
+                  from right in Gen.Frequency((2, Gen.Constant("")), (1, TextOf(3)))
+                  from footer in Gen.Frequency((2, Gen.Constant("")), (1, TextOf(3)))
+                  from footerRight in Gen.Frequency((3, Gen.Constant("")), (1, TextOf(3)))
+                  from titleLook in Gen.Frequency((2, Gen.Constant(-1)), (1, Gen.Choose(0, Node.Looks.Length - 1)))
+                  from padding in Gen.Frequency((3, Gen.Constant(0)), (1, Gen.Choose(1, 2)))
+                  from styled in OneIn(4)
+                  select (Node)new Box(title, body, look, fit, right, footer, footerRight, titleLook, padding, styled);
         var tabs = from labels in Gen.ListOf(TextOf(4), 1).SelectMany(first => Gen.Choose(0, 3).SelectMany(n => Gen.ListOf(TextOf(4), n).Select(rest => first.Concat(rest).ToArray())))
                    from body in child
                    from active in Gen.Choose(0, 4)
@@ -157,7 +163,8 @@ internal static class RenderPrograms
                      from width in Gen.Choose(0, 12)
                      from height in Gen.Choose(0, 5)
                      from backdrop in OneIn(4)
-                     select (Node)new Dialog(body, width, height, backdrop);
+                     from dim in OneIn(2)
+                     select (Node)new Dialog(body, width, height, backdrop, dim);
         return Gen.Frequency((2, leaf), (2, box), (2, tabs), (4, stack), (3, layers), (1, dialog));
     }
 

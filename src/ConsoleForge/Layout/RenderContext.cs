@@ -102,6 +102,10 @@ public sealed class RenderContext : IRenderContext
     private struct PendingRender
     {
         public IWidget Widget;
+        // SeqStart is negative (its complement) once a Dim ran inside this render: its
+        // cells then depend on what was beneath, which the cache does not see change, so
+        // it is registered as never served. Folded into the field rather than a flag of
+        // its own, which would pad every entry of the array a frame allocates.
         public int SeqStart, RawStart;
     }
 
@@ -237,6 +241,89 @@ public sealed class RenderContext : IRenderContext
 
     /// <summary>The pre-rendered cell at (<paramref name="col"/>, <paramref name="row"/>) of the current buffer, for tests.</summary>
     internal string? CellAt(int col, int row) => _cells[row * Region.Width + col];
+
+    // Dimmed spellings of the cells seen so far, so a frame that dims a screenful builds each
+    // distinct cell once. Bounded: cells come from the style tables, which are bounded
+    // themselves, but a runaway workload of unique cells must not grow it without limit.
+    private Dictionary<string, string>? _dimmed;
+    private const int MaxDimmedEntries = 4096;
+
+    /// <summary>
+    /// Makes the cells of <paramref name="area"/> already in the buffer faint, leaving what
+    /// they show and every other attribute alone. Limited to this context's region and to
+    /// <paramref name="clip"/>; blank cells and the halves of wide glyphs are skipped, since
+    /// faint changes nothing of them. This is how <see cref="Widgets.Modal.Backdrop"/> dims the
+    /// screen behind a dialog without a public way to read cells back.
+    /// </summary>
+    internal void Dim(Region area, Region clip)
+    {
+        var r = area.Intersect(Region).Intersect(clip);
+        if (r.Width <= 0 || r.Height <= 0) return;
+
+        // One stamp for the whole pass, as for a write: the cache must see these cells as
+        // drawn over, so a widget beneath is not served from a buffer that lost the dim.
+        int stamp = ++_seq;
+
+        // What is drawn here now depends on what was beneath, so a widget that is part way
+        // through rendering cannot be replayed from its cells: they would keep the dim of
+        // content that has since changed. Everything open around this call is marked.
+        for (int i = 0; i < _pendingCount; i++)
+            if (_pending![i].SeqStart >= 0) _pending[i].SeqStart = ~_pending[i].SeqStart;
+
+        for (int row = r.Row; row < r.Row + r.Height; row++)
+        {
+            int rowStart = (row - Region.Row) * Region.Width - Region.Col;
+            for (int col = r.Col; col < r.Col + r.Width; col++)
+            {
+                int idx = rowStart + col;
+                var cell = _cells[idx];
+                if (cell is null || ReferenceEquals(cell, WideCharSpacer)
+                    || ReferenceEquals(cell, RawRegionSpacer)) continue;
+                var dimmed = DimCell(cell);
+                if (ReferenceEquals(dimmed, cell)) continue;
+                _cells[idx] = dimmed;
+                if (_stamps is not null) _stamps[idx] = stamp;
+            }
+        }
+    }
+
+    private string DimCell(string cell)
+    {
+        if (cell == " ") return cell;
+        _dimmed ??= new Dictionary<string, string>();
+        if (_dimmed.TryGetValue(cell, out var known)) return known;
+        var result = WithFaint(cell);
+        if (_dimmed.Count >= MaxDimmedEntries) _dimmed.Clear();
+        _dimmed[cell] = result;
+        return result;
+    }
+
+    // A cell is "ESC [ codes m glyph ESC [ 0 m" when styled, that inside an OSC 8 link when
+    // linked, and the bare glyph otherwise. Faint goes in as the first code.
+    private static string WithFaint(string cell)
+    {
+        if (cell.Length > Hyperlink.OpenPrefix.Length + Hyperlink.Close.Length
+            && cell[1] == ']'
+            && cell.StartsWith(Hyperlink.OpenPrefix, StringComparison.Ordinal)
+            && cell.EndsWith(Hyperlink.Close, StringComparison.Ordinal))
+        {
+            int st = cell.IndexOf(Hyperlink.Terminator, StringComparison.Ordinal);
+            if (st >= Hyperlink.OpenPrefix.Length)
+            {
+                int innerStart = st + Hyperlink.Terminator.Length;
+                int innerEnd = cell.Length - Hyperlink.Close.Length;
+                return string.Concat(cell.AsSpan(0, innerStart),
+                    WithFaint(cell.Substring(innerStart, innerEnd - innerStart)),
+                    Hyperlink.Close);
+            }
+        }
+
+        if (cell.Length > 4 + SgrReset.Length && cell[0] == '\x1b' && cell[1] == '['
+            && cell.EndsWith(SgrReset, StringComparison.Ordinal))
+            return string.Concat("\x1b[2;", cell.AsSpan(2));
+
+        return string.Concat("\x1b[2m", cell, SgrReset);
+    }
 
     /// <summary>
     /// <see cref="Write"/>, clipped to columns <c>[clipLeft, clipRight)</c> as well as to
@@ -456,12 +543,14 @@ public sealed class RenderContext : IRenderContext
         // Find the miss that opened this render. Normally it is on top; a render that
         // missed without registering (a custom container) is discarded on the way down.
         int seqStart = -1, rawStart = 0;
+        bool readsBeneath = false;
         if (_pending is not null)
         {
             for (int i = _pendingCount - 1; i >= 0; i--)
             {
                 if (!ReferenceEquals(_pending[i].Widget, widget)) continue;
                 seqStart = _pending[i].SeqStart;
+                if (seqStart < 0) { readsBeneath = true; seqStart = ~seqStart; }
                 rawStart = _pending[i].RawStart;
                 _pending[i] = default;
                 _pendingCount = i;
@@ -475,11 +564,11 @@ public sealed class RenderContext : IRenderContext
             Widget   = widget,
             Region   = region,
             Visible  = region.Intersect(clip).Intersect(Region),
-            SeqStart = seqStart,
+            SeqStart = readsBeneath ? -1 : seqStart,
             SeqEnd   = seqEnd,
             RawStart = rawStart,
             RawEnd   = _rawRegions?.Count ?? 0,
-            Cursor   = seqStart >= 0 && _cursorStamp > seqStart && _cursorStamp <= seqEnd ? Cursor : null,
+            Cursor   = seqStart >= 0 && !readsBeneath && _cursorStamp > seqStart && _cursorStamp <= seqEnd ? Cursor : null,
         });
     }
 
