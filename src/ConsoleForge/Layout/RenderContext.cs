@@ -267,8 +267,7 @@ public sealed class RenderContext : IRenderContext
         // What is drawn here now depends on what was beneath, so a widget that is part way
         // through rendering cannot be replayed from its cells: they would keep the dim of
         // content that has since changed. Everything open around this call is marked.
-        for (int i = 0; i < _pendingCount; i++)
-            if (_pending![i].SeqStart >= 0) _pending[i].SeqStart = ~_pending[i].SeqStart;
+        MarkOpenRendersUnservable();
 
         for (int row = r.Row; row < r.Row + r.Height; row++)
         {
@@ -285,6 +284,17 @@ public sealed class RenderContext : IRenderContext
                 if (_stamps is not null) _stamps[idx] = stamp;
             }
         }
+    }
+
+    /// <summary>
+    /// Registers every render now open as never to be served from the cache: what it draws
+    /// depends on something the cache cannot see change — the cells beneath it, or where
+    /// some other widget is.
+    /// </summary>
+    internal void MarkOpenRendersUnservable()
+    {
+        for (int i = 0; i < _pendingCount; i++)
+            if (_pending![i].SeqStart >= 0) _pending[i].SeqStart = ~_pending[i].SeqStart;
     }
 
     private string DimCell(string cell)

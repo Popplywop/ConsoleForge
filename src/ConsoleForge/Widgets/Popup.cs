@@ -57,10 +57,10 @@ namespace ConsoleForge.Widgets;
 /// nothing beneath it, a click anywhere else goes to the layers below as if the popup
 /// were not there. <see cref="List"/> has no mouse handling of its own, so choosing an item
 /// by click is up to the model.</para>
-/// <para><b>Cache</b> — a popup is drawn afresh every frame, as it depends on a layout
-/// that other widgets decide. Keep it in a top <see cref="ZStack"/> layer rather than
-/// inside a panel the model stores and reuses between frames: such a panel is replayed from
-/// the last frame whenever it has not changed, with the popup's old position in it.</para>
+/// <para><b>Cache</b> — a popup is drawn afresh every frame, and a keyed one keeps any
+/// panel around it out of the widget cache too, since where it goes depends on a widget
+/// the cache does not watch. A keyed popup in a stored panel therefore costs that panel's
+/// reuse; put it in a top <see cref="ZStack"/> layer instead.</para>
 /// </remarks>
 public sealed record Popup : IWidget, ISingleBodyWidget, IAnchoredLayer, IPointerOpaque
 {
@@ -259,6 +259,19 @@ public sealed record Popup : IWidget, ISingleBodyWidget, IAnchoredLayer, IPointe
     public void Render(IRenderContext ctx)
     {
         if (Body is null) return;
+
+        // A keyed popup's place, or its absence, depends on where another widget is, which
+        // the widget cache does not look at: a panel replayed from last frame would keep
+        // the old one. Hidden counts too — a popup whose anchor appears next frame.
+        if (AnchorKey is not null)
+        {
+            switch (ctx)
+            {
+                case RenderContext root: root.MarkOpenRendersUnservable(); break;
+                case SubRenderContext open: open.MarkOpenRendersUnservable(); break;
+            }
+        }
+
         if (Locate(ctx.Region, ctx.Layout) is not { } placed) return;
 
         var sub = new SubRenderContext(ctx, placed);

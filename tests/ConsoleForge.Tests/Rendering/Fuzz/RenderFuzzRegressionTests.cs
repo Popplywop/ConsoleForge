@@ -18,4 +18,20 @@ public sealed class RenderFuzzRegressionTests
                     new Replace(2, new Text("x", 0, true)),
                 ]),
             FuzzTerminal.Virtual);
+
+    /// <summary>
+    /// A popup whose anchor key is nowhere draws nothing, so nothing marked the panel around
+    /// it as depending on the layout; when a step brought the keyed widget in, the panel was
+    /// replayed from the frame without the popup.
+    /// </summary>
+    [Fact]
+    public void A_popup_in_a_stored_panel_appears_when_its_anchor_does() =>
+        RenderFuzz.AssertMatchesFullRedraw(
+            new RenderProgram(1, 2, 0, [new Text("", 0, true), new Editor("", 0, null, false, 0, 0, null), new Stack(Axis.Vertical, [new Hover(new Text("a", 0, true), 3, -1, 0, 0, 0, false, 0)], 0, false, 0, 0, 0)],
+                new Box("", new Text("", 0, true), 0, true, "x", "", "ab", 9, 0, true),
+                [
+                    new Cover(new Stack(Axis.Horizontal, [new Panel(2)], 0, false, 0, 0, 0)),
+                    new Replace(6, new Panel(1)),
+                ]),
+            FuzzTerminal.Virtual);
 }

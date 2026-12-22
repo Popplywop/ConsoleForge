@@ -323,6 +323,8 @@ internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool
                 : null,
             // Flex: only fixed rows in too small a container are a LayoutConstraintException.
             Height = SizeConstraint.Flex(1),
+            // A key for a popup to hang off; the focus manager is not in play here.
+            FocusKey = "editor",
         };
     }
 
@@ -436,6 +438,36 @@ internal sealed record Dialog(Node Body, int Width, int Height, bool Backdrop = 
         new Modal("M", Body.Build(panels), Width, Height, Backdrop) { Backdrop = Dim ? ModalBackdrop.Dim : ModalBackdrop.None };
 
     public override string ToString() => $"new Dialog({Body}, {Width}, {Height}, {Code.Bool(Backdrop)}, {Code.Bool(Dim)})";
+}
+
+/// <summary>
+/// A popup hanging off a cell: of its own region, or of the widget keyed by <paramref name="Anchor"/>
+/// (1 a focused grid, 2 an outline, 3 an editor, at a line and column of its text; 4 a key
+/// nothing has). Where it goes, flips, shifts and hides is what this reaches, with the widget
+/// cache around it.
+/// </summary>
+/// <param name="Width">Columns; 0 asks the body.</param>
+/// <param name="Height">Rows; 0 asks the body.</param>
+internal sealed record Hover(Node Body, int Anchor, int Col, int Row, int Width, int Height, bool Above = false, int MaxHeight = 0) : Node
+{
+    public override IReadOnlyList<Node> Children => [Body];
+
+    public override Node WithChildren(Node[] children) => this with { Body = children[0] };
+
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        new Popup(Body.Build(panels), Anchor switch { 1 => "grid", 2 => "outline", 3 => "editor", 4 => "missing", _ => null })
+        {
+            AnchorCol = Anchor == 3 ? 0 : Col,
+            AnchorRow = Anchor == 3 ? 0 : Row,
+            AnchorText = Anchor == 3 ? (Row, Col) : null,
+            ChildWidth = Width > 0 ? Width : null,
+            ChildHeight = Height > 0 ? Height : null,
+            MaxHeight = MaxHeight > 0 ? MaxHeight : null,
+            Prefer = Above ? PopupSide.Above : PopupSide.Below,
+        };
+
+    public override string ToString() =>
+        $"new Hover({Body}, {Anchor}, {Col}, {Row}, {Width}, {Height}, {Code.Bool(Above)}, {MaxHeight})";
 }
 
 /// <summary>
