@@ -241,7 +241,8 @@ internal sealed record Input(string Value, int Cursor, int? Anchor = null, bool 
 /// </summary>
 /// <param name="Gutter">0 none; 1 line numbers; 2 numbers and markers; 3 markers only.</param>
 /// <param name="Scroll">First line drawn, so a gutter numbers lines scrolled off the top.</param>
-internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool Highlight = false, int Gutter = 0, int Scroll = 0) : Node
+/// <param name="End">When set, where the selection ends instead of at the cursor (<c>SelectionEnd</c>).</param>
+internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool Highlight = false, int Gutter = 0, int Scroll = 0, int? End = null) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels)
     {
@@ -255,6 +256,8 @@ internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool
         {
             HasFocus = true,
             SelectionAnchor = Anchor is { } a ? (Math.Min(a, lines.Length - 1), a) : null,
+            // A highlight that ends somewhere other than the cursor, as Vim's Visual mode draws one.
+            SelectionEnd = End is { } e ? (Math.Min(e, lines.Length - 1), e) : null,
             StyledLines = Highlight ? styled : null,
             ScrollRow = Math.Min(Scroll, lines.Length - 1),
             LineNumbers = Gutter is 1 or 2,
@@ -268,7 +271,7 @@ internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool
     }
 
     public override string ToString() =>
-        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")}, {Gutter}, {Scroll})";
+        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")}, {Gutter}, {Scroll}, {(End is { } e ? e.ToString() : "null")})";
 }
 
 /// <summary>A button, focused or not, whose padding past the label takes the base style.</summary>

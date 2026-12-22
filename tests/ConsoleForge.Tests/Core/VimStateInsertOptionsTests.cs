@@ -1,0 +1,85 @@
+using ConsoleForge.Core;
+using static ConsoleForge.Tests.Core.VimKit;
+
+namespace ConsoleForge.Tests.Core;
+
+/// <summary><see cref="VimState.AutoIndent"/>, <see cref="VimState.ExpandTab"/> and the Tab key in Insert mode.</summary>
+public class VimStateInsertOptionsTests
+{
+    private static VimState Indenting(string marked) => From(marked) with { AutoIndent = true };
+
+    [Theory]
+    [InlineData("  foo|", "A<CR>x<Esc>", "  foo\n  |x")]
+    [InlineData("  foo|", "ox<Esc>", "  foo\n  |x")]
+    [InlineData("  |foo", "Ox<Esc>", "  |x\n  foo")]
+    [InlineData("\tfoo|", "ox<Esc>", "\tfoo\n\t|x")]
+    [InlineData("foo|", "ox<Esc>", "foo\n|x")]
+    [InlineData("  foo|", "ibar<CR>x<Esc>", "  fobar\n  |xo")]
+    public void NewLines_KeepTheIndentOfTheLineTheyCameFrom(string before, string keys, string after) =>
+        Assert.Equal(after, Show(Indenting(before).Run(keys)));
+
+    [Fact]
+    public void Off_ByDefault_NewLinesStartAtColumnZero() =>
+        Assert.Equal("  foo\n|x", Show(From("  foo|").Run("ox<Esc>")));
+
+    [Fact]
+    public void AnIndentOnAnEmptyLine_GoesWhenYouPressEsc()
+    {
+        var s = Indenting("  foo|").Run("o<Esc>");
+        Assert.Equal("  foo\n|", Show(s));
+    }
+
+    [Fact]
+    public void AnIndentOnAnEmptyLine_GoesWhenYouPressEnter()
+    {
+        var s = Indenting("  foo|").Run("o<CR>x<Esc>");
+        Assert.Equal("  foo\n\n  |x", Show(s));
+    }
+
+    [Fact]
+    public void AnIndentYouTypedOn_IsKept()
+    {
+        var s = Indenting("  foo|").Run("oa<BS><Esc>");
+        Assert.Equal("  foo\n | ", Show(s));
+    }
+
+    [Fact]
+    public void AutoIndentedO_IsOneUndoStep()
+    {
+        var s = Indenting("  foo|").Run("ox<Esc>u");
+        Assert.Equal("  fo|o", Show(s));
+    }
+
+    [Fact]
+    public void Tab_InsertsTheIndentUnit_ByDefault() =>
+        Assert.Equal("    |x", Show(From("|x").Run("i<Tab>")));
+
+    [Fact]
+    public void Tab_InsertsTheConfiguredUnit()
+    {
+        var s = From("|") with { IndentUnit = "  " };
+        Assert.Equal("  |", Show(s.Run("a<Tab>")));
+        Assert.Equal("  ", s.Run("a<Tab><Esc>").Text.Text());
+    }
+
+    [Fact]
+    public void Tab_WithExpandTabOff_InsertsATab()
+    {
+        var s = From("|") with { ExpandTab = false };
+        Assert.Equal("\t", s.Run("a<Tab><Esc>").Text.Text());
+    }
+
+    [Fact]
+    public void Tab_WithATabIndentUnit_InsertsATab()
+    {
+        var s = From("|") with { IndentUnit = "\t" };
+        Assert.Equal("\t", s.Run("a<Tab><Esc>").Text.Text());
+    }
+
+    [Fact]
+    public void Tab_IsOneUndoStepWithTheRestOfTheSession()
+    {
+        var s = From("|x").Run("i<Tab>a<Esc>u");
+        Assert.Equal("x", s.Text.Text());
+    }
+}

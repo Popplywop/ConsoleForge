@@ -149,13 +149,13 @@ public class VimStateEdgeTests
     // ── Properties ────────────────────────────────────────────────────────────
 
     private static readonly string[] Chunks =
-        ["foo", "bar_1", " ", "  ", ".", ",", "-", "\t", Thumb, Family, "é", "日本", "\n", "\n", "x"];
+        ["foo", "bar_1", " ", "  ", ".", ",", "-", "\t", Thumb, Family, "é", "日本", "\n", "\n", "x", "(", ")", "{", "}", "[", "<", ">", "'", "\"", "`", "\n\n"];
 
     private static readonly string[] Motions =
     [
         "h", "j", "k", "l", "w", "b", "e", "W", "B", "E", "0", "^", "$", "gg", "G", "2h", "3j", "2k", "4l", "2w", "3b", "2e",
         "5G", "2gg", "fx", "Fx", "tx", "Tx", "f,", "t.", ";", ",", "n", "N", "2;", "3n", "<Left>", "<Right>", "<Up>", "<Down>",
-        "<Home>", "<End>", "10l", "10j", "v", "V", "<Esc>vo", "<Esc>", "9w", "9b", "/foo<CR>", "?x<CR>", "/e<CR>",
+        "<Home>", "<End>", "10l", "10j", "v", "V", "<Esc>vo", "<Esc>", "9w", "9b", "<C-d>", "<C-u>", "<C-f>", "<C-b>", "<C-e>", "<C-y>", "H", "M", "L", "2H", "2L", "zz", "zt", "zb", "%", "{", "}", "2}", "3{", "50%", "v%", "v}", "/foo<CR>", "?x<CR>", "/e<CR>",
     ];
 
     private static bool OnBoundary(string line, int col)
@@ -174,6 +174,12 @@ public class VimStateEdgeTests
         if (s.Mode is VimMode.Normal or VimMode.Visual or VimMode.VisualLine)
             Assert.True(line.Length == 0 ? t.CursorCol == 0 : t.CursorCol < line.Length,
                 $"cursor at {t.CursorCol} is past the last character of \"{line}\"");
+        if (s.ViewportHeight > 0)
+        {
+            // The window holds the cursor and starts inside the document.
+            Assert.InRange(s.ScrollRow, 0, t.Lines.Count - 1);
+            Assert.InRange(t.CursorRow, s.ScrollRow, s.ScrollRow + s.ViewportHeight - 1);
+        }
         if (s.VisualAnchor is { } a)
         {
             Assert.InRange(a.Row, 0, t.Lines.Count - 1);
@@ -188,12 +194,13 @@ public class VimStateEdgeTests
             from text in Gen.Elements(Chunks).ListOf()
             from row in Gen.Choose(0, 5)
             from col in Gen.Choose(0, 12)
+            from height in Gen.Choose(0, 6)
             from steps in Gen.Choose(0, Motions.Length - 1).ListOf()
-            select (Text: string.Concat(text), Row: row, Col: col, Steps: steps.ToArray());
+            select (Text: string.Concat(text), Row: row, Col: col, Height: height, Steps: steps.ToArray());
 
         Prop.ForAll(Arb.From(program), p =>
         {
-            var start = new VimState(new TextAreaState(p.Text.Split('\n'), p.Row, p.Col));
+            var start = new VimState(new TextAreaState(p.Text.Split('\n'), p.Row, p.Col)).WithViewport(p.Height);
             var lines = start.Text.Lines;
             var s = start;
             // Searches need something to find; none of these edits anything either.
@@ -213,7 +220,10 @@ public class VimStateEdgeTests
         "x", "X", "dw", "db", "de", "dd", "D", "d$", "d0", "dj", "dk", "dG", "dgg", "d2w", "2dd", "3x", "dfx", "dtx",
         "cwa<Esc>", "ccb<Esc>", "C-<Esc>", "s.<Esc>", "ia<Esc>", "Ab<Esc>", "Ic<Esc>", "ox<Esc>", "Oy<Esc>",
         "yy", "yw", "y$", "p", "P", "3p", "yyp", "yyP", "ddp", "J", "3J", "rz", "2rq", ">>", "<<", ">j", "<G", "2>>",
-        "vld", "vjy", "Vd", "Vj>", "VjJ", "vwc!<Esc>", "vhd", "Vkd", "vjp<Esc>",
+        "diw", "daw", "ciwq<Esc>", "yiw", "diW", "d2aw", "di(", "da(", "ci(x<Esc>", "d2i(", "di{", "da{", "ci{z<Esc>", "di[", "di<",
+        "di'", "da\"", "ci\"y<Esc>", "d2i'", "yi`", "dip", "dap", "d2ip", ">ip", "vi(d", "va{y", "viwiwd", "vipd", "vapy", "vi\"c!<Esc>",
+        "dL", "dH", ">L", "<C-d>dd", "<C-f>x", "<C-d>p", "zzdd", "d%", "y%", "c%q<Esc>", "d}", "d{", "y}", ">}", "<{", "3ix<Esc>", "2ofoo<Esc>", "3Ay<Esc>", "2Ob<Esc>", ".", "3.", "dw.", "x.", "ciwq<Esc>.", "ox<Esc>.", ">>.", "vld.", "Vjd.", "yiwviwp", "yyVp", "yiwviwP", "viwp<Esc>", "yyvlp", "vi(p<Esc>",
+        "vld", "vjy", "Vd", "Vj>", "VjJ", "vwc!<Esc>", "vhd", "Vkd", "vjp<Esc>", "2/x<CR>", "3?x<CR>", "2/e<CR>",
         "w", "b", "j", "k", "l", "h", "$", "0", "G", "gg", "/x<CR>", "n", ":w<CR>", ":2<CR>", "v<Esc>",
     ];
 
@@ -222,13 +232,14 @@ public class VimStateEdgeTests
     {
         var program =
             from text in Gen.Elements(Chunks).ListOf()
+            from height in Gen.Choose(0, 6)
             from steps in Gen.Choose(0, Commands.Length - 1).ListOf()
-            select (Text: string.Concat(text), Steps: steps.ToArray());
+            select (Text: string.Concat(text), Height: height, Steps: steps.ToArray());
 
         Prop.ForAll(Arb.From(program), p =>
         {
             var original = new TextAreaState(p.Text.Split('\n'));
-            var s = new VimState(original);
+            var s = new VimState(original).WithViewport(p.Height);
             foreach (var i in p.Steps)
             {
                 s = s.Run(Commands[i]);

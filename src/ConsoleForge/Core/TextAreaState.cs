@@ -435,6 +435,38 @@ public sealed record TextAreaState
         return new TextAreaState(next, r1, c1, MaxLines);
     }
 
+    /// <summary>
+    /// Replace whole lines <paramref name="first"/> to <paramref name="last"/> (inclusive) with
+    /// <paramref name="replacement"/>, as one edit and one undo step, with the cursor at the start
+    /// of the first replaced line and nothing selected. This is the bulk form of the line edits above:
+    /// indenting or joining a thousand lines through <see cref="Insert"/> copies the line list once
+    /// per line, this copies it once. An empty replacement removes the lines (a document is never left
+    /// with none: it becomes one empty line). Lines may not contain line feeds. A range outside the
+    /// document, or a result over <see cref="MaxLines"/>, returns this state unchanged.
+    /// </summary>
+    /// <param name="first">The first line to replace.</param>
+    /// <param name="last">The last line to replace; not before <paramref name="first"/>.</param>
+    /// <param name="replacement">The lines that take their place; null is none.</param>
+    public TextAreaState ReplaceLines(int first, int last, IReadOnlyList<string>? replacement) =>
+        Track(ReplaceLinesCore(first, last, replacement ?? []), EditKind.Other);
+
+    private TextAreaState ReplaceLinesCore(int first, int last, IReadOnlyList<string> replacement)
+    {
+        if (first < 0 || last < first || last >= _lines.Count) return this;
+
+        int count = _lines.Count - (last - first + 1) + replacement.Count;
+        if (MaxLines > 0 && count > MaxLines) return this;
+
+        var next = new List<string>(Math.Max(count, 1));
+        for (int i = 0; i < first; i++) next.Add(_lines[i]);
+        foreach (var line in replacement) next.Add(line ?? "");
+        for (int i = last + 1; i < _lines.Count; i++) next.Add(_lines[i]);
+        if (next.Count == 0) next.Add("");
+
+        var result = new TextAreaState(next, Math.Min(first, next.Count - 1), 0, MaxLines);
+        return result == this ? this : result;
+    }
+
     /// <summary>Select the whole document, with the cursor at the end. A no-op on an empty one.</summary>
     public TextAreaState SelectAll() => Track(SelectAllCore(), EditKind.Other);
 

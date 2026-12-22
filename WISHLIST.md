@@ -733,20 +733,17 @@ when picked up.
 - **Form helpers.** Label-and-field rows, a validation message per field, and submit
   wiring over `FocusState` and `Button`.
 - **Mouse.** Drag, hover messages, and selecting text in a `TextArea` with the mouse.
-- **Vim, the rest.** `VimState` left out, on purpose: named registers (`"a`–`"z`) and the
-  system-clipboard registers `"+` and `"*`; macros (`q`, `@`); text objects (`iw`, `a"`, `i(`, `ip`);
-  the `.` repeat; counts on inserts (`3ix<Esc>`) and on `/`; `p` over a Visual selection; `~`, `gu`,
-  `gU`, `g~`; `%`, `{`, `}`, `H`, `M`, `L`, Ctrl+D and Ctrl+U (which need the viewport, so they
-  belong to the model, not the reducer); marks; Visual block (Ctrl+V); `:s` and `:g`, and ranges
-  (`:'<,'>`, `:5,10`), which want regular expressions; operators with a search (`d/foo`); and a
-  command-line history. The reducer shape allows each: `.` is the last command's keys held in the
-  state, registers are a dictionary, text objects are span functions beside `VimMotion`.
+- **Vim, the rest.** `VimState` still leaves out, on purpose: named registers (`"a`–`"z`) and the
+  system-clipboard registers `"+` and `"*`; macros (`q`, `@`); `~`, `gu`, `gU`, `g~`; marks; Visual block
+  (Ctrl+V); `:s` and `:g`, and ranges (`:'<,'>`, `:5,10`), which want regular expressions; operators
+  with a search (`d/foo`); sentence and tag objects (`is`, `it`); `%` and the bracket objects looking at
+  strings and comments; word objects crossing lines; Visual `iw` and `ip` growing backwards; and a
+  command-line history. The reducer shape allows each: registers are a dictionary, a macro is a recorded
+  key list like `LastChange.Typed`. *Landed (see Fixed):* text objects, `.`, counts on inserts and `/`, `p`
+  over a Visual selection, `%`, `{`, `}`, paging and `H M L`, `AutoIndent` and `ExpandTab`.
 - **Block cursor drawn by the widget.** `VimState.CursorShape` is a hint the app hands to
   `TextArea.CursorShape`, which sends DECSCUSR; a terminal that ignores it shows its own cursor in
   Normal mode. A reverse-video cell drawn by `TextArea` itself would not depend on the terminal.
-- **Vim paging.** Ctrl+D, Ctrl+U, Ctrl+F, Ctrl+B and `zz` need the
-  viewport height, which arrives as a `RegionChangedMsg`; a `VimState.WithViewport(height)` in the
-  style of `ListState` would let the reducer do them.
 
 ### Correctness
 
@@ -941,3 +938,4 @@ What each gap turned out to be, and what shipped.
 | Unreleased | A password field could not hide its text, and an editor could not show line numbers or breakpoint markers, so Kiln, a SQL Server TUI, drew both by hand (found building it). `TextInput.MaskChar` draws one mask per grapheme with the cursor, selection and scroll counted in mask columns, and the widget never emits a clipboard command; `TextArea.LineNumbers`, `GutterMarkers` (a line-index to `StyledText` map, plain data) and `GutterStyle` add a gutter that the text, scroll, cursor and selection work beside. Both are off by default and allocate nothing more. |
 | Unreleased | `Table` was not focusable, so an app showing a grid had to work its viewport out from the window size and its own chrome (found building Kiln, a SQL Server TUI). `Table` implements `IFocusable`, opt-in through `FocusKey` as `List` is: a keyed table joins the Tab order, takes a click and gets a `RegionChangedMsg` for `TableState.WithViewport`; `Update(KeyMsg)` delegates to `TableState.HandleKey`. Keyless tables are unchanged, pinned by a 5,280-byte frame budget and by byte-identical Tier 3 allocations. Found on the way: `FocusManager.FindFocusableAt` returned a focusable without a key, which `App` ignores, so it shadowed the keyed widget beneath it; it now skips it. |
 | Unreleased | A keyed widget inside `Tabs.Body` got no `RegionChangedMsg`, no Tab-order slot and no click focus (found building Kiln, a SQL Server TUI): `Tabs` rendered a body but was not an `ISingleBodyWidget`, so layout, `FocusManager` and `RegionReporter` never reached it. `Tabs` implements it and `ComputeBodyRegion` is the single source of the body rectangle for `Render` and layout. Checked the rest: only `BorderBox`, `Modal` and `Tabs` hold a single child widget. Steady frame 896 to 64 bytes (`AllocationBudgetTests`); cold frame allocates about 10 KB more (the cache now snapshots the `Tabs` composite), `TabsRenderBenchmarks` Cold 63 us to 67 us (inside the error), Warm 44 us to 14 us. |
+| Unreleased | `VimState` left out what a SQL editor needs most: text objects (`ci(` across a multi-line `IN (` list, `di'`, `yi"`), `.`, `%` and `{` `}`, counts on inserts and searches, `p` over a selection, paging and `H M L`, and (found building Kiln) auto-indent, a Tab that types an indent, a Visual highlight that did not depend on the terminal cursor, and `>` and `J` over a range copying the document once per line. All in the reducer: text objects and `%` are span functions that read the line list in place (a lookup on 3000 lines allocates about 1.8 KB), `.` is `VimState.LastChange` held as data, and `VimState` owns the one scroll position (`ScrollRow`, fed by `WithViewport` from the keyed `TextArea`'s `RegionChangedMsg`). `TextAreaState.ReplaceLines` replaces a range as one edit. Follow-ups under "Vim, the rest". |

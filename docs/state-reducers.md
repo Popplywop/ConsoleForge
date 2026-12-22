@@ -91,6 +91,8 @@ var crlf = Draft.Text("\r\n");
 
 `SplitLine`, `JoinWithPrevious` and `JoinWithNext` are the Enter and Backspace cases spelled
 out, and `MaxLines` caps growth. `CurrentLine` and `IsEmpty` save you indexing by hand.
+`ReplaceLines(first, last, lines)` replaces a range of whole lines as one edit and one undo step: reach
+for it instead of a loop of `Insert` calls, which copies the line list once per line.
 
 Selection works as in `TextInputState`, across lines: the anchor is a `(Row, Col)`, Shift with
 Up and Down extends it as well, and `SelectionStart`/`SelectionEnd` are `(Row, Col)` pairs.
@@ -155,6 +157,11 @@ sealed record Editor(VimState Vim, string? Status = null) : IModel
 {
     public Step Update(IMsg msg)
     {
+        // The editor's height is a layout result: the framework reports it for a keyed widget. Paging
+        // (Ctrl+D, H, zz) and keeping the cursor in view need it.
+        if (msg is RegionChangedMsg { FocusKey: "editor" } region)
+            return (this with { Vim = Vim.WithViewport(region.Region.Height) }, null);
+
         if (msg is not KeyMsg key) return (this, null);
 
         // Everything that happens to the text is in the state; the result only carries what the
@@ -176,7 +183,11 @@ sealed record Editor(VimState Vim, string? Status = null) : IModel
     [
         // DisplayText is the text with the Visual selection drawn in; CursorShape is a block in
         // Normal mode and a bar in Insert.
-        new TextArea(Vim.DisplayText) { HasFocus = true, CursorShape = Vim.CursorShape },
+        // ScrollRow is the state's: it keeps the cursor in view and moves with Ctrl+D and zz.
+        new TextArea(Vim.DisplayText, Vim.ScrollRow)
+        {
+            HasFocus = true, FocusKey = "editor", CursorShape = Vim.CursorShape, SelectionEnd = Vim.HighlightEnd,
+        },
         new TextBlock(StatusLine) { Height = SizeConstraint.Fixed(1) },
     ]);
 
@@ -203,22 +214,63 @@ to the command line in the two line modes.
 
 | | |
 |---|---|
-| Motions | `h j k l`, `w b e`, `W B E`, `0 ^ $`, `gg G` (`5G` is line 5), `f F t T` with `;` `,`, `n N`; arrows, Home, End and Delete work too. Every motion takes a count. |
-| Operators | `d c y > <` with a motion (`d2w`, `cw`, `y$`, `>j`), doubled for lines (`dd`, `2yy`, `cc`, `>>`), and on a Visual selection. `x X D C s S Y` are the usual shortcuts. |
-| Put and registers | `p`, `P` with characterwise or linewise registers, `3p`. The unnamed register and the yank register: `"0p` pastes the last yank after a delete has replaced the unnamed one. |
-| Other | `u` and Ctrl+R, `i a I A o O`, `r`, `J`. `/` `?` search with `n` `N`. `:` for ex commands. Esc everywhere returns to Normal. |
+| Motions | `h j k l`, `w b e`, `W B E`, `0 ^ $`, `gg G` (`5G` is line 5), `f F t T` with `;` `,`, `n N`, `%` (the matching `( ) [ ] { }`, across lines; `50%` is halfway down the file), `{` `}` (blank lines); arrows, Home, End and Delete work too. Every motion takes a count. |
+| Operators | `d c y > <` with a motion (`d2w`, `cw`, `y$`, `>j`, `d%`, `y}`), a text object, doubled for lines (`dd`, `2yy`, `cc`, `>>`), and on a Visual selection. `x X D C s S Y` are the usual shortcuts. |
+| Text objects | `iw aw iW aW`, `i( a( ib ab` (`)` too), `i{ a{ iB aB` (`}`), `i[ a[`, `i< a<`, `i" a" i' a'`, ``i` a` ``, `ip ap`. After an operator (`ci(`, `di'`, `yap`) and in Visual mode (`vi(`, and `i(` again to grow to the next pair). Brackets and paragraphs span lines; quotes stay on the line. `2i(` takes the second pair out. |
+| Put and registers | `p`, `P` with characterwise or linewise registers, `3p`. Over a Visual selection `p` replaces it and the replaced text becomes the unnamed register; `P` leaves the register alone. The unnamed register and the yank register: `"0p` pastes the last yank after a delete has replaced the unnamed one. |
+| Repeat | `.` repeats the last change: operator and motion or object, `x`, `p`, `r`, `J`, `>>`, an insert with what was typed (`cwfoo<Esc>`, `A;<Esc>`, `o`), and a Visual command over the same amount of text. A count (`3.`) replaces the original and sticks. The change is data in `LastChange`. |
+| Inserts | `i a I A o O`, each with a count: `3ix<Esc>`, `2ofoo<Esc>`. The keys are typed again at Esc. |
+| Search | `/` and `?` with a count (`3/foo` is the third match), `n` and `N` with a count. |
+| Paging | Ctrl+D and Ctrl+U (half a window; a count is lines), Ctrl+F and Ctrl+B (a window less two lines; PageDown and PageUp too), Ctrl+E and Ctrl+Y (one line), `H M L` (top, middle, bottom of the window, `3H` the third line), `zz zt zb`. These need `WithViewport`. |
+| Other | `u` and Ctrl+R, `r`, `J`. `:` for ex commands. Esc everywhere returns to Normal. |
 
-**What is out**, deliberately and for now: named registers, macros, text objects (`diw`), the `.`
-repeat, counts on inserts (`3ix`), ranges and regular expressions in `:` and `/`, `%`, `{` `}`,
-marks, `~`, `p` over a Visual selection, and operators with a search (`d/foo`; `dn` works). Unmapped
-keys are swallowed, as Vim does.
+**Text objects, in detail.** `iw` is the run of same-class characters under the cursor (white space is a
+run too); `aw` adds the white space after the word, or before it when there is none after. They stay
+inside their line. `i(` is what is between the nearest enclosing pair, counted by nesting of that kind
+of bracket only, found from anywhere inside, on either bracket, or across lines. When a block is opened
+at the end of one line and closed at the start of another (`IN (` ... `)`, `{` ... `}`) the inner object
+is the lines between, linewise, so `di(` leaves `IN (` and `)` on lines of their own and `ci(` leaves an
+empty line to type in, as Vim's does. `i"` follows Vim: on a quote, its position in the line says whether it
+opens or closes a string; elsewhere the quote before the cursor opens, or the first one after it; `a"` takes
+trailing white space (leading, when there is none) and `2i"` the quotes without it. A backslash escapes a
+quote. `ip` is the run of blank or non-blank lines, `ap` adds the blank lines after (before, when none).
+
+**Scrolling and the viewport.** `VimState` is where the scroll position lives, so there is one copy to
+keep right. It holds `ScrollRow` (the first line shown) and `ViewportHeight`, and after every key moves
+the window the least that keeps the cursor on screen. What the app feeds it is the height of the editor:
+give the `TextArea` a `FocusKey`, call `vim.WithViewport(r.Region.Height)` for each `RegionChangedMsg`
+with that key, and draw `new TextArea(vim.DisplayText, vim.ScrollRow)`. Do not keep a second scroll row
+or run `TextArea.ComputeScrollRow` on top. Until a height arrives, `ScrollRow` stays where you set it and
+paging, `H M L` and `zz` do nothing. Paging follows Vim: Ctrl+D scrolls the window and moves the cursor
+the same number of lines, and stops moving the window when the last line is at the bottom while the
+cursor goes on; Ctrl+F puts the old second-to-last line at the top; the page keys put the cursor on the
+first non-blank character. A count on Ctrl+D or Ctrl+U is the number of lines for that one press (Vim
+keeps it as the new default), and `zt`, `zz`, `zb` ignore counts.
+
+**What is out**, deliberately and for now: named registers, macros, ranges and regular expressions in
+`:` and `/`, marks, Visual block, `~`, and operators with a search (`d/foo`; `dn` works). Unmapped keys
+are swallowed, as Vim does. Where Vim does more, this does less: `%` and the bracket objects do not look
+at strings or comments, so a `)` inside a quoted string counts; `iw` and `aw` do not cross lines; a
+Visual `iw` or `ip` grows forward only; `.` does not repeat text that arrived through `vim.Paste`; a
+Visual command repeats over the same number of lines and characters, not the same words; `.` after a
+failed command (nothing to take) repeats the last one that worked.
+
+**Insert-mode options.** `AutoIndent` (default off) gives a new line from Enter, `o` or `O` the leading
+white space of the line it came from, and takes the indent away again when you leave the line empty.
+`ExpandTab` (default on) makes Tab type one `IndentUnit`; off, it types a tab character.
 
 **Cursor.** In Normal and Visual mode the cursor sits *on* a character and never past the end of a
 line, except on an empty one; `a` and `A` step past it for typing, and Esc steps back. Up and down
 remember the column across short lines in display columns, so a wide character does not skew them.
 All of it steps by grapheme cluster with the same rule as `TextAreaState`, so an emoji is one `l` and
 one `x`. `CursorShape` is the hint for the terminal cursor: `Block` in Normal and Visual, `Bar` in
-Insert, `Default` while a line is being typed. `TextArea.CursorShape` sends it.
+Insert, `Default` while a line is being typed. `TextArea.CursorShape` sends it. `DisplayText` is the text with
+one end of the Visual selection set for drawing and `HighlightEnd` is the other; hand both to the
+`TextArea` (`SelectionEnd = vim.HighlightEnd`). The highlight covers the character under the cursor as
+well as the one at the anchor, whichever comes first (and in Visual line, whole lines), so it does not
+depend on the terminal's block cursor to fill its last cell, and the cursor the `TextArea` draws is
+always the real one. `TextArea.SelectionEnd` is a general property: null (the default) draws the
+selection from `SelectionAnchor` to the cursor as before.
 
 **Undo.** `u` and Ctrl+R are `TextAreaState.Undo()` and `Redo()`, and every Normal-mode command is
 one step however many edits it makes: a `J` over four lines, a `>G`, a `3p`. So is each stay in
@@ -239,7 +291,8 @@ as it went.
 matches exactly (Vim's smartcase). A search that wraps, or finds nothing, says so in `Message`,
 which the next key clears.
 
-**Indent** is `IndentUnit`, four spaces by default; set it to `"\t"` for tabs. `>` leaves empty
+**Indent** is `IndentUnit`, four spaces by default (a range of lines is indented, or joined with `J`, as one
+`TextAreaState.ReplaceLines` edit, so the cost does not grow with the length of the document); set it to `"\t"` for tabs. `>` leaves empty
 lines alone and `<` removes one unit, a tab, or as many leading spaces as it can up to one unit.
 
 ## ListState

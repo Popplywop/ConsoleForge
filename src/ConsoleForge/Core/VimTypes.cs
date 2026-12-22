@@ -98,3 +98,26 @@ public sealed record VimExCommand(VimExKind Kind, string Name, string Args, bool
 /// </param>
 /// <param name="Ex">The ex command to carry out when Enter ended a <c>:</c> line; null otherwise.</param>
 public readonly record struct VimResult(VimState State, ICmd? Cmd = null, VimExCommand? Ex = null);
+
+/// <summary>
+/// The size of the Visual selection a change was made on, so <c>.</c> can make the same change to the
+/// same amount of text from wherever the cursor is.
+/// </summary>
+/// <param name="Rows">How many lines the selection covered.</param>
+/// <param name="Cols">Characters (grapheme clusters) wide: on one line, the selection's length; over several, the column its last line ended on. Unused for a linewise selection.</param>
+/// <param name="Linewise">True for a Visual line (<c>V</c>) selection.</param>
+public readonly record struct VimRegion(int Rows, int Cols, bool Linewise);
+
+/// <summary>
+/// A change <c>.</c> can repeat, as data: the keys that made it, and for an insert the keys typed
+/// before Esc. It is a plain value in <see cref="VimState.LastChange"/>, so a model can show it, save
+/// it, or hand it to another <see cref="VimState"/>.
+/// </summary>
+/// <param name="Keys">The command without register or count, as typed: <c>dw</c>, <c>ci(</c>, <c>&gt;&gt;</c>, <c>x</c>, <c>p</c>, <c>ro</c>, <c>A</c>.</param>
+/// <param name="Count">The count it was given, 1 when there was none. <c>3.</c> repeats it with 3 instead.</param>
+/// <param name="HasCount">True when a count was typed (<c>1x</c> and <c>x</c> are the same change, but <c>.</c> only replaces a count that was there).</param>
+/// <param name="Register">The register prefix, <c>0</c> for <c>"0p</c>; <c>'\0'</c> for the unnamed one.</param>
+/// <param name="Typed">For a change that left Insert mode open (<c>cw</c>, <c>o</c>, <c>A</c>): the keys pressed in it, not including the Esc. Empty otherwise.</param>
+/// <param name="Region">For a change made on a Visual selection, how big that was; null for a Normal-mode command.</param>
+public sealed record VimChange(
+    string Keys, int Count, bool HasCount, char Register, IReadOnlyList<KeyMsg> Typed, VimRegion? Region = null);

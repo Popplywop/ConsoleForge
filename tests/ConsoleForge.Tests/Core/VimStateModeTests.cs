@@ -25,7 +25,6 @@ public class VimStateModeTests
     [InlineData("|abc", "i<Esc>", "|abc")]
     [InlineData("|", "ix<Esc>", "|x")]
     [InlineData("|", "i<Esc>", "|")]
-    [InlineData("|abc", "ix<Esc>.", "|xabc")]               // . is swallowed
     public void InsertSessions(string before, string keys, string after) => Check(before, keys, after);
 
     [Fact]
@@ -114,20 +113,53 @@ public class VimStateModeTests
         Assert.Equal(CursorShape.Block, s.CursorShape);
     }
 
-    [Fact]
-    public void Visual_DisplayTextHighlightsTheCursorCharacterToo()
+    /// <summary>The text a <c>TextArea</c> built from DisplayText and HighlightEnd draws selected.</summary>
+    internal static string Highlighted(VimState s)
     {
-        var fwd = From("|foo bar").Run("vl").DisplayText;
-        Assert.Equal((0, 0), fwd.SelectionStart);
-        Assert.Equal((0, 1), fwd.SelectionEnd);   // the cursor's own cell is drawn by the block cursor
-        Assert.Equal((0, 1), (fwd.CursorRow, fwd.CursorCol));
+        var d = s.DisplayText;
+        if (s.HighlightEnd is not { } end) return d.SelectedText;
+        return new TextAreaState(d.Lines, end.Row, end.Col, selectionAnchor: d.SelectionAnchor).SelectedText;
+    }
 
-        var back = From("foo |bar").Run("vh").DisplayText;
-        Assert.Equal(" b", back.SelectedText);
-        Assert.Equal((0, 3), (back.CursorRow, back.CursorCol));
+    [Fact]
+    public void Visual_DisplayTextHighlightsBothEndsWithoutTheTerminalCursor()
+    {
+        Assert.Equal("fo", Highlighted(From("|foo bar").Run("vl")));
+        Assert.Equal("f", Highlighted(From("|foo bar").Run("v")));
+        Assert.Equal("foo b", Highlighted(From("|foo bar").Run("v4l")));
+        Assert.Equal("ar", Highlighted(From("foo b|ar").Run("vl")));
+        Assert.Equal(" ba", Highlighted(From("foo| bar").Run("vll")));
+
+        var back = From("foo |bar").Run("vh");
+        Assert.Equal(" b", Highlighted(back));
+        Assert.Equal((0, 3), (back.DisplayText.CursorRow, back.DisplayText.CursorCol));
 
         var normal = From("|foo");
         Assert.Same(normal.Text, normal.DisplayText);
+        Assert.Null(normal.HighlightEnd);
+    }
+
+    [Fact]
+    public void Visual_DisplayTextNeverChangesTheRealCursor()
+    {
+        var s = From("|foo bar").Run("vll");
+        Assert.Equal((0, 2), (s.Text.CursorRow, s.Text.CursorCol));
+        Assert.False(s.Text.HasSelection);
+    }
+
+    [Fact]
+    public void Visual_DisplayTextAcrossLinesTakesTheCursorCharacterToo()
+    {
+        Assert.Equal("oo\nbar", Highlighted(From("f|oo\nbar").Run("vjl")));
+        Assert.Equal("oo\nba", Highlighted(From("f|oo\nbar").Run("vj")));
+    }
+
+    [Fact]
+    public void VisualLine_DisplayTextSelectsWholeLines()
+    {
+        Assert.Equal("foo\nbar", Highlighted(From("f|oo\nbar\nbaz").Run("Vj")));
+        Assert.Equal("foo", Highlighted(From("f|oo\nbar").Run("V")));
+        Assert.Equal("foo\nbar", Highlighted(From("foo\nb|ar\nbaz").Run("Vk")));
     }
 
     [Fact]
