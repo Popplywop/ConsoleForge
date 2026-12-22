@@ -477,6 +477,13 @@ public sealed record VimState
 
         string keys;
         if (op != '\0' && c == op) keys = c.ToString();
+        else if ((op != '\0' || visual) && c is 'i' or 'a')
+        {
+            // A text object: i or a, then what it is an object of.
+            if (i >= s.Length) return Parse.Incomplete;
+            if (!VimTextObject.IsObjectChar(s[i])) return Parse.Invalid;
+            keys = string.Concat(c.ToString(), s[i].ToString());
+        }
         else if (c == 'g')
         {
             if (i >= s.Length) return Parse.Incomplete;
@@ -733,6 +740,13 @@ public sealed record VimState
         {
             int last = Math.Min(lines.Count - 1, row + p.Count - 1);
             span = new((row, 0), (last, lines[last].Length), true);
+        }
+        else if (p.Keys.Length == 2 && p.Keys[0] is 'i' or 'a')
+        {
+            if (VimTextObject.Find(lines, (row, col), p.Keys[1], p.Keys[0] == 'i', p.Count) is not { } obj) return new(this);
+            if (obj.IsEmpty)
+                return p.Op == 'c' ? new(this with { Mode = VimMode.Insert, Text = Place(Text, obj.Start.Row, obj.Start.Col) }) : new(this);
+            span = new(obj.Start, obj.End, obj.Linewise);
         }
         else
         {
@@ -1023,6 +1037,13 @@ public sealed record VimState
             case "/": return new(OpenLine(VimMode.Search, true));
             case "?": return new(OpenLine(VimMode.Search, false));
 
+            case "iw": case "aw": case "iW": case "aW": case "ip": case "ap":
+            case "i(": case "a(": case "i)": case "a)": case "ib": case "ab":
+            case "i{": case "a{": case "i}": case "a}": case "iB": case "aB":
+            case "i[": case "a[": case "i]": case "a]": case "i<": case "a<": case "i>": case "a>":
+            case "i\"": case "a\"": case "i'": case "a'": case "i`": case "a`":
+                return new(VisualObject(keys[1], keys[0] == 'i', n));
+
             case "d": case "x": case "y": case "c": case "s":
             case "X": case "D": case "Y": case "C": case "S": case ">": case "<": case "J":
                 return VisualOperate(p, keys[0], line);
@@ -1031,6 +1052,64 @@ public sealed record VimState
         return Eval(keys, n, p.HasCount, forOp: false, out string? msg) is { } m
             ? new(MoveTo(m, msg))
             : new(msg is null ? this : this with { Message = msg });
+    }
+
+    /// <summary>
+    /// A text object in Visual mode: with nothing but one character selected, the object replaces the
+    /// selection. With more, a word or paragraph object grows it forward by one more, and a bracket
+    /// object takes the next enclosing pair that is bigger than the selection, as Vim does. A linewise
+    /// object (<c>ip</c>, or a block's lines) turns characterwise Visual into Visual line.
+    /// </summary>
+    private VimState VisualObject(char obj, bool inner, int count)
+    {
+        var lines = Text.Lines;
+        Pos cursor = (Text.CursorRow, Text.CursorCol);
+        var anchor = Clamp(VisualAnchor ?? cursor, lines);
+        Pos lo = anchor.CompareTo(cursor) <= 0 ? anchor : cursor, hi = anchor.CompareTo(cursor) <= 0 ? cursor : anchor;
+        bool grow = anchor != cursor;
+
+        VimTextObject.Result? found = null;
+        if (grow && obj is 'w' or 'W' && anchor.CompareTo(cursor) < 0)
+        {
+            string line = lines[cursor.Row];
+            int next = VimMotion.Next(line, cursor.Col);
+            if (next < line.Length && VimTextObject.Find(lines, (cursor.Row, next), obj, inner, count) is { } w)
+                found = w with { Start = anchor };
+        }
+        else if (grow && obj == 'p' && anchor.CompareTo(cursor) < 0)
+        {
+            if (cursor.Row + 1 < lines.Count && VimTextObject.Find(lines, (cursor.Row + 1, 0), obj, inner, count) is { } q)
+                found = q with { Start = (anchor.Row, 0) };
+        }
+        else if (grow && obj is not ('w' or 'W' or 'p' or '"' or '\'' or '`'))
+        {
+            // The first pair that holds the whole selection and more.
+            for (int k = Math.Max(1, count); k <= Math.Max(1, count) + 32; k++)
+            {
+                if (VimTextObject.Find(lines, lo, obj, inner, k) is not { } cand) break;
+                var last = cand.Linewise ? (cand.End.Row, int.MaxValue) : (cand.End.Row, cand.End.Col - 1);
+                var first = cand.Linewise ? (cand.Start.Row, 0) : cand.Start;
+                if (first.CompareTo(lo) <= 0 && last.CompareTo(hi) >= 0 && (first != lo || last != hi)) { found = cand; break; }
+            }
+        }
+        else found = VimTextObject.Find(lines, cursor, obj, inner, count);
+
+        if (found is not { } r || r.IsEmpty) return this;
+
+        if (r.Linewise)
+            return this with
+            {
+                Mode = VimMode.VisualLine,
+                VisualAnchor = (r.Start.Row, 0),
+                Text = Place(Text, r.End.Row, VimMotion.OnChar(lines[r.End.Row], Math.Min(Text.CursorCol, lines[r.End.Row].Length))),
+                Want = null,
+            };
+
+        // The selection is inclusive: its end is the last character of the span, which may be the line break
+        // before column 0 of the row the span ends on.
+        Pos endPos = r.End.Col > 0 ? (r.End.Row, VimMotion.Prev(lines[r.End.Row], r.End.Col))
+            : r.End.Row > r.Start.Row ? (r.End.Row - 1, VimMotion.Last(lines[r.End.Row - 1])) : r.Start;
+        return this with { VisualAnchor = r.Start, Text = Place(Text, endPos.Row, endPos.Col), Want = null };
     }
 
     private VimState ExitVisual() => this with { Mode = VimMode.Normal, VisualAnchor = null };

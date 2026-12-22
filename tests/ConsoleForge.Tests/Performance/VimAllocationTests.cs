@@ -87,6 +87,39 @@ public class VimAllocationTests
         Assert.True(bytes <= 1_000_000, $"'{keys}' over 1000 lines allocated {bytes} bytes; budget 1000000.");
     }
 
+    // A document of parenthesised lists: the cursor sits inside the one in the middle, as a SQL editor's would.
+    private static VimState Parenthesised(int lines)
+    {
+        var text = new string[lines];
+        for (int i = 0; i < lines; i++) text[i] = $"  f(a{i}, (b{i} + c), 'quoted {i}') -- row {i}";
+        return new VimState(new TextAreaState(text, lines / 2, 8));
+    }
+
+    [Theory]
+    [InlineData("yiw")]
+    [InlineData("yaw")]
+    [InlineData("yi(")]
+    [InlineData("ya(")]
+    [InlineData("y2i(")]
+    [InlineData("yi'")]
+    [InlineData("vi(")]
+    [InlineData("vip")]
+    public void ATextObjectLookup_On3000Lines_DoesNotCopyTheDocument(string keys)
+    {
+        var big = Parenthesised(3000);
+        var small = Parenthesised(100);
+        var script = VimKit.Keys(keys).ToArray();
+
+        long onBig = AllocatedPerCall(() => Press(big, script));
+        long onSmall = AllocatedPerCall(() => Press(small, script));
+
+        // Measured: about 1.6 KB for a yank (the lookup, the text taken, the new state and its pending-key
+        // bookkeeping), 920 bytes for y2i(. A copy of the 3000-line list would add 24 KB, and a scan that
+        // built strings per line far more. "vip" selects a 3000-line paragraph and takes no text.
+        Assert.True(onBig <= 3_000, $"'{keys}' allocated {onBig} bytes on 3000 lines; budget 3000.");
+        Assert.True(onBig <= onSmall + 300, $"'{keys}' costs {onBig} bytes on 3000 lines but {onSmall} on 100: it scales with the document.");
+    }
+
     private static object? Press(VimState s, KeyMsg[] keys)
     {
         foreach (var k in keys) s = s.HandleKey(k).State;

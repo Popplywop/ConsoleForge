@@ -149,7 +149,7 @@ public class VimStateEdgeTests
     // ── Properties ────────────────────────────────────────────────────────────
 
     private static readonly string[] Chunks =
-        ["foo", "bar_1", " ", "  ", ".", ",", "-", "\t", Thumb, Family, "é", "日本", "\n", "\n", "x"];
+        ["foo", "bar_1", " ", "  ", ".", ",", "-", "\t", Thumb, Family, "é", "日本", "\n", "\n", "x", "(", ")", "{", "}", "[", "<", ">", "'", "\"", "`", "\n\n"];
 
     private static readonly string[] Motions =
     [
@@ -213,6 +213,8 @@ public class VimStateEdgeTests
         "x", "X", "dw", "db", "de", "dd", "D", "d$", "d0", "dj", "dk", "dG", "dgg", "d2w", "2dd", "3x", "dfx", "dtx",
         "cwa<Esc>", "ccb<Esc>", "C-<Esc>", "s.<Esc>", "ia<Esc>", "Ab<Esc>", "Ic<Esc>", "ox<Esc>", "Oy<Esc>",
         "yy", "yw", "y$", "p", "P", "3p", "yyp", "yyP", "ddp", "J", "3J", "rz", "2rq", ">>", "<<", ">j", "<G", "2>>",
+        "diw", "daw", "ciwq<Esc>", "yiw", "diW", "d2aw", "di(", "da(", "ci(x<Esc>", "d2i(", "di{", "da{", "ci{z<Esc>", "di[", "di<",
+        "di'", "da\"", "ci\"y<Esc>", "d2i'", "yi`", "dip", "dap", "d2ip", ">ip", "vi(d", "va{y", "viwiwd", "vipd", "vapy", "vi\"c!<Esc>",
         "vld", "vjy", "Vd", "Vj>", "VjJ", "vwc!<Esc>", "vhd", "Vkd", "vjp<Esc>",
         "w", "b", "j", "k", "l", "h", "$", "0", "G", "gg", "/x<CR>", "n", ":w<CR>", ":2<CR>", "v<Esc>",
     ];

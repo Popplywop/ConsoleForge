@@ -66,7 +66,7 @@ internal static class VimMotion
     // ── Word classes ──────────────────────────────────────────────────────────
 
     /// <summary>0 blank, 1 word character, 2 punctuation. With <paramref name="big"/> every non-blank is 1.</summary>
-    private static int Class(string line, int col, bool big)
+    internal static int Class(string line, int col, bool big)
     {
         if (char.IsWhiteSpace(line, col)) return 0;
         if (big) return 1;
