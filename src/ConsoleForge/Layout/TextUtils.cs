@@ -604,6 +604,121 @@ public static class TextUtils
         return lines;
     }
 
+    /// <summary>
+    /// Word-wraps <paramref name="text"/> to <paramref name="width"/> columns: a line breaks
+    /// at the last run of spaces that lets it fit, the run is dropped, and a word wider than
+    /// the whole line is broken between grapheme clusters instead. Hard newlines always
+    /// break. Indentation at the start of a source line is kept; a continuation line
+    /// starts at its first word.
+    /// </summary>
+    /// <remarks>
+    /// The one copy of the rule: <c>TextBlock</c> draws from the ranges it fills and
+    /// measures from the count and widest line it returns, so the two cannot disagree.
+    /// Pass <c>null</c> for <paramref name="ranges"/> to measure without building the lines.
+    /// <paramref name="maxLines"/> stops it early; the lines it gives are the first ones of
+    /// the unlimited wrap.
+    /// </remarks>
+    /// <returns>The number of lines (at most <paramref name="maxLines"/>).</returns>
+    internal static int WrapWords(
+        string text, int width, int maxLines, List<(int Start, int Length)>? ranges, out int widestLine)
+    {
+        widestLine = 0;
+        if (width <= 0 || maxLines <= 0) return 0;
+        int count = 0, widest = 0;
+
+        bool Emit(int start, int end, int cols)
+        {
+            ranges?.Add((start, end - start));
+            if (cols > widest) widest = cols;
+            return ++count >= maxLines;
+        }
+
+        int lineStart = 0;
+        while (true)
+        {
+            int newline = text.IndexOf('\n', lineStart);
+            int lineEnd = newline < 0 ? text.Length : newline;
+            var line = text.AsSpan(lineStart, lineEnd - lineStart);
+
+            if (line.Length == 0)
+            {
+                if (Emit(lineStart, lineStart, 0)) { widestLine = widest; return count; }
+            }
+            else
+            {
+                int start = 0, col = 0;
+                // The last run of spaces on this line: where it began and how wide the text
+                // before it is. -1 when there is none, or only an indent before it.
+                int runStart = -1, colAtRun = 0, runEnd = 0, colAtRunEnd = 0;
+                bool inRun = false;
+                for (int i = 0; i < line.Length;)
+                {
+                    int length = NextCluster(line[i..], out int cw);
+                    if (length == 1 && line[i] == ' ')
+                    {
+                        // Spaces never overflow: a run at the end of a line is dropped.
+                        if (!inRun)
+                        {
+                            inRun = true;
+                            runStart = i > start ? i : -1;
+                            colAtRun = col;
+                        }
+                        col += cw;
+                        i += length;
+                        continue;
+                    }
+                    if (inRun)
+                    {
+                        inRun = false;
+                        runEnd = i;
+                        colAtRunEnd = col;
+                    }
+
+                    if (col + cw > width)
+                    {
+                        if (runStart >= 0)
+                        {
+                            if (Emit(lineStart + start, lineStart + runStart, colAtRun)) { widestLine = widest; return count; }
+                            // The word after the run opens the next line.
+                            start = runEnd;
+                            col -= colAtRunEnd;
+                            runStart = -1;
+                            col += cw;
+                            i += length;
+                            continue;
+                        }
+                        else if (i > start && !AllSpaces(line[start..i]))
+                        {
+                            if (Emit(lineStart + start, lineStart + i, col)) { widestLine = widest; return count; }
+                        }
+                        // Otherwise only an indent precedes the word; it is dropped to give the word room.
+                        start = i;
+                        col = 0;
+                        runStart = -1;
+                    }
+                    col += cw;
+                    i += length;
+                }
+
+                int end = line.Length;
+                if (inRun && runStart >= 0 && col > width) { end = runStart; col = colAtRun; }
+                if (Emit(lineStart + start, lineStart + end, Math.Min(col, width))) { widestLine = widest; return count; }
+            }
+
+            if (newline < 0) break;
+            lineStart = newline + 1;
+        }
+
+        widestLine = widest;
+        return count;
+    }
+
+    private static bool AllSpaces(ReadOnlySpan<char> s)
+    {
+        foreach (var c in s) if (c != ' ') return false;
+        return true;
+    }
+
     // ── Rune width ────────────────────────────────────────────────────────────
 
     /// <summary>

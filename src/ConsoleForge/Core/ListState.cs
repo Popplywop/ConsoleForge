@@ -43,6 +43,10 @@ namespace ConsoleForge.Core;
 ///   <item><term>Home / End</term><description>first, last</description></item>
 /// </list>
 /// <para>
+/// <see cref="HandleMouse"/> does the same for the pointer: a click selects the row, the
+/// wheel moves the selection.
+/// </para>
+/// <para>
 /// Enter is not handled: what a selection <em>means</em> belongs to the model, the same
 /// way <see cref="TextInputState"/> emits nothing of its own.
 /// </para>
@@ -169,6 +173,57 @@ public sealed record ListState
             _ => this,
         };
     }
+
+    /// <summary>
+    /// Apply one mouse event over a list drawn in <paramref name="region"/>: a left press on
+    /// a row selects it, and the wheel over the list moves the selection by
+    /// <see cref="WheelRows"/> (the selection, not the offset, since the state keeps the
+    /// selection in view). Anything else, or a press below the last item, returns this same
+    /// instance.
+    /// </summary>
+    /// <remarks>
+    /// The widget cannot take the mouse itself: <c>IFocusable</c> routes keys only, and a click
+    /// reaches the model as a <see cref="MouseMsg"/> after the framework has focused the keyed
+    /// widget under it. <paramref name="region"/> is the one <see cref="RegionChangedMsg"/>
+    /// reported for the list's <c>FocusKey</c>. A list in a <c>Popup</c> is reported and
+    /// clicked the same way, since the popup blocks the pointer only over its own region.
+    /// What a click <em>means</em> (accept a completion, say) is the model's: ask
+    /// <see cref="RowAt"/> which item was hit.
+    /// </remarks>
+    /// <param name="mouse">The event to interpret.</param>
+    /// <param name="region">Where the list is drawn, as reported for its focus key.</param>
+    public ListState HandleMouse(MouseMsg mouse, Layout.Region region)
+    {
+        if (mouse is null) return this;
+        if (mouse.Button is MouseButton.ScrollUp or MouseButton.ScrollDown)
+        {
+            if (!Over(region, mouse.Col, mouse.Row)) return this;
+            return mouse.Button == MouseButton.ScrollUp ? MoveUp(WheelRows) : MoveDown(WheelRows);
+        }
+
+        return RowAt(mouse, region) is int index ? MoveTo(index) : this;
+    }
+
+    /// <summary>Rows the selection moves for one notch of the wheel.</summary>
+    public const int WheelRows = 3;
+
+    /// <summary>
+    /// The item under a left-button press at <paramref name="mouse"/> for a list drawn in
+    /// <paramref name="region"/>, or <c>null</c> for any other event, a point outside the
+    /// region, or a row past the last item. Uses the current <see cref="ScrollOffset"/>.
+    /// </summary>
+    /// <param name="mouse">The event to test.</param>
+    /// <param name="region">Where the list is drawn, as reported for its focus key.</param>
+    public int? RowAt(MouseMsg mouse, Layout.Region region)
+    {
+        if (mouse is not { Button: MouseButton.Left, Action: MouseAction.Press }) return null;
+        if (!Over(region, mouse.Col, mouse.Row)) return null;
+        int index = _scrollOffset + (mouse.Row - region.Row);
+        return index < _count ? index : null;
+    }
+
+    private static bool Over(Layout.Region r, int col, int row) =>
+        col >= r.Col && col < r.Col + r.Width && row >= r.Row && row < r.Row + r.Height;
 
     // ── Explicit moves ────────────────────────────────────────────────────────
 

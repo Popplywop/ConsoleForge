@@ -11,6 +11,26 @@ marked **Breaking**.
 
 ### Added
 
+- `ListState.HandleMouse(mouse, region)` and `RowAt(mouse, region)`: click a row to select it, and
+  the wheel moves the selection three rows (`ListState.WheelRows`), so a list in a `Popup` can be
+  clicked (found building Kiln, whose autocomplete ignored the mouse). It is a reducer, not widget
+  behaviour: no `IFocusable` takes a mouse event, so the model passes the `MouseMsg` and the region
+  from `RegionChangedMsg` through, as it does keys. A test pins that a keyed `List` in a `Popup`
+  is found by hit-testing, reported by its region, and not shadowed by the editor beneath.
+- `TreeNode.StyledDetail` and `Tree.MinLabelWidth`: a detail can have a style per span (a cost
+  in the warning colour; `TreeNode.DetailText` is its plain text), and a narrow row now cuts the
+  label before the detail. The label keeps `MinLabelWidth` columns (default 8, or its own width if
+  less); the detail shows whole while it fits beside that and is cut with `…` only after. Found
+  building Kiln, where a cost column read `121,3…`. **Behaviour change:** the detail used to be
+  capped at half the row; it now takes what the label's floor leaves, so a row with a long detail
+  and a short label shows more of the detail. Allocations of the tree frame are unchanged.
+- `TextBlock.WordWrap`, opt in: lines break at spaces instead of mid-word, the spaces at a break are
+  dropped, an indent on a line's first row is kept, and a word wider than the line is still broken
+  between characters (found building Kiln, whose explanations hard-wrapped inside words). One function,
+  `TextUtils.WrapWords`, serves both `Render` and `Measure`, so an `Auto` block is allocated the rows
+  it draws; a property test pins it for arbitrary text, wide characters and ZWJ sequences included. Works
+  with `Styled` text. The default is unchanged, and `Wrap = false` still wins. Frame allocations of the
+  existing text paths are byte-identical.
 - `Popup`, a widget drawn over the screen at an anchor cell, for autocomplete, dropdowns and
   tooltips (needed by Kiln, a SQL editor, for completion). `Popup.Place` is the one pure rule:
   below the anchor, flipped above when it does not fit below and fits above, otherwise on the

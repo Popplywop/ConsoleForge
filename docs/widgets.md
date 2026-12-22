@@ -57,6 +57,15 @@ A custom focusable widget implements `Update(KeyMsg)` and
 new TextBlock("Ready.", style: Style.Default.Faint(true))
 ```
 
+Wrapping breaks where the width runs out, mid-word. `WordWrap = true` breaks at spaces instead
+(dropping the spaces at the break, keeping an indent on a line's first row), and still breaks a
+word wider than the whole line between characters. `Measure` and `Render` share one function, so an
+`Auto` block gets exactly the rows its words occupy; it works on `Styled` text too:
+
+```csharp
+new TextBlock(explanation) { WordWrap = true }
+```
+
 `TextInput` and `TextArea` render editing state. They hold `Value`/`Lines`, a cursor, and
 nothing else — the cursor arithmetic belongs to the reducers in
 [State reducers](state-reducers.md), which the widgets delegate to so the two cannot drift:
@@ -186,7 +195,10 @@ new Tree(Roots, Nav) { FocusKey = "explorer" }    // Guides = false indents with
 
 A row reads `▸ ▤ Orders          12 000`: the glyph (`▾` open, `▸` closed, blank for a leaf), the
 icon, the label cut with `…` when it does not fit, and the detail against the right edge, which
-keeps its width while the label gives way. Guides (`│ ├─ └─`) join a node to its parent. The
+keeps its width while the label gives way, down to `MinLabelWidth` columns (8) before the detail
+is cut as well. `StyledDetail` takes a `StyledText` where `Detail` takes a string, so a cost can
+be coloured: `new TreeNode("scan", "Scan") { StyledDetail = StyledText.Of(new StyledSpan("87%", warn)) }`.
+Guides (`│ ├─ └─`) join a node to its parent. The
 selected row is reversed, over the theme's `FocusedStyle` while the tree has focus. The tree does
 not respond to the mouse.
 
@@ -306,6 +318,24 @@ for a flex one). A size larger than the region is clamped to it, and an odd left
 extra cell on the right or bottom. Layout, focus and hit-testing see the body where it is
 drawn.
 
+### Clicking a list
+
+No widget takes the mouse itself (`IFocusable` routes keys only), so a click reaches the model as a
+`MouseMsg`, after the framework has focused the keyed widget under it. `ListState.HandleMouse`
+is the reducer: a left press selects the row under it, the wheel over the list moves the
+selection by three rows (the state keeps the selection in view), and anything else returns the same
+instance. `RowAt` says which item a press hit, for a click that should also act on it, such as
+accepting a completion. The region is the one `RegionChangedMsg` reports for the list's key:
+
+```csharp
+RegionChangedMsg { FocusKey: "items" } r => (this with { ItemsRegion = r.Region, Rows = Rows.WithViewport(r.Region.Height) }, null),
+MouseMsg m when Rows.RowAt(m, ItemsRegion) is int i => (Accept(i), null),
+MouseMsg m => (this with { Rows = Rows.HandleMouse(m, ItemsRegion) }, null),
+```
+
+A list inside a `Popup` works the same: the popup blocks the pointer only over its own region and
+the list is found and reported inside it. `Tree` and `Table` still have no mouse reducer.
+
 ### Popups and autocomplete
 
 `Popup` draws one body over everything beneath it, hanging off a single cell: the list of
@@ -343,7 +373,7 @@ A popup takes no focus. Keys stay with the editor, and the model, which knows th
 open, routes Up, Down, Enter and Escape to the list's `ListState`. A `List` with no `FocusKey`
 is not in the focus order, which is what makes that work. A click on the popup reaches nothing
 beneath it; a click anywhere else reaches the layers below as if the popup were not there.
-`List` has no mouse handling of its own, so choosing an item with the pointer is up to the model.
+A keyed `List` in the popup is clicked like any other: see "Clicking a list" below.
 
 Anchor to the start of the word being completed, not the cursor, so the list stays put while
 the word grows:

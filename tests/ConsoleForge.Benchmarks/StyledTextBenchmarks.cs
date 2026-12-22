@@ -24,6 +24,8 @@ public class StyledTextBenchmarks
     private IWidget _plain = null!;
     private IWidget _styled = null!;
     private IWidget _unstyled = null!;
+    private IWidget _wordWrapped = null!;
+    private Renderer _wordWrappedRenderer = null!;
     private Renderer _plainRenderer = null!;
     private Renderer _styledRenderer = null!;
     private Renderer _unstyledRenderer = null!;
@@ -37,6 +39,7 @@ public class StyledTextBenchmarks
         var plainRows = new List<IWidget>();
         var styledRows = new List<IWidget>();
         var unstyledRows = new List<IWidget>();
+        var wordRows = new List<IWidget>();
         for (int i = 0; i < 12; i++)
         {
             var styled = StyledText.Of(
@@ -46,12 +49,15 @@ public class StyledTextBenchmarks
             styledRows.Add(new TextBlock(styled) { Height = SizeConstraint.Fixed(2) });
             unstyledRows.Add(new TextBlock(new StyledText(styled.Spans.Select(s => new StyledSpan(s.Text))))
                 { Height = SizeConstraint.Fixed(2) });
+            wordRows.Add(new TextBlock(styled.PlainText) { WordWrap = true, Height = SizeConstraint.Fixed(2) });
             plainRows.Add(new TextBlock(styled.PlainText) { Height = SizeConstraint.Fixed(2) });
         }
 
         _plain = new Container(Axis.Vertical, [.. plainRows]);
         _styled = new Container(Axis.Vertical, [.. styledRows]);
         _unstyled = new Container(Axis.Vertical, [.. unstyledRows]);
+        _wordWrapped = new Container(Axis.Vertical, [.. wordRows]);
+        _wordWrappedRenderer = new Renderer();
         _plainRenderer = new Renderer();
         _unstyledRenderer = new Renderer();
         _styledRenderer = new Renderer();
@@ -77,4 +83,8 @@ public class StyledTextBenchmarks
     /// <summary>The same paragraphs with five spans each, two of them styled.</summary>
     [Benchmark]
     public string Styled_Cold() => ColdFrame(_styledRenderer, _styled);
+
+    /// <summary>The plain paragraphs with <c>WordWrap</c> on: the same frame, broken at spaces.</summary>
+    [Benchmark]
+    public string WordWrap_Cold() => ColdFrame(_wordWrappedRenderer, _wordWrapped);
 }

@@ -51,6 +51,14 @@ public sealed record TextBlock : IWidget, IMeasurable
     /// </summary>
     public bool Wrap { get; init; } = true;
     /// <summary>
+    /// With <see cref="Wrap"/> on, break lines at spaces instead of wherever the width
+    /// runs out. The run of spaces at a break is dropped; a word wider than the whole line is
+    /// still broken between characters, and a line break in the text always breaks. Ignored
+    /// when <see cref="Wrap"/> is <c>false</c>. Defaults to <c>false</c>, which breaks at the
+    /// width (mid-word) as before.
+    /// </summary>
+    public bool WordWrap { get; init; }
+    /// <summary>
     /// Marks a line cut short when <see cref="Wrap"/> is <c>false</c>. Defaults to <c>"…"</c>;
     /// empty cuts without a mark.
     /// </summary>
@@ -98,6 +106,12 @@ public sealed record TextBlock : IWidget, IMeasurable
             return;
         }
 
+        if (WordWrap)
+        {
+            RenderWords(ctx, Styled?.PlainText ?? Text, textCol, textRow, textWidth, textHeight, effectiveStyle, Styled);
+            return;
+        }
+
         if (Styled is { } styled)
         {
             RenderStyled(ctx, styled, textCol, textRow, textWidth, textHeight, effectiveStyle);
@@ -108,6 +122,24 @@ public sealed record TextBlock : IWidget, IMeasurable
         var lines = TextUtils.WrapToWidth(Text, textWidth, textHeight);
         for (var i = 0; i < lines.Count; i++)
             ctx.Write(textCol, textRow + i, lines[i], effectiveStyle);
+    }
+
+    /// <summary>
+    /// Word-wraps as far as the region has rows, then writes each line from the original
+    /// string, span by span when there are spans.
+    /// </summary>
+    private static void RenderWords(
+        IRenderContext ctx, string plain, int col, int row, int width, int height, Style blockStyle,
+        StyledText? styled = null)
+    {
+        var lines = new List<(int Start, int Length)>();
+        TextUtils.WrapWords(plain, width, height, lines, out _);
+        for (int r = 0; r < lines.Count; r++)
+        {
+            var (start, length) = lines[r];
+            if (styled is null) ctx.Write(col, row + r, plain.Substring(start, length), blockStyle);
+            else StyledWriter.WriteLine(ctx, col, row + r, styled, start, start + length, width, blockStyle, out _);
+        }
     }
 
     /// <summary>
@@ -177,7 +209,9 @@ public sealed record TextBlock : IWidget, IMeasurable
         // than a zero-row one. Measured without building the lines: this runs every frame
         // and Render rebuilds them anyway.
         // Unwrapped, each line is as wide as it is, up to the offer; Render cuts the rest.
-        int lineCount = TextUtils.MeasureWrapped(Styled?.PlainText ?? Text, Wrap ? textWidth : int.MaxValue, out int widest);
+        int lineCount = Wrap && WordWrap
+            ? TextUtils.WrapWords(Styled?.PlainText ?? Text, textWidth, int.MaxValue, null, out int widest)
+            : TextUtils.MeasureWrapped(Styled?.PlainText ?? Text, Wrap ? textWidth : int.MaxValue, out widest);
         widest = Math.Min(widest, textWidth);
 
         return new Size(

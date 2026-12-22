@@ -99,21 +99,77 @@ public class TreeTests
     }
 
     [Fact]
-    public void An_oversized_detail_leaves_the_label_half_the_row()
+    public void An_oversized_detail_leaves_the_label_what_it_needs_up_to_the_minimum()
     {
         IReadOnlyList<TreeNode> roots = [Leaf("name", "a detail far wider than the row itself")];
         var line = Lines(new Tree(roots), 20, 1)[0];
-        Assert.StartsWith("   name", line);
+        Assert.StartsWith("   name ", line);
         Assert.EndsWith("…", line);
         Assert.Equal(19, TextUtils.VisualWidth(line));
+    }
+
+    [Fact]
+    public void A_narrow_row_cuts_the_label_before_the_detail()
+    {
+        IReadOnlyList<TreeNode> roots = [Leaf("a-rather-long-operator-name", "121,317")];
+        var line = Lines(new Tree(roots), 20, 1)[0];
+        Assert.EndsWith(" 121,317", line);   // whole, not "121,3…"
+        Assert.Contains("…", line);
+        Assert.Equal(19, TextUtils.VisualWidth(line));
+    }
+
+    [Fact]
+    public void The_detail_is_cut_only_once_the_label_is_down_to_its_minimum()
+    {
+        IReadOnlyList<TreeNode> roots = [Leaf("a-rather-long-operator-name", "121,317,000,000")];
+        var line = Lines(new Tree(roots), 20, 1)[0];
+        // 3 columns of padding and glyph, 8 for the label and a gap leave 7 for the detail.
+        Assert.Equal("   a-rathe… 121,31…", line);
+        Assert.Equal(line.Length, TextUtils.VisualWidth(line));
+    }
+
+    [Fact]
+    public void MinLabelWidth_is_the_label_floor()
+    {
+        IReadOnlyList<TreeNode> roots = [Leaf("a-rather-long-operator-name", "121,317,000,000")];
+        var line = Lines(new Tree(roots) { MinLabelWidth = 4 }, 20, 1)[0];
+        Assert.Equal("   a-r… 121,317,00…", line);
+    }
+
+    [Fact]
+    public void StyledDetail_colours_its_spans_over_the_detail_style()
+    {
+        var warn = Style.Default.Foreground(Color.Red);
+        IReadOnlyList<TreeNode> roots =
+        [
+            new TreeNode("a", "scan") { StyledDetail = StyledText.Of("cost ", new StyledSpan("87%", warn)) },
+        ];
+        var ctx = new WriteRecorder(30, 1);
+        new Tree(roots).Render(ctx);
+
+        var span = ctx.Writes.Single(w => w.Text == "87%");
+        Assert.Equal(warn.Inherit(Style.Default.Faint(true).Inherit(Theme.Default.BaseStyle)), span.Style);
+        Assert.EndsWith("cost 87%", string.Concat(ctx.Writes.OrderBy(w => w.Col).Select(w => w.Text)).TrimEnd());
+        Assert.Equal(30 - 1, ctx.Writes.Where(w => w.Text.Trim().Length > 0).Max(w => w.Col + TextUtils.VisualWidth(w.Text)));
+    }
+
+    [Fact]
+    public void StyledDetail_is_cut_with_an_ellipsis_when_it_cannot_fit()
+    {
+        IReadOnlyList<TreeNode> roots =
+        [
+            new TreeNode("a", "a-long-label-name") { StyledDetail = StyledText.Of("121,", new StyledSpan("317,000", Style.Default.Bold(true))) },
+        ];
+        var line = Lines(new Tree(roots), 20, 1)[0];
+        Assert.Equal("   a-long-… 121,31…", line);
     }
 
     [Fact]
     public void Wide_characters_are_measured_in_columns()
     {
         IReadOnlyList<TreeNode> roots = [Leaf("表表表表表表表表", "表")];
-        var line = Lines(new Tree(roots), 14, 1)[0];
-        Assert.True(TextUtils.VisualWidth(line) <= 13, line);
+        var line = Lines(new Tree(roots), 18, 1)[0];
+        Assert.True(TextUtils.VisualWidth(line) <= 17, line);
         Assert.Contains("…", line);
         Assert.EndsWith("表", line);
     }

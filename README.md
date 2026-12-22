@@ -298,7 +298,8 @@ new TextBlock(StyledText.Of("Saved ", new StyledSpan("3", bold), " files"));
 
 `List.StyledItems` and `Table.StyledRows` take styled text the same way, and a span keeps the
 selected row's highlight. `TextBlock { Wrap = false }` keeps each line on one row, cutting one
-too wide with `Ellipsis` (`"…"` by default).
+too wide with `Ellipsis` (`"…"` by default). `WordWrap = true` wraps at spaces rather than
+mid-word.
 
 `TextArea.StyledLines` does the same for an editor, for syntax highlighting. The widget never
 tokenizes: the model does that in `Update` over the whole text, so a block comment or a string

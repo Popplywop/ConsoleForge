@@ -33,9 +33,19 @@ public sealed record TreeNode(string Id, string Label)
 
     /// <summary>
     /// Text drawn against the right edge of the row — a cost, a row count. It keeps its
-    /// width when the label is too long for the row; the label is cut instead.
+    /// width when the label is too long for the row: the label is cut first, down to
+    /// <see cref="Widgets.Tree.MinLabelWidth"/> columns, and only then the detail. Ignored when
+    /// <see cref="StyledDetail"/> is set.
     /// </summary>
     public string? Detail { get; init; }
+
+    /// <summary>
+    /// The detail with a style per span, shown in place of <see cref="Detail"/> when set: a cost
+    /// in the warning colour, say. A span takes what it leaves unset from
+    /// <see cref="Widgets.Tree.DetailStyle"/>, and a span's colours stay on the selected row as a
+    /// <see cref="StyledLabel"/>'s do.
+    /// </summary>
+    public StyledText? StyledDetail { get; init; }
 
     /// <summary>Style of the row's text, under the selection and the theme.</summary>
     public Style? Style { get; init; }
@@ -55,6 +65,9 @@ public sealed record TreeNode(string Id, string Label)
         get => _hasChildren ?? Children is { Count: > 0 };
         init => _hasChildren = value;
     }
+
+    /// <summary>The detail as plain text, whichever property holds it; <c>null</c> when there is none.</summary>
+    public string? DetailText => StyledDetail?.PlainText ?? Detail;
 
     /// <summary>The label as plain text, whichever property holds it.</summary>
     public string Text => StyledLabel?.PlainText ?? Label;

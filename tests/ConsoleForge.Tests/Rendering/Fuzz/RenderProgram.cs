@@ -154,12 +154,12 @@ internal abstract record Node
     private int Count() => 1 + Children.Sum(c => c.Count());
 }
 
-internal sealed record Text(string Value, int Look = 0, bool Wrap = true) : Node
+internal sealed record Text(string Value, int Look = 0, bool Wrap = true, bool Words = false) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels) =>
-        new TextBlock(Value, Looks[Look]) { Wrap = Wrap };
+        new TextBlock(Value, Looks[Look]) { Wrap = Wrap, WordWrap = Words };
 
-    public override string ToString() => $"new Text({Code.String(Value)}, {Look}, {Code.Bool(Wrap)})";
+    public override string ToString() => $"new Text({Code.String(Value)}, {Look}, {Code.Bool(Wrap)}, {Code.Bool(Words)})";
 }
 
 /// <summary>
@@ -256,7 +256,17 @@ internal sealed record Outline(Entry[] Entries, int Selected, int Scroll, bool G
                 kids.Add(Make(i, out i));
             }
             next = i;
-            return new TreeNode($"n{at}", nodes[at].Label) { Detail = nodes[at].Detail.Length == 0 ? null : nodes[at].Detail, Children = kids };
+            var detail = nodes[at].Detail;
+            // Alternate rows draw their detail styled, so the cut-with-ellipsis rule runs over spans too.
+            var styled = nodes[at].Depth % 2 == 0 && detail.Length > 1
+                ? StyledText.Of(detail[..1], new StyledSpan(detail[1..], Style.Default.Bold(true)))
+                : null;
+            return new TreeNode($"n{at}", nodes[at].Label)
+            {
+                Detail = detail.Length == 0 ? null : detail,
+                StyledDetail = styled,
+                Children = kids,
+            };
         }
 
         var roots = new List<TreeNode>();

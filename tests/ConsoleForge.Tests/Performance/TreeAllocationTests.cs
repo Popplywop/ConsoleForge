@@ -57,6 +57,36 @@ public class TreeAllocationTests
     }
 
     [Fact]
+    public void SteadyFrame_With_StyledDetails_CostsOnlyTheVisibleRows()
+    {
+        var bold = Style.Default.Bold(true);
+        var roots = Big(out var state);
+        // The 100 children of one root fill the viewport; each detail is two spans.
+        roots = [roots[0] with
+        {
+            Children = [.. roots[0].Children!.Select(c => c with { StyledDetail = StyledText.Of("cost ", new StyledSpan("87%", bold)) })],
+        }];
+        state = new TreeState(["r0"], "r0/c10").WithViewport(30, roots);
+
+        var tree = new Tree(roots, state) { FocusKey = "t", HasFocus = true };
+        var layout = LayoutEngine.Resolve(tree, 80, 30);
+        var ctx = new RenderContext(new Region(0, 0, 80, 30), Theme.Dark, ColorProfile.TrueColor, layout);
+        tree.Render(ctx);
+        ctx.ToAnsiFrame();
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            tree.Render(ctx);
+            ctx.ToAnsiFrame();
+        });
+
+        // Measured 1856: about 62 bytes a row for the two span runs StyledWriter writes, the
+        // same cost a StyledLabel pays. Nothing here depends on the other 70 rows.
+        Assert.True(perFrame <= 2560, $"{perFrame} bytes per frame, budget 2560 (30 rows of styled detail)");
+    }
+
+    [Fact]
     public void Moving_the_selection_reuses_the_rows()
     {
         var roots = Big(out var state);

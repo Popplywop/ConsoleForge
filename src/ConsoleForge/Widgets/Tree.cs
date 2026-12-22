@@ -66,6 +66,13 @@ public sealed record Tree : IFocusable
     /// <summary>Style of indent guides and the "loading…" row. Defaults to faint.</summary>
     public Style GuideStyle { get; init; } = Style.Default.Faint(true);
 
+    /// <summary>
+    /// The columns a label keeps before its row's detail is cut: a narrow row shortens the label
+    /// first, down to this (or its own width, if shorter), so the detail shows whole while it
+    /// can. Defaults to <c>8</c>.
+    /// </summary>
+    public int MinLabelWidth { get; init; } = 8;
+
     /// <summary>Style of <see cref="TreeNode.Detail"/> text on an unselected row. Defaults to faint.</summary>
     public Style DetailStyle { get; init; } = Style.Default.Faint(true);
 
@@ -217,25 +224,28 @@ public sealed record Tree : IFocusable
 
         int remaining = right - x;
         int detailWidth = 0;
-        string? detail = node.Detail;
+        string? detail = node.DetailText;
         if (detail is { Length: > 0 })
         {
-            // A long label gives way to the detail, but the detail may take half the row at most.
-            detailWidth = Math.Min(TextUtils.VisualWidth(detail), remaining / 2);
-            if (detailWidth > 0 && detailWidth < TextUtils.VisualWidth(detail)) detail = Cut(detail, detailWidth);
+            // The label gives way first, down to MinLabelWidth (or what it needs, if less);
+            // the detail takes the rest and is cut only when even that is too little.
+            int labelFloor = Math.Min(TextUtils.VisualWidth(node.Text), Math.Max(0, MinLabelWidth));
+            int room = Math.Max(0, remaining - labelFloor - 1);
+            detailWidth = Math.Min(TextUtils.VisualWidth(detail), room);
         }
         int labelWidth = remaining - (detailWidth > 0 ? detailWidth + 1 : 0);
 
-        if (labelWidth > 0) DrawLabel(ctx, x, y, node, labelWidth, nodeStyle);
+        if (labelWidth > 0) DrawText(ctx, x, y, node.Text, node.StyledLabel, labelWidth, nodeStyle);
         if (detailWidth > 0)
-            ctx.Write(right - detailWidth, y, detail!, isSelected ? rowStyle : DetailStyle.Inherit(rowStyle));
+            DrawText(ctx, right - detailWidth, y, detail!, node.StyledDetail, detailWidth,
+                isSelected ? rowStyle : DetailStyle.Inherit(rowStyle));
     }
 
-    private void DrawLabel(IRenderContext ctx, int x, int y, TreeNode node, int width, Style style)
+    // One cut-with-ellipsis rule for labels and details, plain or styled.
+    private void DrawText(IRenderContext ctx, int x, int y, string plain, StyledText? styled, int width, Style style)
     {
-        if (node.StyledLabel is { } styled)
+        if (styled is not null)
         {
-            string plain = styled.PlainText;
             if (TextUtils.VisualWidth(plain) <= width)
             {
                 StyledWriter.WriteLine(ctx, x, y, styled, 0, plain.Length, width, style, out _);
@@ -247,7 +257,7 @@ public sealed record Tree : IFocusable
             return;
         }
 
-        ctx.Write(x, y, Cut(node.Label, width), style);
+        ctx.Write(x, y, Cut(plain, width), style);
     }
 
     // The text, or as much of it as leaves room for the ellipsis.
