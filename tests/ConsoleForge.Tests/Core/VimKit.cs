@@ -54,6 +54,13 @@ internal static class VimKit
                 "Del" => new(ConsoleKey.Delete, null),
                 "C-r" => new(ConsoleKey.R, null, Ctrl: true),
                 "C-z" => new(ConsoleKey.Z, null, Ctrl: true),
+                "Tab" => new(ConsoleKey.Tab, '\t'),
+                "C-d" => new(ConsoleKey.D, null, Ctrl: true),
+                "C-u" => new(ConsoleKey.U, null, Ctrl: true),
+                "C-f" => new(ConsoleKey.F, null, Ctrl: true),
+                "C-b" => new(ConsoleKey.B, null, Ctrl: true),
+                "C-e" => new(ConsoleKey.E, null, Ctrl: true),
+                "C-y" => new(ConsoleKey.Y, null, Ctrl: true),
                 _ => null,
             };
             if (special is null) { yield return Char('<'); continue; }

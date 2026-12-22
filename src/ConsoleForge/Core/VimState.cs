@@ -151,6 +151,19 @@ public sealed record VimState
     public string IndentUnit { get; init; } = "    ";
 
     /// <summary>
+    /// When true, a new line made in Insert mode (Enter, and <c>o</c> and <c>O</c> from Normal mode)
+    /// starts with the leading white space of the line it came from, as Vim's <c>autoindent</c>. A
+    /// line that holds only that indent loses it again when you press Enter or Esc on it. Off by default.
+    /// </summary>
+    public bool AutoIndent { get; init; }
+
+    /// <summary>
+    /// What the Tab key types in Insert mode: when true (the default) one <see cref="IndentUnit"/>,
+    /// when false a tab character. Vim's <c>expandtab</c>, with <see cref="IndentUnit"/> as the width.
+    /// </summary>
+    public bool ExpandTab { get; init; } = true;
+
+    /// <summary>
     /// When true, a yank or delete also returns a <see cref="Cmd.SetClipboard"/> in
     /// <see cref="VimResult.Cmd"/>, like Vim's <c>clipboard=unnamed</c>. Off by default: the
     /// registers are the editor's own and it asks nothing of the terminal.
@@ -162,6 +175,9 @@ public sealed record VimState
     private int? Want { get; init; }
     private TextAreaState? Group { get; init; }
     private (char Char, bool Forward, bool Till)? LastFind { get; init; }
+
+    /// <summary>The row whose only content is an indent <see cref="AutoIndent"/> just added, or -1: Enter or Esc on it takes the indent away again.</summary>
+    private int FreshIndentRow { get; init; } = -1;
 
     /// <summary>
     /// What the terminal cursor should look like: a block in Normal and Visual mode, a bar in
@@ -250,9 +266,18 @@ public sealed record VimState
 
     private VimState InsertKey(KeyMsg key)
     {
+        // A fresh auto-indent survives only until the next key; the key itself may make a new one.
+        int fresh = FreshIndentRow;
+        var s = fresh < 0 ? this : this with { FreshIndentRow = -1 };
+        return s.InsertKeyCore(key, fresh);
+    }
+
+    private VimState InsertKeyCore(KeyMsg key, int fresh)
+    {
         if (key.Key == ConsoleKey.Escape)
         {
             var t = Text.HasSelection ? Text with { SelectionAnchor = null } : Text;
+            if (fresh == t.CursorRow) t = StripIndent(t);
             // Insert put the cursor between characters; Normal wants it on the one before.
             if (t.CursorCol > 0) t = Place(t, t.CursorRow, VimMotion.Prev(t.CurrentLine, t.CursorCol));
             return (this with { Mode = VimMode.Normal, Text = t.EndUndoGroup(Group), Group = null, Want = null }).Settle();
@@ -260,7 +285,35 @@ public sealed record VimState
 
         // Undoing from inside the session would cut across the group it will close.
         if (key.Ctrl && key.Key is ConsoleKey.Z or ConsoleKey.Y) return this;
+
+        if (key is { Key: ConsoleKey.Tab, Ctrl: false, Alt: false, Shift: false })
+            return this with { Text = Text.Insert(ExpandTab ? IndentUnit : "\t"), Want = null };
+
+        if (AutoIndent && key is { Key: ConsoleKey.Enter, Ctrl: false, Alt: false })
+        {
+            var t = Text.HasSelection ? Text.DeleteSelection() : Text;
+            string line = t.CurrentLine;
+            string indent = line[..Math.Min(IndentEnd(line), t.CursorCol)];
+            if (fresh == t.CursorRow) t = StripIndent(t);
+            var split = t.SplitLine();
+            bool moved = !ReferenceEquals(split, t);
+            if (indent.Length > 0 && moved) split = split.Insert(indent);
+            return this with
+            {
+                Text = split, Want = null,
+                FreshIndentRow = indent.Length > 0 && moved ? split.CursorRow : -1,
+            };
+        }
         return this with { Text = Text.HandleKey(key), Want = null };
+    }
+
+    /// <summary>A line of nothing but white space, with the cursor in it, emptied.</summary>
+    private static TextAreaState StripIndent(TextAreaState t)
+    {
+        string line = t.CurrentLine;
+        return line.Length == 0 || IndentEnd(line) < line.Length
+            ? t
+            : DeleteSpan(t, (t.CursorRow, 0), (t.CursorRow, line.Length));
     }
 
     // ── The : / ? line ────────────────────────────────────────────────────────
@@ -525,12 +578,12 @@ public sealed record VimState
             case "o":
             {
                 var t = Place(Text, row, line.Length).SplitLine();
-                return new(this with { Mode = VimMode.Insert, Text = t });
+                return new(WithAutoIndent(this with { Mode = VimMode.Insert, Text = t }, line));
             }
             case "O":
             {
                 var t = Place(Text, row, 0).SplitLine();
-                return new(this with { Mode = VimMode.Insert, Text = t.CursorRow == row ? t : Place(t, row, 0) });
+                return new(WithAutoIndent(this with { Mode = VimMode.Insert, Text = t.CursorRow == row ? t : Place(t, row, 0) }, line));
             }
 
             case "v": return new(this with { Mode = VimMode.Visual, VisualAnchor = (row, col) });
@@ -550,6 +603,15 @@ public sealed record VimState
         return Eval(p.Keys, n, p.HasCount, forOp: false, out string? msg) is { } m
             ? new(MoveTo(m, msg))
             : new(msg is null ? this : this with { Message = msg });
+    }
+
+    /// <summary>For <c>o</c> and <c>O</c>: the new line (where the cursor is) takes <paramref name="from"/>'s indent when <see cref="AutoIndent"/> is on.</summary>
+    private static VimState WithAutoIndent(VimState s, string from)
+    {
+        if (!s.AutoIndent) return s;
+        string indent = from[..IndentEnd(from)];
+        if (indent.Length == 0) return s;
+        return s with { Text = s.Text.Insert(indent), FreshIndentRow = s.Text.CursorRow };
     }
 
     private VimState OpenLine(VimMode mode, bool forward) =>
