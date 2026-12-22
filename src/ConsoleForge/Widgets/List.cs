@@ -41,8 +41,14 @@ public sealed record List : IFocusable
     public int SelectedIndex { get; init; }
     /// <summary>Visual style for unselected rows. Inherits theme base style when no properties set.</summary>
     public Style Style { get; init; } = Style.Default;
-    /// <summary>Visual style applied to the highlighted row. Defaults to reverse-video.</summary>
-    public Style SelectedItemStyle { get; init; } = Style.Default.Reverse(true);
+    /// <summary>
+    /// Visual style applied to the highlighted row. Left unset
+    /// (the default), the row is drawn in the theme's <see cref="Theme.SelectedRowStyle"/> while the
+    /// widget has the focus (or no <see cref="FocusKey"/>, so nothing else could) and in
+    /// <see cref="Theme.SelectedRowInactiveStyle"/> otherwise: a background that keeps each
+    /// span's foreground, and reverse video under 256 colours. Set, it is used as given.
+    /// </summary>
+    public Style SelectedItemStyle { get; init; } = Style.Default;
     /// <summary>
     /// Number of blank columns inserted to the left of each item's text.
     /// Provides breathing room when the list is placed inside a <see cref="BorderBox"/>.
@@ -166,9 +172,11 @@ public sealed record List : IFocusable
         if (region.Width <= 0 || region.Height <= 0) return;
 
         var baseStyle = Style.Inherit(ctx.Theme.BaseStyle);
-        var selectedStyle = HasFocus
-            ? SelectedItemStyle.Inherit(ctx.Theme.FocusedStyle)
-            : SelectedItemStyle.Inherit(ctx.Theme.BaseStyle);
+        var selectedStyle = SelectedItemStyle.IsEmpty
+            ? HighlightStyles.Row(ctx, HasFocus || FocusKey is null).Inherit(baseStyle)
+            : HasFocus
+                ? SelectedItemStyle.Inherit(ctx.Theme.FocusedStyle)
+                : SelectedItemStyle.Inherit(ctx.Theme.BaseStyle);
 
         var fill = TextUtils.Spaces(region.Width);
         var padLeft = Math.Max(0, PaddingLeft);

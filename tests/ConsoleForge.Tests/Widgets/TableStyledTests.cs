@@ -55,7 +55,8 @@ public class TableStyledTests
         Assert.Equal("d", screen[1, 9].Grapheme);
         Assert.True(cell.HasFlag(CellAttributes.Bold));
         Assert.True(cell.HasFlag(CellAttributes.Italic));
-        Assert.True(cell.HasFlag(CellAttributes.Inverse));
+        Assert.False(cell.HasFlag(CellAttributes.Inverse));
+        Assert.Equal(CellColor.FromRgb(0x2E, 0x3B, 0x52), screen[1, 9].Style.Background);
     }
 
     [Fact]

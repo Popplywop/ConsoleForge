@@ -116,15 +116,25 @@ public sealed record Table : IFocusable
     /// <summary>Style applied to data rows. Inherits theme base style when unset.</summary>
     public Style RowStyle { get; init; } = Style.Default;
 
-    /// <summary>Style applied to the currently selected row (when <see cref="SelectedIndex"/> ≥ 0).</summary>
-    public Style SelectedRowStyle { get; init; } = Style.Default.Reverse(true);
+    /// <summary>
+    /// Style applied to the currently selected row (when <see cref="SelectedIndex"/> ≥ 0). Left unset
+    /// (the default), the row is drawn in the theme's <see cref="Theme.SelectedRowStyle"/> while the
+    /// widget has the focus (or no <see cref="FocusKey"/>, so nothing else could) and in
+    /// <see cref="Theme.SelectedRowInactiveStyle"/> otherwise: a background that keeps each
+    /// span's foreground, and reverse video under 256 colours. Set, it is used as given.
+    /// </summary>
+    public Style SelectedRowStyle { get; init; } = Style.Default;
 
     /// <summary>
     /// Style of the cell at <see cref="SelectedIndex"/>, <see cref="SelectedColumn"/>, drawn
-    /// over <see cref="SelectedRowStyle"/>. Defaults to the row's reverse video switched
-    /// back off and bold, so the cell reads as the cursor inside the highlighted row.
+    /// over <see cref="SelectedRowStyle"/>. Left unset (the default), the
+    /// theme's <see cref="Theme.SelectedCellStyle"/>: a brighter background than the row's, so the
+    /// cell reads as the cursor inside the highlighted row, and the row's reverse video
+    /// switched back off and bold under 256 colours. An unfocused table draws it a step
+    /// quieter. A row style set explicitly with no cell style set keeps that reverse-off,
+    /// bold cell, as it did before.
     /// </summary>
-    public Style SelectedCellStyle { get; init; } = Style.Default.Reverse(false).Bold(true);
+    public Style SelectedCellStyle { get; init; } = Style.Default;
 
     /// <summary>Zero-based index of the selected row. -1 means no selection.</summary>
     public int SelectedIndex { get; init; } = -1;
@@ -306,9 +316,15 @@ public sealed record Table : IFocusable
         var effectiveRow      = RowStyle.Inherit(ctx.Theme.BaseStyle);
         // Only a keyed table is a focus target, so a keyless one never takes the focused
         // look: it draws as it did before it could be focused.
-        var effectiveSelected = SelectedRowStyle.Inherit(
-            FocusKey is not null && HasFocus ? ctx.Theme.FocusedStyle : ctx.Theme.BaseStyle);
-        var effectiveCell     = SelectedCellStyle.Inherit(effectiveSelected);
+        bool active = FocusKey is null || HasFocus;
+        var effectiveSelected = SelectedRowStyle.IsEmpty
+            ? HighlightStyles.Row(ctx, active).Inherit(effectiveRow)
+            : SelectedRowStyle.Inherit(
+                FocusKey is not null && HasFocus ? ctx.Theme.FocusedStyle : ctx.Theme.BaseStyle);
+        var cellBase = !SelectedCellStyle.IsEmpty ? SelectedCellStyle
+            : SelectedRowStyle.IsEmpty ? HighlightStyles.Cell(ctx, active)
+            : Style.Default.Reverse(false).Bold(true);
+        var effectiveCell     = cellBase.Inherit(effectiveSelected);
 
         int renderRow = region.Row;
         int maxRow    = region.Row + region.Height;

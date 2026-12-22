@@ -186,16 +186,21 @@ public class TreeTests
     }
 
     [Fact]
-    public void Selected_row_is_reversed_and_focus_changes_its_colours()
+    public void Selected_row_has_a_background_and_focus_changes_its_colours()
     {
         var state = new TreeState(["srv"], "db1");
-        var plain = Draw(new Tree(Sample, state), 14, 3);
+        var plain = Draw(new Tree(Sample, state) { FocusKey = "t" }, 14, 3);
         var focused = Draw(new Tree(Sample, state) { FocusKey = "t", HasFocus = true }, 14, 3);
+        var keyless = Draw(new Tree(Sample, state), 14, 3); // no focus to lack: full strength
 
-        Assert.False(plain[0, 5].Style.Attributes.HasFlag(CellAttributes.Inverse));
-        Assert.True(plain[1, 5].Style.Attributes.HasFlag(CellAttributes.Inverse));
-        Assert.True(plain[1, 13].Style.Attributes.HasFlag(CellAttributes.Inverse)); // fills edge to edge
-        Assert.NotEqual(plain[1, 5].Style, focused[1, 5].Style);
+        var inactive = CellColor.FromRgb(0x2A, 0x2A, 0x2A);
+        var active = CellColor.FromRgb(0x2E, 0x3B, 0x52);
+        Assert.NotEqual(inactive, plain[0, 5].Style.Background);
+        Assert.False(plain[1, 5].Style.Attributes.HasFlag(CellAttributes.Inverse));
+        Assert.Equal(inactive, plain[1, 5].Style.Background);
+        Assert.Equal(inactive, plain[1, 13].Style.Background); // fills edge to edge
+        Assert.Equal(active, focused[1, 5].Style.Background);
+        Assert.Equal(active, keyless[1, 5].Style.Background);
     }
 
     [Fact]

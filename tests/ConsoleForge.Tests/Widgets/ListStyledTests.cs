@@ -38,10 +38,13 @@ public class ListStyledTests
         Assert.Equal("one ERR", Text(screen, 0, 1, 7));
         var plain = screen[0, 1].Style.Attributes;
         var bold  = screen[0, 5].Style.Attributes;
-        Assert.True(plain.HasFlag(CellAttributes.Inverse));
+        // The Dark theme's selected row is a background, not reverse video: the span keeps its own look.
+        Assert.False(plain.HasFlag(CellAttributes.Inverse));
         Assert.False(plain.HasFlag(CellAttributes.Bold));
-        Assert.True(bold.HasFlag(CellAttributes.Inverse));
+        Assert.False(bold.HasFlag(CellAttributes.Inverse));
         Assert.True(bold.HasFlag(CellAttributes.Bold));
+        Assert.Equal(CellColor.FromRgb(0x2E, 0x3B, 0x52), screen[0, 1].Style.Background);
+        Assert.Equal(CellColor.FromRgb(0x2E, 0x3B, 0x52), screen[0, 5].Style.Background);
     }
 
     [Fact]

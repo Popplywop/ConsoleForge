@@ -268,9 +268,16 @@ public class TableTests
     }
 
     [Fact]
-    public void Render_KeyedButUnfocused_DrawsAsAKeylessTableDoes()
+    public void Render_KeyedButUnfocused_DrawsTheSelectedRowDimmerThanAKeylessTableDoes()
     {
-        Assert.Equal(Writes(Grid()), Writes(Grid() with { FocusKey = "grid" }));
+        var keyless = Writes(Grid());
+        var unfocused = Writes(Grid() with { FocusKey = "grid" });
+
+        // A keyless table has no focus to lack, so its row is at full strength; a keyed one
+        // that is not focused is the inactive window.
+        Assert.NotEqual(keyless, unfocused);
+        Assert.Equal(TestHelpers.StripAnsi(keyless), TestHelpers.StripAnsi(unfocused));
+        Assert.Equal(keyless, Writes(Grid() with { FocusKey = "grid", HasFocus = true }));
     }
 
     [Fact]

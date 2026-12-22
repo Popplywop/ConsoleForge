@@ -31,7 +31,7 @@ public sealed record TextInput : IFocusable
     public int CursorPosition { get; init; }
     /// <summary>
     /// The fixed end of the selection, as an index into <see cref="Value"/> (the other end is
-    /// <see cref="CursorPosition"/>); null selects nothing. Drawn in reverse video while the
+    /// <see cref="CursorPosition"/>); null selects nothing. Drawn in <see cref="Theme.SelectionStyle"/> (reverse video under 256 colours) while the
     /// input has focus.
     /// </summary>
     public int? SelectionAnchor { get; init; }
@@ -172,7 +172,7 @@ public sealed record TextInput : IFocusable
             : null;
         if (selection is { HasSelection: true })
         {
-            // Three runs, the middle one reversed, through the clip so a scrolled or
+            // Three runs, the middle one in the selection style, through the clip so a scrolled or
             // overlong line is cut at the box the same way as below.
             int start = ShownIndex(selection.SelectionStart), end = ShownIndex(selection.SelectionEnd);
             int before = TextUtils.VisualWidth(shown.AsSpan(0, start));
@@ -181,7 +181,7 @@ public sealed record TextInput : IFocusable
             int x = textCol - scroll;
             var text = shown;
             if (start > 0) clip.Write(x, region.Row, text[..start], effectiveStyle);
-            clip.Write(x + before, region.Row, text[start..end], effectiveStyle.Reverse());
+            clip.Write(x + before, region.Row, text[start..end], StyledWriter.Lay(HighlightStyles.Selection(ctx), effectiveStyle));
             if (end < text.Length) clip.Write(x + before + inside, region.Row, text[end..], effectiveStyle);
         }
         else if (scroll == 0)
