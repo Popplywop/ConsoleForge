@@ -26,10 +26,10 @@ it changes, and the helper is a pure function over it.
 
 | Namespace | Purpose |
 |---|---|
-| `ConsoleForge.Core` | Runtime: `App`, `Renderer`, `FocusManager`, `Cmd`, `Sub`, `KeyMap`, `IModel`, `IMsg`, `IComponent`, `TextInputState` |
+| `ConsoleForge.Core` | Runtime: `App`, `Renderer`, `FocusManager`, `Cmd`, `Sub`, `KeyMap`, `IModel`, `IMsg`, `IComponent`, `TextInputState`, `TreeState` |
 | `ConsoleForge.Layout` | `LayoutEngine`, `LayoutSolver`, `SizeConstraint`, `IWidget`, `IFocusable`, `IMeasurable`, `Size`, `IRenderContext` |
 | `ConsoleForge.Styling` | `Style`, `Color`, `Borders`, `Theme` |
-| `ConsoleForge.Widgets` | Built-in widgets: `TextBlock`, `TextInput`, `TextArea`, `List`, `Table`, `Checkbox`, `Button`, `Tabs`, `ProgressBar`, `Spinner`, `BorderBox`, `Container`, `Modal`, `ZStack`, `ImageWidget` |
+| `ConsoleForge.Widgets` | Built-in widgets: `TextBlock`, `TextInput`, `TextArea`, `List`, `Table`, `Tree`, `Checkbox`, `Button`, `Tabs`, `ProgressBar`, `Spinner`, `BorderBox`, `Container`, `Modal`, `ZStack`, `ImageWidget` |
 | `ConsoleForge.Terminal` | `ITerminal`, `AnsiTerminal`, `TerminalCapabilities`, `KittyProtocol` |
 
 ### Architecture rules

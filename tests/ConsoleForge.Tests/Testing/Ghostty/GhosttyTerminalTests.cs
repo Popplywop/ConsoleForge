@@ -36,7 +36,7 @@ public sealed class GhosttyTerminalTests
         Assert.StartsWith("╭", lines[0]);
         Assert.Contains("Widgets", lines[0]);
         string[] pages = ["TextBlock", "Borders", "Layout", "List", "TextInput", "Styles", "ProgressBar",
-                          "Spinner", "Table", "Checkbox", "Button", "Tabs", "TextArea", "Modal"];
+                          "Spinner", "Table", "Tree", "Checkbox", "Button", "Tabs", "TextArea", "Modal"];
         for (var i = 0; i < pages.Length; i++)
             Assert.Contains(pages[i], lines[1 + i][..22]);
 

@@ -11,6 +11,21 @@ marked **Breaking**.
 
 ### Added
 
+- `Tree` and `TreeState`, for nodes that open and close: a file system, or a database server's
+  databases, schemas and tables (found building Kiln, a SQL Server TUI). `TreeNode` is an immutable
+  record (`Id`, `Label` or `StyledLabel`, `Icon`, a right-aligned `Detail`, `Children`, `HasChildren`);
+  `TreeState` holds the open ids, the selected id, the scroll and the viewport, and `HandleKey(key, roots)`
+  does what the Explorer and VS Code trees do: Up, Down, PageUp, PageDown, Home, End; Right opens a node
+  then enters it; Left closes it then goes to the parent; Enter and Space toggle. Children load lazily:
+  opening a node with `HasChildren = true` and `Children = null` returns its id in
+  `TreeResult.LoadRequested` and draws a "loading…" row under it until `TreeNode.WithChildren` (which
+  shares every untouched subtree) and `Loaded` deliver the answer. The selection and the open nodes
+  are ids, so they survive a reload, and a selection whose id has gone lands on the row that took its
+  place. `Tree` draws only the visible rows, with `│ ├─ └─` guides (`Guides = false` indents instead),
+  `▸ ▾` glyphs, icons, a detail column and `…` where a label is cut; it is focusable and reports its
+  region through `FocusKey` like `List`. The visible rows are built without entering a closed node and
+  kept in the state: a steady frame of 10,100 open rows allocates nothing, a key press 88 bytes
+  (`TreeAllocationTests`). The Gallery has a Tree page over a fake file system that lists on a delay.
 - Undo and redo in `TextInputState` and `TextAreaState`. `HandleKey` binds Ctrl+Z to `Undo()` and
   Ctrl+Y and Ctrl+Shift+Z (where the terminal reports the modifiers, as with the Kitty protocol) to
   `Redo()`; `CanUndo`, `CanRedo`, `UndoDepth`, `RedoDepth` and `ClearHistory()` are there for the

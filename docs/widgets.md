@@ -16,6 +16,7 @@ All sixteen ship in `ConsoleForge.Widgets`, except the state reducers, which liv
 | `TextArea` | Multiple lines of editable text. | |
 | `List` | A vertical list of strings with a selection. | |
 | `Table` | Columns and rows with a selected row, or cell. | |
+| `Tree` | Nodes that open and close, with lazy children. | |
 | `Checkbox` | A labelled on/off box. | |
 | `Button` | `[ Label ]` that sends a message when pressed. | yes |
 | `Tabs` | A row of labels with one active. | |
@@ -169,6 +170,28 @@ new Table(Columns, Rows, Grid) { FocusKey = "grid" }   // or Focus.Bind(new Tabl
 The focused table draws its selected row over the theme's `FocusedStyle`, as `List` does.
 `Table.Update(key)` delegates to `TableState.HandleKey` and returns the next table, for a
 model that stores the widget; it has no viewport, so PageUp and PageDown do nothing there.
+
+`Tree` is a `List` whose rows nest. It is built from `TreeNode`s (an `Id`, a `Label` or
+`StyledLabel`, an optional `Icon` and right-aligned `Detail`, and `Children`) and a `TreeState`
+that holds which ids are open, which is selected and the scroll. Both live in the model; the
+widget draws the visible rows only, so ten thousand open rows cost what thirty cost. Give it a
+`FocusKey` to join the Tab order and receive a `RegionChangedMsg`, and pass the region's height
+to `state.WithViewport(height, roots)`:
+
+```csharp
+new Tree(Roots, Nav) { FocusKey = "explorer" }    // Guides = false indents with blanks instead
+```
+
+A row reads `▸ ▤ Orders          12 000`: the glyph (`▾` open, `▸` closed, blank for a leaf), the
+icon, the label cut with `…` when it does not fit, and the detail against the right edge, which
+keeps its width while the label gives way. Guides (`│ ├─ └─`) join a node to its parent. The
+selected row is reversed, over the theme's `FocusedStyle` while the tree has focus. The tree does
+not respond to the mouse.
+
+Children can load on demand. A node with `HasChildren = true` and `Children = null` is opened by
+Right, Enter or Space exactly like any other, but `HandleKey` also reports its id, and the state
+shows a "loading…" row under it until you deliver the answer with `TreeNode.WithChildren` and
+`state.Loaded(id, roots)`. See [State reducers](state-reducers.md#treestate).
 
 `Tabs` takes `Labels`, an `ActiveIndex` and a `Body` drawn under the bar; a keyed widget in the body is laid out, focused and reported with `RegionChangedMsg` like any other. `Checkbox` takes a `Label` and `IsChecked`, and
 lets you replace the `CheckedChar` / `UncheckedChar` glyphs.

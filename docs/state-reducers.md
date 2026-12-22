@@ -4,7 +4,7 @@ Editing and selection are the two places a terminal UI usually grows hidden stat
 box that owns its cursor, a list that owns its scroll position. ConsoleForge puts both in
 your model instead, as plain values.
 
-Five reducers live in `ConsoleForge.Core`:
+Six reducers live in `ConsoleForge.Core`:
 
 | Reducer | Owns |
 |---|---|
@@ -13,6 +13,7 @@ Five reducers live in `ConsoleForge.Core`:
 | <xref:ConsoleForge.Core.VimState> | Vim-style modal editing over a `TextAreaState`: mode, pending keys, registers, last search. |
 | <xref:ConsoleForge.Core.ListState> | A count, a selected index, a scroll offset, a viewport. |
 | <xref:ConsoleForge.Core.TableState> | `ListState` for rows, plus a selected column, a first visible column and the column widths. |
+| <xref:ConsoleForge.Core.TreeState> | The open nodes of a tree, the selected node's id, a scroll offset, a viewport. |
 
 Each is an immutable record. Every method returns a new one. The matching widget renders
 what you pass it and delegates its key handling to the same reducer, so the widget and the
@@ -367,6 +368,66 @@ Columns can be sized to content with `TableColumn.Auto(header, maxWidth)`: the w
 header and the rows in view, capped. Only the visible rows are measured, so a column can
 change width as rows scroll past. For a width that never moves, measure once in `Update` and
 set `Width`.
+
+## TreeState
+
+`TreeState` is `ListState` for rows that nest. It holds ids, never nodes: `Expanded` (the open
+ids), `SelectedId`, `ScrollOffset` and `ViewportHeight`. The model keeps the tree, and every
+operation that has to know its shape takes the roots:
+
+```csharp
+sealed record Model(IReadOnlyList<TreeNode> Roots, TreeState Nav) : IModel
+{
+    public Step Update(IMsg msg) => msg switch
+    {
+        RegionChangedMsg { FocusKey: "explorer" } r => (this with { Nav = Nav.WithViewport(r.Region.Height, Roots) }, null),
+        KeyMsg k => Nav.HandleKey(k, Roots) is var (nav, load)
+            ? (this with { Nav = nav }, load is null ? null : FetchChildren(load))
+            : (this, null),
+        ChildrenMsg m => Reload(TreeNode.WithChildren(Roots, m.Id, m.Children), m.Id),
+        _ => (this, null),
+    };
+
+    private Step Reload(IReadOnlyList<TreeNode> roots, string loaded) =>
+        (this with { Roots = roots, Nav = Nav.Loaded(loaded, roots) }, null);
+
+    public IWidget View() => new Tree(Roots, Nav) { FocusKey = "explorer" };
+}
+```
+
+`HandleKey` follows the Windows Explorer and VS Code trees:
+
+| Key | Does |
+|---|---|
+| Up, Down | One visible row. |
+| PageUp, PageDown | One viewport; nothing until the viewport is known. |
+| Home, End | First, last visible row. |
+| Right | Opens a closed node; on an open one, moves to its first child; on a leaf, nothing. |
+| Left | Closes an open node; otherwise moves to the parent. |
+| Enter, Space | Opens a closed node, closes an open one; nothing on a leaf. |
+
+Keys with Ctrl or Alt, and Tab, are left alone. Enter also toggles, so a model that wants Enter
+to open a table looks at the key before or after calling `HandleKey`.
+
+**Lazy loading.** `HandleKey` returns a `TreeResult(State, LoadRequested)`. When the node that
+just opened has `HasChildren = true` and `Children = null`, `LoadRequested` is its id and the
+state already lists it in `Loading`, which draws a "loading…" row under it; opening it again
+meanwhile asks for nothing more. Fetch with a `Cmd`, and when it answers call
+`TreeNode.WithChildren(roots, id, children)` (it rebuilds only the path to the node and shares
+the rest) and `state.Loaded(id, newRoots)`. If the fetch fails, `state.Collapse(id, roots)`
+takes the node back to closed and forgets that it was waiting, so opening it asks again.
+
+**Replacing the tree.** The selection and the open nodes are ids, so a reload keeps them for as
+long as the ids exist. If the selected id has gone, the selection lands on the row that took its
+place (the last row when the tree is now shorter, none when it is empty). Every operation given
+the roots resolves against them, and `WithRoots(roots)` does it explicitly.
+
+**Cost.** `Rows(roots)` flattens the open part of the tree, entering no closed node, into a
+`TreeRows` the state keeps: moving the selection, scrolling and drawing share it, opening or
+closing a node or handing in new roots builds it again. A frame of ten thousand open rows draws
+thirty and allocates nothing (`TreeAllocationTests`); the same state can be drawn by a `Tree` and
+queried by the model. `Select(id, roots)` picks a visible node; `Reveal(id, roots)` opens its
+ancestors first.
 
 ## FocusState
 

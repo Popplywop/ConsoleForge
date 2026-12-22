@@ -41,5 +41,7 @@ static class GalleryKeys
     public static readonly KeyBinding Wheel = new("wheel", "scroll");
     public static readonly KeyBinding Type  = new("keys", "type");
     public static readonly KeyBinding Vim   = new("f2", "vim keys");
+    public static readonly KeyBinding TreeMove = new("↑/↓", "move");
+    public static readonly KeyBinding TreeOpen = new("←/→", "close/open");
     public static readonly KeyBinding Press = new("enter/space", "press");
 }

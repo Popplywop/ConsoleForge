@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
@@ -220,6 +221,61 @@ internal sealed record Grid(int[] Widths, string[] Cells, int Selected, int Sele
     public override string ToString() =>
         $"new Grid([{string.Join(", ", Widths)}], [{string.Join(", ", Cells.Select(Code.String))}], " +
         $"{Selected}, {SelectedColumn}, {ColumnOffset}, {Scroll}, {Code.Bool(Separator)}, {Look}, {Code.Bool(Focused)})";
+}
+
+/// <param name="Depth">Levels below the row before it, at most one more; clamped when built.</param>
+internal sealed record Entry(int Depth, string Label, string Detail)
+{
+    public override string ToString() => $"new Entry({Depth}, {Code.String(Label)}, {Code.String(Detail)})";
+}
+
+/// <summary>
+/// A tree with every branch open, given as rows in display order. Where a label is cut for a
+/// detail, a guide meets the edge, or a wide glyph meets the padding is what this reaches.
+/// </summary>
+internal sealed record Outline(Entry[] Entries, int Selected, int Scroll, bool Guides, bool Focused, int Look = 0) : Node
+{
+    public override IWidget Build(IReadOnlyList<IWidget> panels)
+    {
+        var nodes = new List<(int Depth, string Label, string Detail)>();
+        int previous = -1;
+        foreach (var e in Entries)
+        {
+            int depth = Math.Clamp(e.Depth, 0, previous + 1);
+            nodes.Add((depth, e.Label, e.Detail));
+            previous = depth;
+        }
+
+        // Each row's children are the following rows deeper than it, up to the next at its level.
+        TreeNode Make(int at, out int next)
+        {
+            var kids = new List<TreeNode>();
+            int i = at + 1;
+            while (i < nodes.Count && nodes[i].Depth > nodes[at].Depth)
+            {
+                kids.Add(Make(i, out i));
+            }
+            next = i;
+            return new TreeNode($"n{at}", nodes[at].Label) { Detail = nodes[at].Detail.Length == 0 ? null : nodes[at].Detail, Children = kids };
+        }
+
+        var roots = new List<TreeNode>();
+        for (int i = 0; i < nodes.Count;) roots.Add(Make(i, out i));
+
+        var state = new TreeState(Enumerable.Range(0, nodes.Count).Select(i => $"n{i}"),
+            nodes.Count == 0 ? null : $"n{Math.Clamp(Selected, 0, nodes.Count - 1)}")
+        { ScrollOffset = Scroll };
+        return new Tree(roots, state)
+        {
+            Style = Looks[Look],
+            Guides = Guides,
+            FocusKey = Focused ? "outline" : null,
+            HasFocus = Focused,
+        };
+    }
+
+    public override string ToString() =>
+        $"new Outline([{string.Join(", ", Entries.Select(e => e.ToString()))}], {Selected}, {Scroll}, {Code.Bool(Guides)}, {Code.Bool(Focused)}, {Look})";
 }
 
 /// <summary>A focused text input, which places the terminal cursor, with a selection when <paramref name="Anchor"/> is set.</summary>
