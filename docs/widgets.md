@@ -29,6 +29,7 @@ All sixteen ship in `ConsoleForge.Widgets`, except the state reducers, which liv
 | `ZStack` | Children stacked front to back. | yes |
 | `Modal` | A centred dialog, over an optional dimmed or blanked backdrop. | |
 | `Center` | One child centred at a size you give or the one it asks for. | |
+| `Popup` | One child drawn over the screen at an anchor cell: completions, dropdowns, tooltips. | |
 | `ImageWidget` | A PNG, drawn inline where the terminal allows. | |
 | `HorizontalShelf` | A paged strip of cover art. | yes |
 
@@ -304,6 +305,77 @@ Leave a size out and the body's own size is used (a fixed or `Auto` size, or the
 for a flex one). A size larger than the region is clamped to it, and an odd leftover puts the
 extra cell on the right or bottom. Layout, focus and hit-testing see the body where it is
 drawn.
+
+### Popups and autocomplete
+
+`Popup` draws one body over everything beneath it, hanging off a single cell: the list of
+completions under the text cursor, a dropdown under its button. Put it in the top layer of a
+`ZStack` while it is open, and leave it out while it is closed.
+
+Where it goes is a pure rule, `Popup.Place`, shared by layout, drawing and hit-testing:
+
+- Below the anchor cell by default; above it (`Prefer = PopupSide.Above`) if you ask.
+- It flips to the other side when it does not fit on the preferred one but fits on the other.
+- If it fits on neither, it takes the side with more room and is cut to it. It never covers
+  the anchor's row, so the text being typed stays visible.
+- It shifts left as far as it takes to keep its right edge on screen, and is clamped to the
+  region it is allocated (the whole terminal under a full-screen `ZStack`).
+- Its size is `ChildWidth` and `ChildHeight`, else what the body asks for, limited by
+  `MaxWidth` and `MaxHeight`. A `List` does not measure itself, so give a list's popup its size.
+- It draws nothing, and is not laid out, when there is no room for a row, when its anchor widget
+  is not in the tree, or when the anchor cell is not in view.
+
+**The anchor** is a cell, counted from the popup's own top-left corner (the screen's, in a
+`ZStack`) by `AnchorCol` and `AnchorRow`. A model that wants a popup under something it drew
+does not know where that is, so name the widget instead: `AnchorKey` is its `FocusKey`, and the
+offset counts from its top-left corner. The popup finds it while the layout is resolved, so it
+follows the widget when it moves or resizes in the same frame, with no round trip through
+`RegionChangedMsg`.
+
+For text, name the position rather than computing a cell. `AnchorText = (row, col)` asks the
+keyed widget where that line and column are drawn, through `ITextLocator`, which `TextArea`
+implements. The answer accounts for the scroll row, the line-number gutter, the sideways
+scroll that keeps the cursor in view and wide characters; `TextArea.CellOf(row, col, width)`
+is the same function for a model that wants the cell itself. `AnchorCol` and `AnchorRow` then
+become a nudge from that position.
+
+A popup takes no focus. Keys stay with the editor, and the model, which knows the popup is
+open, routes Up, Down, Enter and Escape to the list's `ListState`. A `List` with no `FocusKey`
+is not in the focus order, which is what makes that work. A click on the popup reaches nothing
+beneath it; a click anywhere else reaches the layers below as if the popup were not there.
+`List` has no mouse handling of its own, so choosing an item with the pointer is up to the model.
+
+Anchor to the start of the word being completed, not the cursor, so the list stays put while
+the word grows:
+
+```csharp
+// In the model: completions are open while Words is non-empty.
+sealed record Editor(
+    TextAreaState Text, int ScrollRow, IReadOnlyList<string> Words, ListState Pick, int WordStart)
+{
+    public IWidget View() => new ZStack([
+        new TextArea(Text, ScrollRow) { FocusKey = "editor", HasFocus = true },
+        Words.Count == 0 ? new TextBlock("") : new Popup(
+            new BorderBox(body: new List(Words, Pick.SelectedIndex)),   // no FocusKey: not focusable
+            anchorKey: "editor")
+        {
+            AnchorText = (Text.CursorRow, WordStart),
+            AnchorCol = -2,                         // the border and the list's padding, so words line up
+            ChildWidth = Words.Max(w => w.Length) + 4,
+            ChildHeight = Math.Min(Words.Count, 8) + 2,
+        },
+    ]);
+
+    // Up/Down move the choice, Enter takes it, Escape closes; everything else is the editor's.
+    public Editor Update(KeyMsg key) => Words.Count > 0 && key.Key is ConsoleKey.UpArrow or ConsoleKey.DownArrow
+        ? this with { Pick = Pick.HandleKey(key) }
+        : /* edit Text, then recompute Words, Pick and WordStart from it */ this;
+}
+```
+
+The Gallery's TextArea page is a working version. A popup is drawn afresh every frame, and a
+keyed one also keeps any stored panel around it out of the widget cache, so keep it in the top
+`ZStack` layer rather than inside a panel you reuse between frames.
 
 `Container` also does scrolling: set `Scrollable` and drive `ScrollOffset` from your model.
 

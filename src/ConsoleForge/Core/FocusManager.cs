@@ -162,7 +162,7 @@ public static class FocusManager
             return f;
 
         if (widget is IPointerOpaque opaque && layout.GetVisibleRegion(widget) is { } region
-            && Contains(region, col, row) && opaque.BlocksPointerAt(layout.GetRegion(widget)!.Value, col, row))
+            && Contains(region, col, row) && opaque.BlocksPointerAt(layout.GetRegion(widget)!.Value, layout, col, row))
             blocked = true;
 
         return null;

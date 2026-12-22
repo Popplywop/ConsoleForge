@@ -165,7 +165,16 @@ internal static class RenderPrograms
                      from backdrop in OneIn(4)
                      from dim in OneIn(2)
                      select (Node)new Dialog(body, width, height, backdrop, dim);
-        return Gen.Frequency((2, leaf), (2, box), (2, tabs), (4, stack), (3, layers), (1, dialog));
+        var hover = from body in child
+                    from anchor in Gen.Frequency((3, Gen.Constant(0)), (2, Gen.Constant(1)), (2, Gen.Constant(2)), (4, Gen.Constant(3)), (1, Gen.Constant(4)))
+                    from col in Gen.Choose(-1, 14)
+                    from row in Gen.Choose(-1, 8)
+                    from width in Gen.Choose(0, 10)
+                    from height in Gen.Choose(0, 6)
+                    from above in OneIn(3)
+                    from max in Gen.Frequency((3, Gen.Constant(0)), (1, Gen.Choose(1, 3)))
+                    select (Node)new Hover(body, anchor, col, row, width, height, above, max);
+        return Gen.Frequency((2, leaf), (2, box), (2, tabs), (4, stack), (3, layers), (1, dialog), (2, hover));
     }
 
     // A panel is a container of something: the cache only serves composites.
@@ -301,6 +310,13 @@ internal static class RenderPrograms
                         .. Lower(s.Gap).Select(g => s with { Gap = g }),
                         .. Lower(s.Justify).Select(j => s with { Justify = j })],
             Layers l => Without(l.Nodes).Select(n => l with { Nodes = n }),
+            Hover h => [.. Lower(h.Anchor).Select(a => h with { Anchor = a }),
+                        .. Lower(h.Col + 1).Select(c => h with { Col = c - 1 }),
+                        .. Lower(h.Row + 1).Select(r => h with { Row = r - 1 }),
+                        .. Lower(h.Width).Select(w => h with { Width = w }),
+                        .. Lower(h.Height).Select(x => h with { Height = x }),
+                        .. (h.Above ? [h with { Above = false }] : Array.Empty<Node>()),
+                        .. Lower(h.MaxHeight).Select(m => h with { MaxHeight = m })],
             Dialog d => [.. Lower(d.Width).Select(w => d with { Width = w }),
                          .. Lower(d.Height).Select(h => d with { Height = h })],
             _ => [],

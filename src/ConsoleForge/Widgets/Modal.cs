@@ -167,7 +167,7 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
     /// The dialog box always; with <see cref="ShowBackdrop"/>, everything — the backdrop
     /// hides what is under it, so a click there must not focus it.
     /// </remarks>
-    bool IPointerOpaque.BlocksPointerAt(Region region, int col, int row)
+    bool IPointerOpaque.BlocksPointerAt(Region region, ResolvedLayout layout, int col, int row)
     {
         var r = ShowBackdrop ? region : DialogRegion(region);
         return col >= r.Col && col < r.Col + r.Width && row >= r.Row && row < r.Row + r.Height;

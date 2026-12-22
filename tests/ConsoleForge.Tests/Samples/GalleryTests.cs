@@ -388,4 +388,57 @@ public class GalleryTests
         Assert.Contains("▾ ▪ demo", text);
         Assert.Contains("▸ ▪ etc", text);
     }
+
+    // ── Completion ────────────────────────────────────────────────────────────
+
+    private static GalleryModel Typed(string text) =>
+        Send(Focused(Page.TextArea), [.. text.Select(c => (IMsg)Key(Enum.Parse<ConsoleKey>(char.ToUpperInvariant(c) == '_' ? "OemMinus" : char.ToUpperInvariant(c).ToString()), c))]);
+
+    [Fact]
+    public void Typing_a_word_start_opens_the_completion_list_without_taking_focus()
+    {
+        var model = Typed("or");
+
+        Assert.Equal(["ORDER", "orders", "order_items"], model.TextAreaPage.Suggestions);
+        Assert.Equal(1, model.FocusIndex);
+        Assert.Contains(LayoutEngine.Resolve(model.View(), 100, 30).Allocations.Keys, w => w is Popup);
+    }
+
+    [Fact]
+    public void Down_and_enter_choose_a_completion_and_close_the_list()
+    {
+        var model = Send(Typed("or"), Key(ConsoleKey.DownArrow), Key(ConsoleKey.Enter));
+
+        Assert.StartsWith("orders", model.TextAreaPage.ActualLines[0]);
+        Assert.Equal(6, model.TextAreaPage.CursorCol);
+        Assert.Null(model.TextAreaPage.Suggestions);
+    }
+
+    [Fact]
+    public void Escape_closes_the_list_and_leaves_the_text()
+    {
+        var model = Send(Typed("or"), Key(ConsoleKey.Escape));
+
+        Assert.Null(model.TextAreaPage.Suggestions);
+        Assert.StartsWith("or", model.TextAreaPage.ActualLines[0]);
+    }
+
+    [Fact]
+    public void Moving_the_cursor_closes_the_list()
+        => Assert.Null(Send(Typed("or"), Key(ConsoleKey.LeftArrow)).TextAreaPage.Suggestions);
+
+    [Fact]
+    public void The_list_is_drawn_under_the_word_it_completes()
+    {
+        var model = Typed("or") with { };
+        var root = model.View();
+        var layout = LayoutEngine.Resolve(root, 100, 30);
+        var editor = model.TextAreaPage.Editor(hasFocus: true);
+        var area = layout.Allocations.First(kv => kv.Key is TextArea { FocusKey: TextAreaComponent.TextAreaKey }).Value;
+        var list = layout.Allocations.First(kv => kv.Key is ConsoleForge.Widgets.List { Items.Count: 3 }).Value;
+
+        // One row under the word's line, and the list's text a column right of the border.
+        Assert.Equal(area.Row + 1, list.Row - 1);
+        Assert.Equal(area.Col - 1, list.Col);
+    }
 }

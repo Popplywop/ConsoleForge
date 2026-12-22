@@ -11,6 +11,20 @@ marked **Breaking**.
 
 ### Added
 
+- `Popup`, a widget drawn over the screen at an anchor cell, for autocomplete, dropdowns and
+  tooltips (needed by Kiln, a SQL editor, for completion). `Popup.Place` is the one pure rule:
+  below the anchor, flipped above when it does not fit below and fits above, otherwise on the
+  roomier side cut to fit, never over the anchor's row; shifted left to keep its right edge on
+  screen; clamped to its region. `AnchorKey` hangs it off a keyed widget, found while the layout
+  is resolved, so it follows the widget when it moves or resizes in the same frame; `AnchorText`
+  names a line and column and asks the widget where it is drawn, through the new `ITextLocator`.
+  `TextArea` implements it and exposes `CellOf(row, col, width)`, which accounts for the scroll
+  row, the gutter, the cursor-following sideways scroll and wide characters, and is checked
+  against where `Render` puts the terminal cursor. A popup takes no focus and blocks the pointer
+  only over its placed region. `LayoutEngine` lays an anchored body out after the rest of the
+  tree; a keyed popup keeps panels around it out of the widget cache (found by the render fuzz).
+  The Gallery's TextArea page completes words with one. A steady frame with a popup open
+  allocates 320 bytes more than without (`PopupAllocationTests`).
 - `Tree` and `TreeState`, for nodes that open and close: a file system, or a database server's
   databases, schemas and tables (found building Kiln, a SQL Server TUI). `TreeNode` is an immutable
   record (`Id`, `Label` or `StyledLabel`, `Icon`, a right-aligned `Detail`, `Children`, `HasChildren`);

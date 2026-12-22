@@ -79,6 +79,13 @@ public sealed class SubRenderContext : IRenderContext
     /// </summary>
     internal void Dim(Region area) => _root?.Dim(area, Clip);
 
+    /// <summary>
+    /// Keeps every render open around this call out of the widget cache; see
+    /// <see cref="RenderContext.MarkOpenRendersUnservable"/>. Nothing when the buffer behind
+    /// it is not the framework's own, which has no cache.
+    /// </summary>
+    internal void MarkOpenRendersUnservable() => _root?.MarkOpenRendersUnservable();
+
     /// <inheritdoc/>
     public bool TryReuseWidget(IWidget widget, Region region) =>
         _root?.TryReuseWidget(widget, region, Clip)

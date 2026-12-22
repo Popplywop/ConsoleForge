@@ -8,7 +8,9 @@ internal interface IPointerOpaque
 {
     /// <summary>
     /// Whether the cell at <paramref name="col"/>, <paramref name="row"/> is covered, given
-    /// the widget's allocated <paramref name="region"/>.
+    /// the widget's allocated <paramref name="region"/>. <paramref name="layout"/> is there for
+    /// a widget whose covered part is where its body was laid out rather than a function of
+    /// its own region.
     /// </summary>
-    bool BlocksPointerAt(Region region, int col, int row);
+    bool BlocksPointerAt(Region region, ResolvedLayout layout, int col, int row);
 }

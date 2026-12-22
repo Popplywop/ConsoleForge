@@ -41,6 +41,16 @@ public static class LayoutEngine
     {
         target.Reset();
         Allocate(root, new Region(0, 0, w, h), target, clip: null);
+
+        // Anchored layers last, with every region they may be anchored to known. A popup's
+        // body can hold another popup, which lands at the end of the list and is reached
+        // by the same loop.
+        for (int i = 0; i < target.DeferredCount; i++)
+        {
+            var (layer, region, clip) = target.DeferredAt(i);
+            if (layer.Body is { } body && layer.LocateBody(region, target) is { } bodyRegion)
+                Allocate(body, bodyRegion, target, clip);
+        }
         return target;
     }
 
@@ -65,6 +75,8 @@ public static class LayoutEngine
             for (int i = 0; i < layers.Count; i++)
                 Allocate(layers[i], region, target, clip);
         }
+        else if (widget is IAnchoredLayer anchored)
+            target.Defer(anchored, region, clip);
         else if (widget is ISingleBodyWidget wrapper && wrapper.Body is not null)
         {
             // Recurse into the body using the widget's declared body region.

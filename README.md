@@ -48,7 +48,7 @@ sealed record HelloModel(int Count = 0) : Model
 ## Features
 
 - **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy — on a `Model` record, just `this with { … }`. `View` is pure.
-- **20 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Tree, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, Center, ImageWidget, HorizontalShelf, HelpBar, CommandPalette
+- **21 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Tree, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, Center, Popup, ImageWidget, HorizontalShelf, HelpBar, CommandPalette
 - **Inline mode** — `Viewport.Inline()` draws a few rows under the shell prompt instead of taking the screen, sized to content, and `Cmd.Println` prints permanent lines above them.
 - **6 named themes** — Dark, Light, Dracula, Nord, Monokai, Tokyo Night. Switch at runtime with one message.
 - **Mouse support** — SGR 1006 extended mouse tracking. Click-to-focus, scroll wheel, button/motion events.
@@ -104,6 +104,7 @@ the same terminal; the app draws its frame again a second later to cover it, or 
 | `Container` | Flex layout along horizontal or vertical axis. Supports scrolling. |
 | `Modal` | Centered dialog overlay, with an optional dimmed or blanked backdrop. Compose with `ZStack` for layered UIs. |
 | `Center` | Centres one child at a size you give or the one it asks for. |
+| `Popup` | Draws one child over everything, below an anchor cell (flipping above, shifting left, clamped to the screen). Anchor it to a keyed widget, and to a line and column of a `TextArea`'s text, for autocomplete. Takes no focus. |
 | `ZStack` | Renders layers back-to-front. The foundation for overlays and modals. |
 | `ImageWidget` | Inline image. Kitty graphics protocol when available, half-block cells otherwise. |
 | `HorizontalShelf` | Paged, virtualized strip of cover art for rows wider than the terminal. |

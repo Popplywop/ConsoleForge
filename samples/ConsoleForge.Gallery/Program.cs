@@ -1261,7 +1261,7 @@ record GalleryModel(
             var heading = new TextBlock("TextArea Widget",
                 style: Heading);
             var desc = new TextBlock(
-                "Multiline editor with a toy SQL highlighter \u2014 type, \u2191\u2193\u2190\u2192, Enter, Backspace, Delete, Home/End. F2 switches to Vim keys.",
+                "Multiline editor with a toy SQL highlighter and word completion (type 'sel', then \u2191\u2193 and Enter) \u2014 F2 switches to Vim keys.",
                 style: Muted);
             var ta = TextAreaPage.Editor(hasFocus: FocusIndex == 1);
             var editorBox = new BorderBox(
@@ -1270,7 +1270,7 @@ record GalleryModel(
             var stats = new TextBlock(
                 TextAreaPage.Status,
                 style: Secondary);
-            return new BorderBox("TextArea",
+            var page = new BorderBox("TextArea",
                 body: new Container(Axis.Vertical, [
                     new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [heading]),
                 new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [desc]),
@@ -1279,6 +1279,9 @@ record GalleryModel(
                 new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [stats]),
                 ]),
                 style: PageBorder);
+
+            // The completion list is the top layer while there is one.
+            return TextAreaPage.CompletionPopup() is { } popup ? new ZStack([page, popup]) : page;
         }
     }
 

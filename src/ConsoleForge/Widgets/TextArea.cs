@@ -17,7 +17,7 @@ namespace ConsoleForge.Widgets;
 /// <para><b>Line endings</b> — All text is stored as a list of strings (one per logical
 /// line). The widget does not produce or consume <c>\n</c> in its messages.</para>
 /// </remarks>
-public sealed record TextArea : IFocusable
+public sealed record TextArea : IFocusable, ITextLocator
 {
     // ── IFocusable ───────────────────────────────────────────────────────────
     /// <inheritdoc/>
@@ -264,6 +264,58 @@ public sealed record TextArea : IFocusable
     /// </remarks>
     public static int ComputeScrollRow(int cursorRow, int viewportHeight, int currentScrollRow)
         => ListState.EnsureVisible(cursorRow, currentScrollRow, viewportHeight);
+
+    // ── Where text is drawn ───────────────────────────────────────────────────
+
+    /// <summary>
+    /// The cell, relative to the area's top-left, where the character at
+    /// (<paramref name="row"/>, <paramref name="col"/>) is drawn: what a popup anchored to
+    /// a word needs, and what a model needs to put anything beside the text. It accounts
+    /// for what <see cref="Render"/> does — <see cref="ScrollRow"/>, the
+    /// <see cref="GutterWidth"/>, the sideways scroll that keeps the cursor in view
+    /// (applied only while the area has focus, as it is drawn) and characters wider than
+    /// one cell — and shares its arithmetic, so the two cannot drift.
+    /// </summary>
+    /// <param name="row">Zero-based line index; any line, not only the cursor's.</param>
+    /// <param name="col">Zero-based UTF-16 index into that line. Past the end of the line
+    /// it is the cell after the last character.</param>
+    /// <param name="width">The area's width in columns, gutter included — <c>Width</c> of
+    /// its region. The sideways scroll depends on it.</param>
+    /// <returns>
+    /// Column and row relative to the area's top-left. Outside the area when the text is
+    /// scrolled out of view: the row is negative above <see cref="ScrollRow"/>, the column
+    /// negative or at least <paramref name="width"/> when scrolled sideways.
+    /// </returns>
+    /// <remarks>
+    /// Tabs and other control characters are measured as <c>TextUtils.VisualWidth</c>
+    /// measures them, which is how <see cref="Render"/> places the text that follows them.
+    /// </remarks>
+    public (int Col, int Row) CellOf(int row, int col, int width)
+    {
+        int gutter = GutterWidth;
+
+        int scroll = 0;
+        if (HasFocus && CursorRow >= 0 && CursorRow < Lines.Count)
+        {
+            var cursorLine = Lines[CursorRow];
+            int cursorCol = TextUtils.VisualWidth(cursorLine.AsSpan(0, Math.Clamp(CursorCol, 0, cursorLine.Length)));
+            scroll = TextInput.HorizontalScroll(cursorCol, width - gutter);
+        }
+
+        int x = 0;
+        if (row >= 0 && row < Lines.Count)
+        {
+            var line = Lines[row];
+            x = TextUtils.VisualWidth(line.AsSpan(0, Math.Clamp(col, 0, line.Length)));
+        }
+        else if (col > 0)
+            x = col; // a line that does not exist has no text to measure
+
+        return (gutter + x - scroll, row - ScrollRow);
+    }
+
+    /// <inheritdoc/>
+    (int Col, int Row) ITextLocator.LocateText(int row, int col, Region region) => CellOf(row, col, region.Width);
 
     // ── Render ───────────────────────────────────────────────────────────────
 
