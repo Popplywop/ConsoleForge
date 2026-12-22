@@ -154,12 +154,12 @@ internal abstract record Node
     private int Count() => 1 + Children.Sum(c => c.Count());
 }
 
-internal sealed record Text(string Value, int Look = 0, bool Wrap = true) : Node
+internal sealed record Text(string Value, int Look = 0, bool Wrap = true, bool Words = false) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels) =>
-        new TextBlock(Value, Looks[Look]) { Wrap = Wrap };
+        new TextBlock(Value, Looks[Look]) { Wrap = Wrap, WordWrap = Words };
 
-    public override string ToString() => $"new Text({Code.String(Value)}, {Look}, {Code.Bool(Wrap)})";
+    public override string ToString() => $"new Text({Code.String(Value)}, {Look}, {Code.Bool(Wrap)}, {Code.Bool(Words)})";
 }
 
 /// <summary>

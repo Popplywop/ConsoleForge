@@ -62,7 +62,8 @@ internal static class RenderPrograms
         var text = from value in TextOf(12)
                    from look in Look()
                    from unwrapped in OneIn(4)
-                   select (Node)new Text(value, look, !unwrapped);
+                   from words in OneIn(3)
+                   select (Node)new Text(value, look, !unwrapped, words);
         var stamp = from value in TextOf(6)
                     from col in Gen.Choose(-3, 12)
                     from row in Gen.Choose(0, 4)
