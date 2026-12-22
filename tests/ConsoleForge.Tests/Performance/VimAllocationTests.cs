@@ -68,6 +68,25 @@ public class VimAllocationTests
         Assert.Same(big.Text.Lines, moved.Text.Lines);
     }
 
+    [Theory]
+    [InlineData(">1000j")]
+    [InlineData("<1000j")]
+    [InlineData("1000J")]
+    public void IndentingOrJoiningAThousandLines_CopiesTheDocumentOnce_NotOncePerLine(string keys)
+    {
+        var big = new VimState(new TextAreaState(Document(3000).Text.Lines, 100, 0));
+        // "<" has something to take away only after an indent.
+        if (keys[0] == '<') big = big.Run(">1000j");
+        var script = VimKit.Keys(keys).ToArray();
+
+        long bytes = AllocatedPerCall(() => Press(big, script), warmup: 3, iterations: 10);
+
+        // Per-line editing copied the 24 KB line list a thousand times: 24 MB and quadratic. One bulk edit
+        // copies it once and builds each new line. Measured: 220 KB for > and <, 565 KB for J (the joined line is
+        // 70 KB of text, built, copied into the undo step and read back); the ceiling is 40 times under the old cost.
+        Assert.True(bytes <= 1_000_000, $"'{keys}' over 1000 lines allocated {bytes} bytes; budget 1000000.");
+    }
+
     private static object? Press(VimState s, KeyMsg[] keys)
     {
         foreach (var k in keys) s = s.HandleKey(k).State;

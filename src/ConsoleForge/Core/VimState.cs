@@ -666,19 +666,24 @@ public sealed record VimState
     private VimState JoinFrom(int row, int joins)
     {
         var t = Text;
-        int at = -1;
-        for (int i = 0; i < joins && row < t.Lines.Count - 1; i++)
+        var joined = new System.Text.StringBuilder(t.Lines[row]);
+        int at = -1, done = 0;
+        for (int i = 0; i < joins && row + done < t.Lines.Count - 1; i++)
         {
-            string cur = t.Lines[row], next = t.Lines[row + 1];
-            int lead = 0;
-            while (lead < next.Length && char.IsWhiteSpace(next[lead])) lead++;
+            string next = t.Lines[row + done + 1];
+            int lead = IndentEnd(next);
 
-            bool space = cur.Length > 0 && !char.IsWhiteSpace(cur[^1]) && lead < next.Length && next[lead] != ')';
-            at = cur.Length;
-            var span = Select(t, (row, cur.Length), (row + 1, lead));
-            t = space ? span.Insert(" ") : span.DeleteSelection();
+            bool space = joined.Length > 0 && !char.IsWhiteSpace(joined[^1]) && lead < next.Length && next[lead] != ')';
+            at = joined.Length;
+            if (space) joined.Append(' ');
+            joined.Append(next, lead, next.Length - lead);
+            done++;
         }
-        return at < 0 ? this : this with { Text = Place(t, row, at), Want = null };
+        if (at < 0) return this;
+
+        // One edit however many lines: joining through TextAreaState one line at a time copies the document each time.
+        t = t.ReplaceLines(row, row + done, [joined.ToString()]);
+        return this with { Text = Place(t, row, at), Want = null };
     }
 
     // ── Put ───────────────────────────────────────────────────────────────────
@@ -830,14 +835,16 @@ public sealed record VimState
     private VimState Indent(int r1, int r2, bool right, int times)
     {
         var t = Text;
+        var changed = new string[r2 - r1 + 1];
+        bool any = false;
         for (int row = r1; row <= r2; row++)
         {
+            string line = t.Lines[row], was = line;
             for (int i = 0; i < times; i++)
             {
-                string line = t.Lines[row];
                 if (right)
                 {
-                    if (line.Length > 0) t = Place(t, row, 0).Insert(IndentUnit);
+                    if (line.Length > 0) line = IndentUnit + line;
                     continue;
                 }
 
@@ -845,9 +852,14 @@ public sealed record VimState
                 if (line.StartsWith(IndentUnit, StringComparison.Ordinal)) k = IndentUnit.Length;
                 else if (line.StartsWith('\t')) k = 1;
                 else while (k < IndentUnit.Length && k < line.Length && line[k] == ' ') k++;
-                if (k > 0) t = DeleteSpan(t, (row, 0), (row, k));
+                line = line[k..];
             }
+            changed[row - r1] = line;
+            any |= !ReferenceEquals(line, was) && line != was;
         }
+
+        // One edit for the whole range, not one per line: that copied the document once per line.
+        if (any) t = t.ReplaceLines(r1, r2, changed);
         return this with { Text = Place(t, r1, VimMotion.FirstNonBlank(t.Lines[r1])), Want = null };
     }
 
