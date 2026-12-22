@@ -432,13 +432,27 @@ public sealed record TextArea : IFocusable, ITextLocator
                     else next = Math.Min(next, ms);
                 }
             }
-            next = Math.Max(next, pos + 1); // a degenerate range never stalls the walk
-            next = Math.Min(next, line.Length);
+            next = Math.Min(Math.Max(next, pos + 1), line.Length); // a degenerate range never stalls the walk
+            next = ClusterEnd(line, pos, next);
             cell += WriteRun(clip, cell, row, line, styled, pos, next, baseStyle, overlay);
             pos = next;
         }
         if (breakSelected)
             clip.Write(cell, row, " ", StyledWriter.Lay(selection, baseStyle));
+    }
+
+    /// <summary>
+    /// <paramref name="end"/> moved on to the end of the grapheme cluster it falls inside, as
+    /// <see cref="StyledWriter"/> does for a span: a flag or an emoji sequence drawn as two
+    /// writes is not the glyph it was, so a cluster belongs to the run it starts in.
+    /// </summary>
+    private static int ClusterEnd(string line, int start, int end)
+    {
+        if (TextUtils.IsPrintableAscii(line.AsSpan(start, end - start)) && (end >= line.Length || line[end] < 0x80))
+            return end;
+        int i = start;
+        while (i < end) i += TextUtils.NextCluster(line.AsSpan(i), out _);
+        return Math.Min(i, line.Length);
     }
 
     /// <summary>Index of the first highlight whose row is at least <paramref name="row"/>.</summary>

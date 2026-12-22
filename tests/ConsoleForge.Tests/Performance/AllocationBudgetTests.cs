@@ -260,6 +260,80 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void TextArea_CursorLine_RendersWithoutAllocating()
+    {
+        // HighlightCursorLine is a style merge per frame and a fill with the merged style: the
+        // tint is a struct, so a tinted frame costs what a plain one does.
+        var area = new TextArea(["select * from t", "where x = 1", ""], 1, 3) { HasFocus = true, HighlightCursorLine = true };
+        var ctx = Primed(area, 40, 3);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            area.Render(ctx);
+        });
+
+        Assert.Equal(0, perFrame);
+    }
+
+    [Fact]
+    public void TextArea_Highlights_AllocateOnlyTheRunsTheyDraw()
+    {
+        // Matches are found by binary search and walked in place: no list, no per-line array.
+        // What a frame allocates is the run strings written (one Substring per run, the same
+        // as a selection's), so 3,000 matches off screen must cost the same as none, and the
+        // visible ones a few strings each. Measured 496 bytes for three rows.
+        var lines = Enumerable.Range(0, 3000).Select(i => $"select a, b from t{i} where x = {i}").ToArray();
+        var matches = new List<TextHighlight>();
+        for (int i = 0; i < lines.Length; i++) matches.Add(new TextHighlight(i, 7, 8));
+        var plain = new TextArea(lines, 2000, 3) { HasFocus = true, ScrollRow = 2000 };
+        var area = plain with { Highlights = matches, CurrentHighlight = 2001 };
+        var offscreen = plain with { ScrollRow = 0, CursorRow = 0, Highlights = matches.Skip(2500).ToArray() };
+
+        long Measure(TextArea a)
+        {
+            var ctx = Primed(a, 40, 3);
+            return AllocatedPerCall(() =>
+            {
+                ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+                a.Render(ctx);
+            });
+        }
+
+        long none = Measure(plain), drawn = Measure(area), skipped = Measure(offscreen with { Highlights = null });
+        Assert.Equal(0, none);
+        // Three visible rows, a match each: three runs of text (before, match, after) of one
+        // string apiece, plus the one clip the overlays need.
+        Assert.True(drawn <= 600, $"{drawn} bytes a frame with a match on every visible row");
+        // Matches below the viewport are not walked: the clip the overlays need (64 bytes) and
+        // nothing per match, however many follow.
+        long below = Measure(offscreen);
+        Assert.True(below <= 64, $"{below} bytes a frame with {offscreen.Highlights!.Count} matches below the viewport");
+        Assert.Equal(0, skipped);
+    }
+
+    [Fact]
+    public void TextArea_SelectionOverStyledLines_StaysWithinBudget()
+    {
+        // The selection overlays a span's style instead of switching the base to reverse: one
+        // style merge per run, a struct. The runs' strings are what a frame allocates (448 bytes measured).
+        var styled = StyledText.Lines("select * from t where x = 1\nwhere y = 2", [(0, 6, Style.Default.Foreground(Color.Cyan))]);
+        var area = new TextArea(["select * from t where x = 1", "where y = 2"], 1, 5)
+        {
+            HasFocus = true, SelectionAnchor = (0, 2), StyledLines = styled,
+        };
+        var ctx = Primed(area, 40, 3);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            area.Render(ctx);
+        });
+
+        Assert.True(perFrame <= 600, $"{perFrame} bytes a frame");
+    }
+
+    [Fact]
     public void TextInput_WithoutMask_RendersWithoutAllocating()
     {
         // MaskChar is a null check on the plain path: no mask string, no index mapping cost.
