@@ -18,6 +18,7 @@ enum Page
     ProgressBar,
     Spinner,
     Table,
+    Tree,
     Checkbox,
     Button,
     Tabs,
@@ -60,8 +61,13 @@ record GalleryModel(
     // The command palette, while it is open: it holds the query and the highlight itself
     CommandPaletteState? Palette = null,
     // Table page: the wide table's cell cursor and scroll, null until first used
-    TableState? WideGrid = null) : IModel, IHasSubscriptions
+    TableState? WideGrid = null,
+    // Tree page: a lazily listed fake file system
+    TreePageComponent? TreeDemo = null) : IModel, IHasSubscriptions
 {
+    /// <summary>The Tree page's state, created on first use.</summary>
+    internal TreePageComponent TreePage => TreeDemo ?? TreePageComponent.Initial;
+
     private static readonly string[] PageNames =
         [.. Enum.GetValues<Page>().Select(p => p.ToString())];
 
@@ -202,6 +208,7 @@ record GalleryModel(
             Page.TextInput => [GalleryKeys.Type],
             Page.TextArea => [GalleryKeys.Type, GalleryKeys.Vim],
             Page.Button => [GalleryKeys.Press],
+            Page.Tree => [GalleryKeys.TreeMove, GalleryKeys.TreeOpen],
             _ => [],
         };
         return [.. page, .. ActiveKeyMap().Bindings, GalleryKeys.Wheel];
@@ -394,6 +401,19 @@ record GalleryModel(
 
             // The wide table's room, from layout: its region less the header row. It is keyed,
             // so the framework reports where it ended up — no sum of window size and chrome.
+            case RegionChangedMsg { FocusKey: TreePageComponent.TreeKey }:
+                {
+                    var (next, cmd) = Component.Delegate(TreePage, msg);
+                    return (this with { TreeDemo = next }, cmd);
+                }
+
+            // A directory listing arrives whichever pane has focus.
+            case DirectoryListedMsg:
+                {
+                    var (next, cmd) = Component.Delegate(TreePage, msg);
+                    return (this with { TreeDemo = next }, cmd);
+                }
+
             case RegionChangedMsg { FocusKey: WideTableKey } r:
                 return (this with { WideGrid = Grid.WithViewport(r.Region.Height - 1, r.Region.Width) }, null);
 
@@ -427,6 +447,11 @@ record GalleryModel(
                                 var (next, cmd) = Component.Delegate(CheckboxPage, msg);
                                 if (next is { } n) return (this with { CheckboxPage = n }, cmd);
                                 break;
+                            }
+                        case Page.Tree:
+                            {
+                                var (next, cmd) = Component.Delegate(TreePage, msg);
+                                return (this with { TreeDemo = next }, cmd);
                             }
                         case Page.TextArea:
                             {
@@ -519,6 +544,7 @@ record GalleryModel(
         Page.ProgressBar => PageProgressBar,
         Page.Spinner => PageSpinner,
         Page.Table => PageTable,
+        Page.Tree => PageTree,
         Page.Checkbox => PageCheckbox,
         Page.Button => PageButton,
         Page.Tabs => PageTabs,
@@ -752,6 +778,16 @@ record GalleryModel(
                 style: PageBorder);
         }
     }
+
+    // ── PAGE: Tree ────────────────────────────────────────────────────────────
+
+    private IWidget PageTree => new BorderBox("Tree",
+        body: new Container(Axis.Vertical, [
+            new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [
+                new TextBlock("Tree Widget — folders list lazily, 600 ms each", style: Heading)]),
+            TreePage.View(),
+        ]),
+        style: PageBorder);
 
     // ── PAGE: TextInput ───────────────────────────────────────────────────────
 

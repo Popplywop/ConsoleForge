@@ -342,4 +342,50 @@ public class GalleryTests
         Assert.Contains($"Col {offset}", header);
         Assert.DoesNotContain($"Col {offset - 1}", header);
     }
+
+    // ── Tree ──────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Opening_a_folder_lists_it_through_a_command_and_the_answer_fills_it_in()
+    {
+        var model = Send(Focused(Page.Tree), new RegionChangedMsg(TreePageComponent.TreeKey, new ConsoleForge.Layout.Region(0, 0, 40, 10)));
+        // Select a lazy folder, open it: the id goes out as a command, a loading row shows.
+        model = Send(model, Key(ConsoleKey.DownArrow), Key(ConsoleKey.Home));
+        var tree = model.TreePage;
+        var lazy = tree.Nav.Rows(tree.Roots) is var rows
+            ? Enumerable.Range(0, rows.Count).Select(i => rows[i]).First(r => r.Node is { Children: null, HasChildren: true }).Node!
+            : null!;
+        model = model with { TreeDemo = tree with { Nav = tree.Nav.Select(lazy.Id, tree.Roots) } };
+
+        var (next, cmd) = model.Update(Key(ConsoleKey.RightArrow));
+        model = (GalleryModel)next;
+        Assert.True(model.TreePage.Nav.IsLoading(lazy.Id));
+        Assert.NotNull(cmd);
+
+        var answer = await cmd!();
+        model = Send(model, answer);
+        Assert.False(model.TreePage.Nav.IsLoading(lazy.Id));
+        Assert.NotNull(ConsoleForge.Core.TreeNode.Find(model.TreePage.Roots, lazy.Id)!.Children);
+    }
+
+    [Fact]
+    public void The_tree_page_lists_its_keys()
+    {
+        Assert.Contains(GalleryKeys.TreeMove, Focused(Page.Tree).HelpBindings());
+        Assert.Contains(GalleryKeys.TreeOpen, Focused(Page.Tree).HelpBindings());
+    }
+
+    [Fact]
+    public void The_tree_page_draws_the_first_folder_open()
+    {
+        var model = Focused(Page.Tree);
+        var terminal = new ConsoleForge.Testing.VirtualTerminal(80, 24);
+        var renderer = new Renderer();
+        renderer.Render(model.View(), 80, 24, ConsoleForge.Styling.Theme.Dark, ConsoleForge.Styling.ColorProfile.TrueColor);
+        renderer.Flush(terminal);
+        var text = TestHelpers.StripAnsi(string.Join("\n", Enumerable.Range(0, 24).Select(r =>
+            string.Concat(Enumerable.Range(0, 80).Select(c => terminal.Snapshot()[r, c].Grapheme ?? " ")))));
+        Assert.Contains("▾ ▪ demo", text);
+        Assert.Contains("▸ ▪ etc", text);
+    }
 }
