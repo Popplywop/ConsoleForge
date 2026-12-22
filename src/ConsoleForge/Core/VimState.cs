@@ -141,6 +141,13 @@ public sealed record VimState
     /// <summary>True when the last search ran forward (<c>/</c>), so <c>n</c> goes on forward and <c>N</c> back.</summary>
     public bool SearchForward { get; init; } = true;
 
+    /// <summary>
+    /// The last change <c>.</c> would repeat, as data: the command, its count, the keys typed in
+    /// Insert mode and the size of the Visual selection it was made on. Null before the first change.
+    /// While an insert is still open (before Esc) this is the change before it.
+    /// </summary>
+    public VimChange? LastChange { get; init; }
+
     /// <summary>The fixed end of the Visual selection, in Visual and Visual line modes; null otherwise.</summary>
     public (int Row, int Col)? VisualAnchor { get; init; }
 
@@ -175,6 +182,21 @@ public sealed record VimState
     private int? Want { get; init; }
     private TextAreaState? Group { get; init; }
     private (char Char, bool Forward, bool Till)? LastFind { get; init; }
+
+    /// <summary>The change being made by the insert session now open; it becomes <see cref="LastChange"/> at Esc.</summary>
+    private VimChange? PendingChange { get; init; }
+
+    /// <summary>The keys pressed in the insert session now open, for repeating it with a count and for <c>.</c>.</summary>
+    private System.Collections.Immutable.ImmutableList<KeyMsg> TypedKeys { get; init; } = System.Collections.Immutable.ImmutableList<KeyMsg>.Empty;
+
+    /// <summary>For <c>3ix</c>: how many times the insert session happens in all. 0 and 1 mean once.</summary>
+    private int InsertRepeat { get; init; }
+
+    /// <summary>True when the session was opened by <c>o</c> or <c>O</c>, so each repeat starts a new line.</summary>
+    private bool InsertNewLines { get; init; }
+
+    /// <summary>The count typed before <c>/</c> or <c>?</c>: which match the search lands on.</summary>
+    private int SearchCount { get; init; } = 1;
 
     /// <summary>The row whose only content is an indent <see cref="AutoIndent"/> just added, or -1: Enter or Esc on it takes the indent away again.</summary>
     private int FreshIndentRow { get; init; } = -1;
@@ -285,18 +307,30 @@ public sealed record VimState
         // A fresh auto-indent survives only until the next key; the key itself may make a new one.
         int fresh = FreshIndentRow;
         var s = fresh < 0 ? this : this with { FreshIndentRow = -1 };
-        return s.InsertKeyCore(key, fresh);
+        var next = s.InsertKeyCore(key, fresh);
+        return next.Mode == VimMode.Insert && !ReferenceEquals(next, s) ? next with { TypedKeys = TypedKeys.Add(key) } : next;
     }
 
     private VimState InsertKeyCore(KeyMsg key, int fresh)
     {
         if (key.Key == ConsoleKey.Escape)
         {
-            var t = Text.HasSelection ? Text with { SelectionAnchor = null } : Text;
+            // 3ix<Esc> types its text twice more before leaving, which is also what a repeated insert does for ".".
+            var typed = TypedKeys;
+            var settled = InsertRepeat > 1 ? RepeatTyped(fresh) : this;
+            if (settled.FreshIndentRow >= 0) fresh = settled.FreshIndentRow;
+
+            var t = settled.Text.HasSelection ? settled.Text with { SelectionAnchor = null } : settled.Text;
             if (fresh == t.CursorRow) t = StripIndent(t);
             // Insert put the cursor between characters; Normal wants it on the one before.
             if (t.CursorCol > 0) t = Place(t, t.CursorRow, VimMotion.Prev(t.CurrentLine, t.CursorCol));
-            return (this with { Mode = VimMode.Normal, Text = t.EndUndoGroup(Group), Group = null, Want = null }).Settle();
+            return (settled with
+            {
+                Mode = VimMode.Normal, Text = t.EndUndoGroup(Group), Group = null, Want = null, FreshIndentRow = -1,
+                LastChange = PendingChange is { } pending ? pending with { Typed = typed } : LastChange,
+                PendingChange = null, TypedKeys = System.Collections.Immutable.ImmutableList<KeyMsg>.Empty,
+                InsertRepeat = 0, InsertNewLines = false,
+            }).Settle();
         }
 
         // Undoing from inside the session would cut across the group it will close.
@@ -323,6 +357,23 @@ public sealed record VimState
         return this with { Text = Text.HandleKey(key), Want = null };
     }
 
+    /// <summary>The rest of a counted insert: the keys typed, again, <see cref="InsertRepeat"/> - 1 times, each on a new line after <c>o</c> and <c>O</c>.</summary>
+    private VimState RepeatTyped(int fresh)
+    {
+        var typed = TypedKeys;
+        var s = this with { InsertRepeat = 0, FreshIndentRow = fresh };
+        for (int i = 1; i < Math.Min(InsertRepeat, 10_000); i++)
+        {
+            if (InsertNewLines)
+            {
+                var t = Place(s.Text, s.Text.CursorRow, s.Text.CurrentLine.Length);
+                s = WithAutoIndent(s with { Text = t.SplitLine(), FreshIndentRow = -1 }, t.CurrentLine);
+            }
+            foreach (var key in typed) s = s.InsertKey(key);
+        }
+        return s with { TypedKeys = typed };
+    }
+
     /// <summary>A line of nothing but white space, with the cursor in it, emptied.</summary>
     private static TextAreaState StripIndent(TextAreaState t)
     {
@@ -347,7 +398,7 @@ public sealed record VimState
     }
 
     private VimState Leave() =>
-        this with { Mode = ReturnMode, CommandInput = new() { MaxUndo = 0 } };
+        this with { Mode = ReturnMode, CommandInput = new() { MaxUndo = 0 }, SearchCount = 1 };
 
     private VimResult RunEx(string line)
     {
@@ -372,7 +423,7 @@ public sealed record VimState
         if (pattern.Length == 0) return s with { Message = "E35: No previous regular expression" };
 
         s = s with { LastSearch = pattern };
-        return s.SearchStep(PromptForward, 1, pattern);
+        return s.SearchStep(PromptForward, SearchCount, pattern);
     }
 
     private VimState SearchStep(bool forward, int count, string pattern)
@@ -537,16 +588,96 @@ public sealed record VimState
             var from = Clamp(anchor, start.Lines);
             if (from.CompareTo((start.CursorRow, start.CursorCol)) < 0) undoFrom = Place(start, from.Row, from.Col);
         }
+        var region = visual ? s.RegionOfSelection() : null;
         var r = (visual ? (s with { Text = start, PendingKeys = "" }).Visual(cmd)
                         : (s with { Text = start, PendingKeys = "" }).Normal(cmd));
         var next = r.State;
-        if (next.Mode == VimMode.Insert) next = next with { Group = start };
+
+        // What "." will repeat: the command, as data, once it has really changed something (or opened an insert).
+        VimChange? change = null;
+        if (IsChange(cmd, visual) && (next.Mode == VimMode.Insert || !ReferenceEquals(next.Text.Lines, s.Text.Lines)))
+            change = new VimChange(cmd.Op == '\0' ? cmd.Keys : cmd.Op + cmd.Keys, cmd.Count, cmd.HasCount, cmd.Register, [], region);
+
+        if (next.Mode == VimMode.Insert)
+            next = next with { Group = start, PendingChange = change, TypedKeys = System.Collections.Immutable.ImmutableList<KeyMsg>.Empty };
         else
         {
+            if (change is not null) next = next with { LastChange = change };
             next = next.Settle();
             next = next with { Text = next.Text.EndUndoGroup(undoFrom) };
         }
         return r with { State = next };
+    }
+
+    private static bool IsChange(Cmd1 p, bool visual) => visual
+        ? p.Keys is "d" or "x" or "X" or "D" or "c" or "s" or "S" or "C" or "J" or ">" or "<" or "p" or "P"
+        : p.Op is 'd' or 'c' or '>' or '<'
+          || p.Keys is "x" or "X" or "D" or "C" or "s" or "S" or "p" or "P" or "J" or "i" or "a" or "I" or "A" or "o" or "O"
+          || p.Keys.Length == 2 && p.Keys[0] == 'r';
+
+    /// <summary>How big the Visual selection is, in the terms <c>.</c> repeats it by: lines, and characters on the last (or only) one.</summary>
+    private VimRegion? RegionOfSelection()
+    {
+        if (VisualAnchor is not { } anchor) return null;
+        var lines = Text.Lines;
+        var a = Clamp(anchor, lines);
+        Pos cursor = (Text.CursorRow, Text.CursorCol);
+        Pos lo = a.CompareTo(cursor) <= 0 ? a : cursor, hi = a.CompareTo(cursor) <= 0 ? cursor : a;
+        int rows = hi.Row - lo.Row + 1;
+
+        // Clusters from where the selection starts on its last line up to and including the end.
+        int from = rows == 1 ? lo.Col : 0, cols = 1;
+        string line = lines[hi.Row];
+        for (int c = from; c < hi.Col && c < line.Length; c = VimMotion.Next(line, c)) cols++;
+        return new VimRegion(rows, cols, Mode == VimMode.VisualLine);
+    }
+
+    /// <summary>For <c>.</c> on a Visual change: select the same amount of text as before, starting at the cursor.</summary>
+    private VimState SelectRegion(VimRegion region)
+    {
+        var lines = Text.Lines;
+        int row = Text.CursorRow, col = Text.CursorCol;
+        int toRow = Math.Min(row + region.Rows - 1, lines.Count - 1);
+        string line = lines[toRow];
+
+        int toCol = region.Linewise ? VimMotion.OnChar(line, col) : region.Rows == 1 ? col : 0;
+        if (!region.Linewise)
+            for (int i = 1; i < region.Cols && VimMotion.Next(line, toCol) < line.Length; i++) toCol = VimMotion.Next(line, toCol);
+
+        return this with
+        {
+            Mode = region.Linewise ? VimMode.VisualLine : VimMode.Visual,
+            VisualAnchor = (row, col),
+            Text = Place(Text, toRow, VimMotion.OnChar(line, toCol)),
+            Want = null,
+        };
+    }
+
+    /// <summary>
+    /// <c>.</c>: make the last change again where the cursor is. The command goes through the same code
+    /// as when it was typed, then the keys typed in Insert mode, then Esc, all inside the one undo group
+    /// the <c>.</c> itself opened. A count before <c>.</c> replaces the original one, and is kept.
+    /// </summary>
+    private VimResult DotRepeat(Cmd1 dot)
+    {
+        if (LastChange is not { } change) return new(this);
+
+        int count = dot.HasCount ? dot.Count : change.Count;
+        bool hasCount = dot.HasCount || change.HasCount;
+        string text = (change.Register != '\0' ? "\"" + change.Register : "") + (hasCount ? count.ToString() : "") + change.Keys;
+        if (ParseKeys(text, change.Region is not null, out var cmd) != Parse.Complete) return new(this);
+
+        var group = Text;
+        var result = change.Region is { } region ? SelectRegion(region).Visual(cmd) : Normal(cmd);
+        var next = result.State;
+        if (next.Mode == VimMode.Insert)
+        {
+            next = next with { Group = group, TypedKeys = System.Collections.Immutable.ImmutableList<KeyMsg>.Empty };
+            foreach (var key in change.Typed) next = next.InsertKey(key);
+            next = next.InsertKey(new KeyMsg(ConsoleKey.Escape, null));
+        }
+        if (dot.HasCount) next = next with { LastChange = change with { Count = count, HasCount = true } };
+        return result with { State = next };
     }
 
     /// <summary>Move the cursor onto a valid Normal-mode spot: on a character, no selection, anchor in range.</summary>
@@ -593,29 +724,34 @@ public sealed record VimState
                 if (line.Length == 0) return new(this with { Mode = VimMode.Insert });
                 return OperateOn(p, 'c', "l");
 
-            case "i": return new(this with { Mode = VimMode.Insert });
+            case "i": return new(this with { Mode = VimMode.Insert, InsertRepeat = n });
             case "a":
-                return new(this with { Mode = VimMode.Insert, Text = Place(Text, row, VimMotion.Next(line, col)) });
-            case "I": return new(this with { Mode = VimMode.Insert, Text = Place(Text, row, IndentEnd(line)) });
-            case "A": return new(this with { Mode = VimMode.Insert, Text = Place(Text, row, line.Length) });
+                return new(this with { Mode = VimMode.Insert, InsertRepeat = n, Text = Place(Text, row, VimMotion.Next(line, col)) });
+            case "I": return new(this with { Mode = VimMode.Insert, InsertRepeat = n, Text = Place(Text, row, IndentEnd(line)) });
+            case "A": return new(this with { Mode = VimMode.Insert, InsertRepeat = n, Text = Place(Text, row, line.Length) });
             case "o":
             {
                 var t = Place(Text, row, line.Length).SplitLine();
-                return new(WithAutoIndent(this with { Mode = VimMode.Insert, Text = t }, line));
+                return new(WithAutoIndent(this with { Mode = VimMode.Insert, InsertRepeat = n, InsertNewLines = true, Text = t }, line));
             }
             case "O":
             {
                 var t = Place(Text, row, 0).SplitLine();
-                return new(WithAutoIndent(this with { Mode = VimMode.Insert, Text = t.CursorRow == row ? t : Place(t, row, 0) }, line));
+                return new(WithAutoIndent(this with
+                {
+                    Mode = VimMode.Insert, InsertRepeat = n, InsertNewLines = true,
+                    Text = t.CursorRow == row ? t : Place(t, row, 0),
+                }, line));
             }
 
             case "v": return new(this with { Mode = VimMode.Visual, VisualAnchor = (row, col) });
             case "V": return new(this with { Mode = VimMode.VisualLine, VisualAnchor = (row, col) });
             case ":": return new(OpenLine(VimMode.CommandLine, true));
-            case "/": return new(OpenLine(VimMode.Search, true));
-            case "?": return new(OpenLine(VimMode.Search, false));
+            case "/": return new(OpenLine(VimMode.Search, true, n));
+            case "?": return new(OpenLine(VimMode.Search, false, n));
 
             case "p": case "P": return Put(p, after: p.Keys == "p");
+            case ".": return DotRepeat(p);
             case "u": return new(Undo(n));
             case "\u0012": return new(Redo(n));
             case "J": return new(JoinFrom(row, Math.Max(1, n - 1)));
@@ -637,8 +773,8 @@ public sealed record VimState
         return s with { Text = s.Text.Insert(indent), FreshIndentRow = s.Text.CursorRow };
     }
 
-    private VimState OpenLine(VimMode mode, bool forward) =>
-        this with { ReturnMode = Mode, Mode = mode, PromptForward = forward, CommandInput = new() { MaxUndo = 0 } };
+    private VimState OpenLine(VimMode mode, bool forward, int count = 1) =>
+        this with { ReturnMode = Mode, Mode = mode, PromptForward = forward, CommandInput = new() { MaxUndo = 0 }, SearchCount = count };
 
     private VimState Undo(int n)
     {
@@ -1070,8 +1206,8 @@ public sealed record VimState
                 return new(this with { VisualAnchor = (Text.CursorRow, Text.CursorCol), Text = Place(Text, a.Row, a.Col), Want = null });
             }
             case ":": return new(ExitVisual().OpenLine(VimMode.CommandLine, true));
-            case "/": return new(OpenLine(VimMode.Search, true));
-            case "?": return new(OpenLine(VimMode.Search, false));
+            case "/": return new(OpenLine(VimMode.Search, true, n));
+            case "?": return new(OpenLine(VimMode.Search, false, n));
 
             case "iw": case "aw": case "iW": case "aW": case "ip": case "ap":
             case "i(": case "a(": case "i)": case "a)": case "ib": case "ab":
@@ -1079,6 +1215,8 @@ public sealed record VimState
             case "i[": case "a[": case "i]": case "a]": case "i<": case "a<": case "i>": case "a>":
             case "i\"": case "a\"": case "i'": case "a'": case "i`": case "a`":
                 return new(VisualObject(keys[1], keys[0] == 'i', n));
+
+            case "p": case "P": return VisualPut(p, keepRegister: keys == "P");
 
             case "d": case "x": case "y": case "c": case "s":
             case "X": case "D": case "Y": case "C": case "S": case ">": case "<": case "J":
@@ -1150,7 +1288,8 @@ public sealed record VimState
 
     private VimState ExitVisual() => this with { Mode = VimMode.Normal, VisualAnchor = null };
 
-    private VimResult VisualOperate(Cmd1 p, char key, bool lineMode)
+    /// <summary>The Visual selection as a span to act on, ordered, and its two ends.</summary>
+    private (Span Span, Pos Lo, Pos Hi) SelectionSpan(bool linewise)
     {
         var lines = Text.Lines;
         var anchor = Clamp(VisualAnchor ?? (Text.CursorRow, Text.CursorCol), lines);
@@ -1158,18 +1297,19 @@ public sealed record VimState
         Pos a = anchor.CompareTo(cursor) <= 0 ? anchor : cursor;
         Pos b = anchor.CompareTo(cursor) <= 0 ? cursor : anchor;
 
+        if (linewise) return (new Span((a.Row, 0), (b.Row, lines[b.Row].Length), true), a, b);
+
+        // Inclusive of the character under the cursor; on an empty line that includes its line break.
+        Pos end = (b.Row, VimMotion.Next(lines[b.Row], b.Col));
+        if (lines[b.Row].Length == 0 && b.Row < lines.Count - 1) end = (b.Row + 1, 0);
+        return (new Span(a, end, false), a, b);
+    }
+
+    private VimResult VisualOperate(Cmd1 p, char key, bool lineMode)
+    {
         // Capital letters (and J, >, <) always take whole lines.
         bool linewise = lineMode || key is 'X' or 'D' or 'Y' or 'C' or 'S' or '>' or '<' or 'J';
-
-        Span span;
-        if (linewise) span = new((a.Row, 0), (b.Row, lines[b.Row].Length), true);
-        else
-        {
-            // Inclusive of the character under the cursor; on an empty line that includes its line break.
-            Pos end = (b.Row, VimMotion.Next(lines[b.Row], b.Col));
-            if (lines[b.Row].Length == 0 && b.Row < lines.Count - 1) end = (b.Row + 1, 0);
-            span = new(a, end, false);
-        }
+        var (span, a, b) = SelectionSpan(linewise);
 
         var s = ExitVisual();
         if (key == 'J') return new(s.JoinFrom(a.Row, Math.Max(1, b.Row - a.Row)));
@@ -1177,6 +1317,55 @@ public sealed record VimState
 
         char op = key switch { 'd' or 'x' or 'X' or 'D' => 'd', 'y' or 'Y' => 'y', _ => 'c' };
         return s.Apply(p with { Op = op }, span);
+    }
+
+    /// <summary>
+    /// <c>p</c> over a selection: the register's text takes the selection's place. The text that was
+    /// there goes to the unnamed register, as in Vim, so a second <c>p</c> pastes what the first replaced;
+    /// <c>"0p</c> still pastes the last yank, which this leaves alone. <c>P</c> does not touch the register.
+    /// A linewise register over a characterwise selection splits the line around it, and a characterwise one
+    /// over whole lines takes a line of its own.
+    /// </summary>
+    private VimResult VisualPut(Cmd1 p, bool keepRegister)
+    {
+        var reg = p.Register == '0' ? YankRegister : Register;
+        if (reg.Text.Length == 0 && !reg.Linewise)
+            return new(ExitVisual() with { Message = $"E353: Nothing in register {(p.Register == '0' ? "0" : "\"")}" });
+
+        bool lineMode = Mode == VimMode.VisualLine;
+        var lines = Text.Lines;
+        var (span, a, _) = SelectionSpan(lineMode);
+        string taken = lineMode ? RowsText(lines, span.Start.Row, span.End.Row) : Select(Text, span.Start, span.End).SelectedText;
+        var replaced = new VimRegister(taken, lineMode);
+
+        string block = reg.Linewise
+            ? string.Join("\n", Enumerable.Repeat(reg.Text, p.Count))
+            : string.Concat(Enumerable.Repeat(reg.Text, p.Count));
+        var s = ExitVisual();
+
+        TextAreaState t;
+        if (reg.Linewise && !lineMode)
+        {
+            // Whole lines inside a line: it is split, the lines go between the halves.
+            t = Select(Text, span.Start, span.End).Insert("\n" + block + "\n");
+            int first = a.Row + 1;
+            t = Place(t, first, VimMotion.FirstNonBlank(t.Lines[first]));
+        }
+        else if (reg.Linewise)
+        {
+            t = Select(Text, span.Start, span.End).Insert(block);
+            t = Place(t, a.Row, VimMotion.FirstNonBlank(t.Lines[a.Row]));
+        }
+        else
+        {
+            t = Select(Text, span.Start, span.End).Insert(block);
+            t = block.Contains('\n')
+                ? Place(t, a.Row, a.Col)
+                : Place(t, t.CursorRow, VimMotion.Prev(t.CurrentLine, t.CursorCol));
+        }
+
+        ICmd? cmd = SyncClipboard && !keepRegister ? Cmd.SetClipboard(replaced.ClipboardText) : null;
+        return new(s with { Text = t, Want = null, Register = keepRegister ? Register : replaced }, cmd);
     }
 
     // ── Helpers over TextAreaState ────────────────────────────────────────────

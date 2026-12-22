@@ -215,7 +215,8 @@ public class VimStateEdgeTests
         "yy", "yw", "y$", "p", "P", "3p", "yyp", "yyP", "ddp", "J", "3J", "rz", "2rq", ">>", "<<", ">j", "<G", "2>>",
         "diw", "daw", "ciwq<Esc>", "yiw", "diW", "d2aw", "di(", "da(", "ci(x<Esc>", "d2i(", "di{", "da{", "ci{z<Esc>", "di[", "di<",
         "di'", "da\"", "ci\"y<Esc>", "d2i'", "yi`", "dip", "dap", "d2ip", ">ip", "vi(d", "va{y", "viwiwd", "vipd", "vapy", "vi\"c!<Esc>",
-        "d%", "y%", "c%q<Esc>", "d}", "d{", "y}", ">}", "<{", "vld", "vjy", "Vd", "Vj>", "VjJ", "vwc!<Esc>", "vhd", "Vkd", "vjp<Esc>",
+        "d%", "y%", "c%q<Esc>", "d}", "d{", "y}", ">}", "<{", "3ix<Esc>", "2ofoo<Esc>", "3Ay<Esc>", "2Ob<Esc>", ".", "3.", "dw.", "x.", "ciwq<Esc>.", "ox<Esc>.", ">>.", "vld.", "Vjd.", "yiwviwp", "yyVp", "yiwviwP", "viwp<Esc>", "yyvlp", "vi(p<Esc>",
+        "vld", "vjy", "Vd", "Vj>", "VjJ", "vwc!<Esc>", "vhd", "Vkd", "vjp<Esc>", "2/x<CR>", "3?x<CR>", "2/e<CR>",
         "w", "b", "j", "k", "l", "h", "$", "0", "G", "gg", "/x<CR>", "n", ":w<CR>", ":2<CR>", "v<Esc>",
     ];
 

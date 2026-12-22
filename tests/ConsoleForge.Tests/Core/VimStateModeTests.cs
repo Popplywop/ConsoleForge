@@ -25,7 +25,6 @@ public class VimStateModeTests
     [InlineData("|abc", "i<Esc>", "|abc")]
     [InlineData("|", "ix<Esc>", "|x")]
     [InlineData("|", "i<Esc>", "|")]
-    [InlineData("|abc", "ix<Esc>.", "|xabc")]               // . is swallowed
     public void InsertSessions(string before, string keys, string after) => Check(before, keys, after);
 
     [Fact]
