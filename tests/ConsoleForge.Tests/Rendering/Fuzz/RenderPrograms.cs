@@ -125,6 +125,11 @@ internal static class RenderPrograms
                   from look in Look()
                   from fit in OneIn(3)
                   select (Node)new Box(title, body, look, fit);
+        var tabs = from labels in Gen.ListOf(TextOf(4), 1).SelectMany(first => Gen.Choose(0, 3).SelectMany(n => Gen.ListOf(TextOf(4), n).Select(rest => first.Concat(rest).ToArray())))
+                   from body in child
+                   from active in Gen.Choose(0, 4)
+                   from focused in OneIn(3)
+                   select (Node)new TabBar(labels, body, active, focused);
         var stack = from direction in Direction()
                     from nodes in children
                     from look in Look()
@@ -139,7 +144,7 @@ internal static class RenderPrograms
                      from height in Gen.Choose(0, 5)
                      from backdrop in OneIn(4)
                      select (Node)new Dialog(body, width, height, backdrop);
-        return Gen.Frequency((2, leaf), (2, box), (4, stack), (3, layers), (1, dialog));
+        return Gen.Frequency((2, leaf), (2, box), (2, tabs), (4, stack), (3, layers), (1, dialog));
     }
 
     // A panel is a container of something: the cache only serves composites.
@@ -257,6 +262,8 @@ internal static class RenderPrograms
                          .. (e.Anchor is { } a ? [e with { Anchor = null }, .. Lower(a).Select(x => e with { Anchor = x })] : Array.Empty<Node>())],
             Box b => [.. Shorter(b.Title).Select(t => b with { Title = t }),
                       .. Lower(b.Look).Select(l => b with { Look = l })],
+            TabBar t => [.. Lower(t.Active).Select(a => t with { Active = a }),
+                         .. (t.Focused ? [t with { Focused = false }] : Array.Empty<Node>())],
             Stack s => [.. Without(s.Nodes).Select(n => s with { Nodes = n }),
                         .. Lower(s.Look).Select(l => s with { Look = l }),
                         .. Lower(s.Scroll).Select(o => s with { Scroll = o }),

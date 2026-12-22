@@ -1,5 +1,7 @@
 using ConsoleForge.Core;
+using ConsoleForge.Layout;
 using ConsoleForge.Widgets;
+using ConsoleForge.Styling;
 
 namespace ConsoleForge.Tests.Widgets;
 
@@ -162,5 +164,92 @@ public class TabsTests
         var box = new BorderBox(title: "Panel", body: tabs);
         var ex = Record.Exception(() => ViewDescriptor.From(box, width: 40, height: 10));
         Assert.Null(ex);
+    }
+}
+/// <summary>
+/// <see cref="Tabs"/> as a single-body widget: layout, focus, hit-testing and region
+/// reporting must reach the body, and agree with where Render draws it.
+/// </summary>
+public class TabsBodyLayoutTests
+{
+    private sealed record RegionProbe : IWidget
+    {
+        public Style Style => Style.Default;
+        public SizeConstraint Width => SizeConstraint.Flex(1);
+        public SizeConstraint Height => SizeConstraint.Flex(1);
+        public Region? Rendered { get; private set; }
+        public void Render(IRenderContext ctx) => Rendered = ctx.Region;
+    }
+
+    private static Tabs TabsWith(IWidget body, string? key = "tabs") =>
+        new(["One", "Two"], 0, body) { FocusKey = key };
+
+    [Fact]
+    public void Body_IsAllocatedBelowTheTabBar()
+    {
+        var table = new Table([new TableColumn("a", 4)], [["x"]]) { FocusKey = "grid" };
+        var root = TabsWith(table);
+        var layout = LayoutEngine.Resolve(root, 30, 10);
+
+        Assert.Equal(new Region(0, 1, 30, 9), layout.GetRegion(table));
+    }
+
+    [Fact]
+    public void KeyedBodyWidgets_AreReportedWithTheirRegion()
+    {
+        var list = new List(["a", "b"]) { FocusKey = "items" };
+        var root = new Container(Axis.Vertical, [
+            new TextBlock("header") { Height = SizeConstraint.Fixed(2) },
+            TabsWith(list),
+        ]);
+        var posted = new List<IMsg>();
+        new RegionReporter().Report(root, LayoutEngine.Resolve(root, 30, 10), posted.Add);
+
+        Assert.Contains(new RegionChangedMsg("items", new Region(0, 3, 30, 7)), posted.OfType<RegionChangedMsg>());
+    }
+
+    [Fact]
+    public void BodyFocusables_FollowTheTabsInFocusOrder()
+    {
+        var input = new TextInput { FocusKey = "name" };
+        var root = TabsWith(input);
+
+        Assert.Equal<string>(["tabs", "name"], FocusManager.CollectFocusKeys(root));
+    }
+
+    [Fact]
+    public void ClickInBody_FocusesTheBodyWidget_ClickOnBarFocusesTabs()
+    {
+        var input = new TextInput { FocusKey = "name" };
+        var root = TabsWith(input);
+        var layout = LayoutEngine.Resolve(root, 30, 10);
+
+        Assert.Same(input, FocusManager.FindFocusableAt(root, layout, col: 5, row: 4));
+        Assert.Same(root, FocusManager.FindFocusableAt(root, layout, col: 5, row: 0));
+    }
+
+    [Fact]
+    public void LayoutRegion_EqualsTheRegionRenderDraws()
+    {
+        var probe = new RegionProbe();
+        var root = new Container(Axis.Vertical, [
+            new TextBlock("header") { Height = SizeConstraint.Fixed(2) },
+            TabsWith(probe),
+        ]);
+        var layout = LayoutEngine.Resolve(root, 30, 10);
+        var ctx = new RenderContext(new Region(0, 0, 30, 10), Theme.Dark, ColorProfile.TrueColor, layout);
+        root.Render(ctx);
+
+        Assert.NotNull(probe.Rendered);
+        Assert.Equal(layout.GetRegion(probe), probe.Rendered);
+    }
+
+    [Fact]
+    public void ComputeBodyRegion_IsOneRowShorterAndNeverNegative()
+    {
+        var tabs = TabsWith(new RegionProbe());
+
+        Assert.Equal(new Region(2, 4, 20, 5), tabs.ComputeBodyRegion(new Region(2, 3, 20, 6)));
+        Assert.Equal(new Region(2, 4, 20, 0), tabs.ComputeBodyRegion(new Region(2, 3, 20, 1)));
     }
 }

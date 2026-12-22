@@ -22,7 +22,7 @@ namespace ConsoleForge.Widgets;
 /// Tab switching does <em>not</em> move keyboard focus to the body — the model
 /// controls focus assignment independently.
 /// </remarks>
-public sealed record Tabs : IFocusable
+public sealed record Tabs : IFocusable, ISingleBodyWidget
 {
     // ── IFocusable ───────────────────────────────────────────────────────────
     /// <inheritdoc/>
@@ -120,6 +120,17 @@ public sealed record Tabs : IFocusable
         return next == ActiveIndex ? (this, null) : (this with { ActiveIndex = next }, null);
     }
 
+    // ── ISingleBodyWidget ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The area below the tab bar: <paramref name="outer"/> without its first row. The one
+    /// place that rectangle is worked out, so <see cref="Render"/> draws the body exactly
+    /// where layout, focus, hit-testing and <see cref="RegionChangedMsg"/> think it is.
+    /// A region of one row or less leaves the body no height, and Render skips it.
+    /// </summary>
+    public Region ComputeBodyRegion(Region outer) =>
+        new(outer.Col, outer.Row + 1, outer.Width, Math.Max(0, outer.Height - 1));
+
     // ── Render ───────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -166,13 +177,7 @@ public sealed record Tabs : IFocusable
         // ── Body area ─────────────────────────────────────────────────────────
         if (Body is not null && region.Height > 1)
         {
-            var bodyRegion = new Region(
-                region.Col,
-                region.Row + 1,
-                region.Width,
-                region.Height - 1);
-
-            var sub = new SubRenderContext(ctx, bodyRegion);
+            var sub = new SubRenderContext(ctx, ComputeBodyRegion(region));
             Body.Render(sub);
         }
     }

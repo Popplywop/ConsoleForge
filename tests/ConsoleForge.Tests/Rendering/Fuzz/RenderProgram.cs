@@ -288,6 +288,20 @@ internal sealed record Press(string Label, bool Focused = false, int Look = 0, b
         $"new Press({Code.String(Label)}, {Code.Bool(Focused)}, {Look}, {Code.Bool(Fit)})";
 }
 
+/// <param name="Active">Index of the highlighted label, taken modulo the label count.</param>
+internal sealed record TabBar(string[] Labels, Node Body, int Active = 0, bool Focused = false) : Node
+{
+    public override IReadOnlyList<Node> Children => [Body];
+
+    public override Node WithChildren(Node[] children) => this with { Body = children[0] };
+
+    public override IWidget Build(IReadOnlyList<IWidget> panels) =>
+        new Tabs(Labels, Labels.Length == 0 ? 0 : Active % Labels.Length, Body.Build(panels)) { HasFocus = Focused };
+
+    public override string ToString() =>
+        $"new TabBar([{string.Join(", ", Labels.Select(Code.String))}], {Body}, {Active}, {Code.Bool(Focused)})";
+}
+
 /// <param name="Fit">Sized to its content instead of sharing the free space.</param>
 internal sealed record Box(string Title, Node Body, int Look = 0, bool Fit = false) : Node
 {

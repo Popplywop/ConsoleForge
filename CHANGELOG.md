@@ -155,6 +155,13 @@ marked **Breaking**.
 
 ### Fixed
 
+- A widget in `Tabs.Body` was invisible to layout: `Tabs` drew its body but did not implement
+  `ISingleBodyWidget`, so a keyed `Table`, `List`, `TextArea` or `TextInput` there got no
+  `RegionChangedMsg`, no place in the Tab order and no click focus (found building Kiln).
+  `Tabs` now implements it, and `ComputeBodyRegion` (the area under the tab bar) is the one
+  place the body's rectangle is worked out, for `Render` and for layout alike. A `Tabs` is also
+  a composite the widget cache can reuse, so an unchanged frame allocates 64 bytes where it
+  allocated 896. A body under a one-row `Tabs` is laid out with no height and not drawn.
 - A click on a focusable with no `FocusKey` was swallowed: `FocusManager.FindFocusableAt`
   returned it, `App` found no key to request focus for, and the keyed widget beneath it (in a
   `ZStack`, say) never got the click. A keyless focusable is no focus target and is now skipped,

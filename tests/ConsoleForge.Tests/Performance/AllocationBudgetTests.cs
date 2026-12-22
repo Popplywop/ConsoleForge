@@ -82,6 +82,29 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void TabsFrame_WithKeyedBody_StaysWithinBudget()
+    {
+        // Tabs sizes its body through ComputeBodyRegion, shared with layout; that must not
+        // cost a frame anything over drawing the bar and the body. Measured 896 bytes before the
+        // body joined layout and 64 after: Tabs is now a composite the widget cache can reuse.
+        var root = new Container(Axis.Vertical,
+        [
+            new TextBlock("header") { Height = SizeConstraint.Fixed(1) },
+            new Tabs(["One", "Two", "Three"], 1, new List(["a", "b", "c"]) { FocusKey = "items" }) { FocusKey = "tabs" },
+        ]);
+        var ctx = Primed(root);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            root.Render(ctx);
+            ctx.ToAnsiFrame();
+        });
+
+        AssertUnder(512, perFrame, "Tabs with a List body, nothing changed");
+    }
+
+    [Fact]
     public void EmittingAFrame_ReusesItsBuilder()
     {
         // The builder a frame's ANSI is assembled in was a new one every frame, sized for
