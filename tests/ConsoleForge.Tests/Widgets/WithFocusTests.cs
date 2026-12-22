@@ -9,13 +9,14 @@ namespace ConsoleForge.Tests.Widgets;
 /// </summary>
 public class WithFocusTests
 {
-    public static TheoryData<string> Widgets => ["TextInput", "TextArea", "List", "Checkbox", "Tabs", "Button"];
+    public static TheoryData<string> Widgets => ["TextInput", "TextArea", "List", "Table", "Checkbox", "Tabs", "Button"];
 
     private static IFocusable Make(string name) => name switch
     {
         "TextInput" => new TextInput("v"),
         "TextArea"  => new TextArea(["v"]),
         "List"      => new List(["a", "b"], 1),
+        "Table"     => new Table([new TableColumn("A", 4)], [["x"]], 0) { SelectedColumn = 0 },
         "Checkbox"  => new Checkbox("v", true),
         "Tabs"      => new Tabs(["a", "b"], 1),
         "Button"    => new Button("v", new ConsoleForge.Core.QuitMsg()),

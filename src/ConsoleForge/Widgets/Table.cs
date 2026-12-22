@@ -50,9 +50,33 @@ public sealed record TableColumn(string Header, int Width = 0, Style? Style = nu
 /// a model holds a <see cref="TableState"/> to keep all four consistent and builds the widget
 /// from it with <see cref="Table(IReadOnlyList{TableColumn}, IReadOnlyList{IReadOnlyList{string}}, TableState, Style?, Style?, int, int)"/>.
 /// The widget draws; keys go to <see cref="TableState.HandleKey"/>.
+/// <para>
+/// A table is a focus target only once it has a <see cref="FocusKey"/>; without one it is
+/// drawn, laid out and clicked exactly as before. With one it joins the Tab order, takes a
+/// click, and the framework sends a <see cref="RegionChangedMsg"/> for its key — the region
+/// <em>including</em> the header row — so a model need not work out the grid's size from the
+/// window and its own chrome:
+/// </para>
+/// <code>
+/// RegionChangedMsg { Key: "grid" } r =>
+///     (this with { Grid = Grid.WithViewport(r.Region.Height - 1, r.Region.Width) }, null),
+/// // View: Focus.Bind(new Table(Columns, Rows, Grid), "grid")
+/// </code>
 /// </remarks>
-public sealed record Table : IWidget
+public sealed record Table : IFocusable
 {
+    // ── IFocusable ───────────────────────────────────────────────────────────
+    /// <inheritdoc/>
+    public bool HasFocus { get; init; }
+
+    /// <summary>
+    /// Opt-in focus key. Null, the default, leaves the table out of the focus order, out of
+    /// click-to-focus and out of <see cref="RegionChangedMsg"/> reporting, and its look
+    /// unchanged. Set it to make the table focusable; while it has focus the selected row is
+    /// drawn over <see cref="Theme.FocusedStyle"/> as a <see cref="List"/>'s is.
+    /// </summary>
+    public string? FocusKey { get; init; }
+
     // ── Render-cache constants ────────────────────────────────────────────────
 
     // Columns beyond this threshold fall back to a rented array instead of stackalloc.
@@ -213,6 +237,58 @@ public sealed record Table : IWidget
         ColumnOffset   = state.ColumnOffset;
     }
 
+    /// <inheritdoc/>
+    public IFocusable WithFocus(string key, bool hasFocus) =>
+        HasFocus == hasFocus && string.Equals(FocusKey, key, StringComparison.Ordinal)
+            ? this
+            : this with { FocusKey = key, HasFocus = hasFocus };
+
+    // ── Key handling ─────────────────────────────────────────────────────────
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Navigation lives in <see cref="TableState"/>; this builds one from the widget's own
+    /// selection and scroll, hands it the key, and carries the result back, so a model that
+    /// keeps its own <see cref="TableState"/> and one that stores the widget behave
+    /// identically. Returns this same instance and no command when the key moves nothing.
+    /// With no row selected (<see cref="SelectedIndex"/> -1), Up or Down selects the first row;
+    /// with no cell cursor (<see cref="SelectedColumn"/> -1), Left, Right, Home and End do nothing.
+    /// <para>
+    /// The widget has no viewport to hand over — it learns its region only at render time —
+    /// so PageUp and PageDown do nothing here, and a row moved to may be below the
+    /// viewport until the model scrolls it with <see cref="ComputeScrollOffset"/>. A model
+    /// holding a <see cref="TableState"/> and giving it the key's region
+    /// (<see cref="RegionChangedMsg"/> into <see cref="TableState.WithViewport"/>) gets both.
+    /// </para>
+    /// </remarks>
+    public (IFocusable Next, ICmd? Cmd) Update(KeyMsg key)
+    {
+        var before = new TableState(RowCount, Columns.Count, SelectedIndex, SelectedColumn, ScrollOffset, ColumnOffset);
+
+        // A table that never chose a cell cursor (SelectedColumn -1) keeps drawing none: the
+        // state clamps -1 to column 0, so its column moves are not carried across.
+        bool cells = SelectedColumn >= 0;
+
+        // With no selection (-1) the state starts from row 0, so a Down would skip to row 1.
+        // The first vertical key selects the first row instead.
+        if (SelectedIndex < 0 && !before.IsEmpty
+            && key is { Key: ConsoleKey.UpArrow or ConsoleKey.DownArrow, Ctrl: false, Alt: false })
+        {
+            return (this with { SelectedIndex = 0, ScrollOffset = before.ScrollOffset }, null);
+        }
+
+        var after = before.HandleKey(key);
+        if (ReferenceEquals(after, before)) return (this, null);
+
+        var next = this with
+        {
+            SelectedIndex = after.SelectedIndex,
+            ScrollOffset = after.ScrollOffset,
+            SelectedColumn = cells ? after.SelectedColumn : SelectedColumn,
+            ColumnOffset = cells ? after.ColumnOffset : ColumnOffset,
+        };
+        return (next == this ? this : next, null);
+    }
+
     // ── Render ───────────────────────────────────────────────────────────────
     /// <summary>
     /// Renders the header row, separator line, and data rows into <paramref name="ctx"/>'s
@@ -228,7 +304,10 @@ public sealed record Table : IWidget
         var colCount = Columns.Count;
         var effectiveHeader   = HeaderStyle.Inherit(ctx.Theme.BaseStyle);
         var effectiveRow      = RowStyle.Inherit(ctx.Theme.BaseStyle);
-        var effectiveSelected = SelectedRowStyle.Inherit(ctx.Theme.BaseStyle);
+        // Only a keyed table is a focus target, so a keyless one never takes the focused
+        // look: it draws as it did before it could be focused.
+        var effectiveSelected = SelectedRowStyle.Inherit(
+            FocusKey is not null && HasFocus ? ctx.Theme.FocusedStyle : ctx.Theme.BaseStyle);
         var effectiveCell     = SelectedCellStyle.Inherit(effectiveSelected);
 
         int renderRow = region.Row;

@@ -198,7 +198,7 @@ internal sealed record Items(string[] Values, int Selected = 0, int Scroll = 0, 
 /// the right edge, or a wide glyph meets a column boundary, is what this reaches.
 /// </summary>
 internal sealed record Grid(int[] Widths, string[] Cells, int Selected, int SelectedColumn,
-    int ColumnOffset, int Scroll, bool Separator, int Look = 0) : Node
+    int ColumnOffset, int Scroll, bool Separator, int Look = 0, bool Focused = false) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels)
     {
@@ -211,12 +211,15 @@ internal sealed record Grid(int[] Widths, string[] Cells, int Selected, int Sele
             SelectedColumn = SelectedColumn,
             ColumnOffset = ColumnOffset,
             Separator = Separator ? '|' : '\0',
+            // A key is what makes HasFocus mean anything to a Table.
+            FocusKey = Focused ? "grid" : null,
+            HasFocus = Focused,
         };
     }
 
     public override string ToString() =>
         $"new Grid([{string.Join(", ", Widths)}], [{string.Join(", ", Cells.Select(Code.String))}], " +
-        $"{Selected}, {SelectedColumn}, {ColumnOffset}, {Scroll}, {Code.Bool(Separator)}, {Look})";
+        $"{Selected}, {SelectedColumn}, {ColumnOffset}, {Scroll}, {Code.Bool(Separator)}, {Look}, {Code.Bool(Focused)})";
 }
 
 /// <summary>A focused text input, which places the terminal cursor, with a selection when <paramref name="Anchor"/> is set.</summary>

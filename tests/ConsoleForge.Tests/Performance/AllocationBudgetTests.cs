@@ -136,6 +136,45 @@ public class AllocationBudgetTests
         AssertUnder(baseline + 512, measured, $"auto-width scrolled table (fixed-width baseline {baseline})");
     }
 
+    private static long TableFrame(Table table)
+    {
+        var ctx = Primed(table, 80, 22);
+        return AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            table.Render(ctx);
+        });
+    }
+
+    private static Table KeylessTable()
+    {
+        var rows = Enumerable.Range(0, 200)
+            .Select(r => (IReadOnlyList<string>)[.. Enumerable.Range(0, 6).Select(c => $"{r:D3}.{c}")])
+            .ToArray();
+        return new Table([.. Enumerable.Range(0, 6).Select(c => new TableColumn($"h{c}", 10))], rows, selectedIndex: 3)
+        {
+            SelectedColumn = 2,
+        };
+    }
+
+    [Fact]
+    public void KeylessTable_FrameAllocatesNoMoreThanBeforeTableWasFocusable()
+    {
+        // Table gained IFocusable, opt-in through FocusKey. A table that never sets one must
+        // cost what it did: the focus check in Render is two field reads, no allocation.
+        // The budget is the 5,280 bytes the frame measured on the commit before Table became focusable.
+        AssertUnder(5280, TableFrame(KeylessTable()), "keyless table");
+    }
+
+    [Fact]
+    public void FocusedTable_FrameAllocatesNoMoreThanAKeylessOne()
+    {
+        long keyless = TableFrame(KeylessTable());
+        long focused = TableFrame(KeylessTable() with { FocusKey = "grid", HasFocus = true });
+
+        AssertUnder(keyless, focused, "focused table");
+    }
+
     [Fact]
     public void OneLineTextBlock_RendersWithoutAllocating()
     {
