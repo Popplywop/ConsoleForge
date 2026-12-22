@@ -55,8 +55,9 @@ namespace ConsoleForge.Widgets;
 /// focused while the popup is in the tree.</para>
 /// <para><b>Pointer</b> — the popup covers only its placed region: a click there reaches
 /// nothing beneath it, a click anywhere else goes to the layers below as if the popup
-/// were not there. <see cref="List"/> has no mouse handling of its own, so choosing an item
-/// by click is up to the model.</para>
+/// were not there. A keyed <see cref="List"/> in the body is focused and reported by its
+/// region like any other, and <see cref="ListState.HandleMouse"/> turns the click into a
+/// selection, so choosing an item by click is a line in the model's <c>Update</c>.</para>
 /// <para><b>Cache</b> — a popup is drawn afresh every frame, and a keyed one keeps any
 /// panel around it out of the widget cache too, since where it goes depends on a widget
 /// the cache does not watch. A keyed popup in a stored panel therefore costs that panel's

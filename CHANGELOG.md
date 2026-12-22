@@ -11,6 +11,12 @@ marked **Breaking**.
 
 ### Added
 
+- `ListState.HandleMouse(mouse, region)` and `RowAt(mouse, region)`: click a row to select it, and
+  the wheel moves the selection three rows (`ListState.WheelRows`), so a list in a `Popup` can be
+  clicked (found building Kiln, whose autocomplete ignored the mouse). It is a reducer, not widget
+  behaviour: no `IFocusable` takes a mouse event, so the model passes the `MouseMsg` and the region
+  from `RegionChangedMsg` through, as it does keys. A test pins that a keyed `List` in a `Popup`
+  is found by hit-testing, reported by its region, and not shadowed by the editor beneath.
 - `TreeNode.StyledDetail` and `Tree.MinLabelWidth`: a detail can have a style per span (a cost
   in the warning colour; `TreeNode.DetailText` is its plain text), and a narrow row now cuts the
   label before the detail. The label keeps `MinLabelWidth` columns (default 8, or its own width if
