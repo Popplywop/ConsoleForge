@@ -528,7 +528,7 @@ public sealed record TextAreaState
     /// any typing run, so the first edit of the group cannot be folded into an earlier step, and
     /// return the state to keep. Edit the returned state as usual, then pass it to
     /// <see cref="EndUndoGroup"/> together with the state you ended up with. This is how a
-    /// reducer built on this one makes a whole command, or a
+    /// reducer built on this one (such as <see cref="VimState"/>) makes a whole command, or a
     /// whole stay in insert mode, undo as one.
     /// </summary>
     /// <returns>This instance when no run is open, as it is until the first edit.</returns>
