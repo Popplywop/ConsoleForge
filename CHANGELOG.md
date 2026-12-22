@@ -23,6 +23,26 @@ marked **Breaking**.
   The widgets hold no state, so `TextInput` and `TextArea` do not undo by themselves: keep the
   state in the model. An app that binds Ctrl+Z to `Cmd.Suspend` and also forwards keys to an
   editor now has both happen; handle it before the editor.
+- `VimState`, Vim-style modal editing as a pure reducer over `TextAreaState`, so any app with a
+  text area can have it and no widget owns state. Modes: Normal, Insert, Visual (`v`), Visual line
+  (`V`), the `:` line and the `/` `?` search line. Motions `h j k l w b e W B E 0 ^ $ gg G f F t T ; , n N`
+  with counts (`5G`, `d2w`, `2dd`); operators `d c y > <` with motions, doubled for lines, or on a
+  selection; `x X D C s S Y p P u r J i a I A o O` and Ctrl+R. The unnamed register and the yank
+  register (`"0p`), characterwise and linewise. Search is literal, wraps, and ignores case unless the
+  pattern has a capital. In Normal mode the cursor stays on a character, columns step by grapheme
+  cluster and up and down remember the display column. `HandleKey` returns a `VimResult(State, Cmd, Ex)`:
+  a `Cmd.SetClipboard` for yanked and deleted text when `SyncClipboard` is on, and a `VimExCommand`
+  (`Write`, `Quit`, `WriteQuit` or `Unknown`, with `Name`, `Args`, `Force` and the whole `Text`) when
+  Enter ends a `:` line, which the app carries out. `Mode`, `Label`, `PendingKeys`, `Prompt`,
+  `CommandLine`, `Message`, `CursorShape` (block in Normal, bar in Insert, for `TextArea.CursorShape`)
+  and `DisplayText` (the Visual selection drawn in) are there for a status bar and the widget. Out for
+  now: named registers, macros, text objects, `.`, counts on inserts, ranges and regular expressions,
+  `%`, `{` `}`, marks, `~`. The Gallery's TextArea page switches to it with F2.
+- `TextAreaState.BeginUndoGroup()` and `EndUndoGroup(begun)`: fold the edits made between them into
+  one undo step, restoring the text and cursor `begun` had, so a reducer that makes several edits
+  for one action (a join, an indent, a change and the text typed after it) undoes in one Ctrl+Z.
+  `VimState` uses them for each Normal-mode command and each stay in insert mode. A group that
+  makes more edits than `MaxUndo` keeps only itself.
 - `TextInput.MaskChar`, which draws one mask character per grapheme instead of the text, for
   password fields (found building Kiln, a SQL Server TUI). `Value` still holds the real text;
   the cursor, selection and sideways scroll count mask columns, so a wide glyph or an emoji is

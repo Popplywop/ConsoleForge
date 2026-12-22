@@ -544,7 +544,9 @@ public sealed record TextAreaState
     /// <remarks>
     /// The step costs what a single edit does, the changed span and not the document, though finding
     /// that span compares every line by reference once. Undoing inside a group is allowed but only
-    /// the net number of steps added is merged, so undo and redo belong outside one.
+    /// the net number of steps added is merged, so undo and redo belong outside one. A group that
+    /// records more steps than <see cref="MaxUndo"/> has already pushed the oldest out by the time it
+    /// ends, so it leaves one step and no older history.
     /// </remarks>
     /// <param name="begun">The value <see cref="BeginUndoGroup"/> returned, or a later state of the same document.</param>
     public TextAreaState EndUndoGroup(TextAreaState? begun)
