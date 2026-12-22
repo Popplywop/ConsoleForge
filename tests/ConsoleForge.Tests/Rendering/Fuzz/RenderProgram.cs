@@ -256,7 +256,17 @@ internal sealed record Outline(Entry[] Entries, int Selected, int Scroll, bool G
                 kids.Add(Make(i, out i));
             }
             next = i;
-            return new TreeNode($"n{at}", nodes[at].Label) { Detail = nodes[at].Detail.Length == 0 ? null : nodes[at].Detail, Children = kids };
+            var detail = nodes[at].Detail;
+            // Alternate rows draw their detail styled, so the cut-with-ellipsis rule runs over spans too.
+            var styled = nodes[at].Depth % 2 == 0 && detail.Length > 1
+                ? StyledText.Of(detail[..1], new StyledSpan(detail[1..], Style.Default.Bold(true)))
+                : null;
+            return new TreeNode($"n{at}", nodes[at].Label)
+            {
+                Detail = detail.Length == 0 ? null : detail,
+                StyledDetail = styled,
+                Children = kids,
+            };
         }
 
         var roots = new List<TreeNode>();

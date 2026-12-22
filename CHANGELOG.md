@@ -11,6 +11,13 @@ marked **Breaking**.
 
 ### Added
 
+- `TreeNode.StyledDetail` and `Tree.MinLabelWidth`: a detail can have a style per span (a cost
+  in the warning colour; `TreeNode.DetailText` is its plain text), and a narrow row now cuts the
+  label before the detail. The label keeps `MinLabelWidth` columns (default 8, or its own width if
+  less); the detail shows whole while it fits beside that and is cut with `…` only after. Found
+  building Kiln, where a cost column read `121,3…`. **Behaviour change:** the detail used to be
+  capped at half the row; it now takes what the label's floor leaves, so a row with a long detail
+  and a short label shows more of the detail. Allocations of the tree frame are unchanged.
 - `TextBlock.WordWrap`, opt in: lines break at spaces instead of mid-word, the spaces at a break are
   dropped, an indent on a line's first row is kept, and a word wider than the line is still broken
   between characters (found building Kiln, whose explanations hard-wrapped inside words). One function,

@@ -195,7 +195,10 @@ new Tree(Roots, Nav) { FocusKey = "explorer" }    // Guides = false indents with
 
 A row reads `▸ ▤ Orders          12 000`: the glyph (`▾` open, `▸` closed, blank for a leaf), the
 icon, the label cut with `…` when it does not fit, and the detail against the right edge, which
-keeps its width while the label gives way. Guides (`│ ├─ └─`) join a node to its parent. The
+keeps its width while the label gives way, down to `MinLabelWidth` columns (8) before the detail
+is cut as well. `StyledDetail` takes a `StyledText` where `Detail` takes a string, so a cost can
+be coloured: `new TreeNode("scan", "Scan") { StyledDetail = StyledText.Of(new StyledSpan("87%", warn)) }`.
+Guides (`│ ├─ └─`) join a node to its parent. The
 selected row is reversed, over the theme's `FocusedStyle` while the tree has focus. The tree does
 not respond to the mouse.
 
