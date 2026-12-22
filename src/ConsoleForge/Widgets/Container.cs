@@ -115,7 +115,7 @@ public sealed record Container : IWidget, IContainer, IMeasurable, IScrollableCo
     [System.Runtime.CompilerServices.MethodImpl(
         System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static bool IsComposite(IWidget w) =>
-        w is IContainer or ISingleBodyWidget or ILayeredContainer;
+        w is not Popup && w is IContainer or ISingleBodyWidget or ILayeredContainer;
 
     /// <inheritdoc cref="IMeasurable.Measure"/>
     /// <remarks>
