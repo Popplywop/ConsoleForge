@@ -702,6 +702,9 @@ public static class TextUtils
 
                 int end = line.Length;
                 if (inRun && runStart >= 0 && col > width) { end = runStart; col = colAtRun; }
+                // Nothing but spaces from start to the end of the line: keep what fits. A space
+                // is one column, so the first `width` of them are exactly the row.
+                else if (inRun && runStart < 0 && col > width) { end = start + width; col = width; }
                 if (Emit(lineStart + start, lineStart + end, Math.Min(col, width))) { widestLine = widest; return count; }
             }
 

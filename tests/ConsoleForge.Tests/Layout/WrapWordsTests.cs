@@ -25,6 +25,8 @@ public class WrapWordsTests
     [InlineData("日本語 日本", 6, new[] { "日本語", "日本" })]
     [InlineData("日本語日本", 4, new[] { "日本", "語日", "本" })]
     [InlineData("trailing   ", 8, new[] { "trailing" })]
+    [InlineData("   ", 2, new[] { "  " })]
+    [InlineData("ab\n     ", 3, new[] { "ab", "   " })]
     public void Breaks_where_expected(string text, int width, string[] expected) =>
         Assert.Equal(expected, Lines(text, width));
 
