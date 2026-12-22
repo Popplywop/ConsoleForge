@@ -1,6 +1,8 @@
 using BenchmarkDotNet.Attributes;
+using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
+using ConsoleForge.Terminal;
 using ConsoleForge.Widgets;
 
 /// <summary>
