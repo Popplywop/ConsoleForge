@@ -102,10 +102,11 @@ public sealed class RenderContext : IRenderContext
     private struct PendingRender
     {
         public IWidget Widget;
+        // SeqStart is negative (its complement) once a Dim ran inside this render: its
+        // cells then depend on what was beneath, which the cache does not see change, so
+        // it is registered as never served. Folded into the field rather than a flag of
+        // its own, which would pad every entry of the array a frame allocates.
         public int SeqStart, RawStart;
-        // Set when a Dim ran inside this render: its cells then depend on what was beneath,
-        // which the cache does not see change. Registered as never served.
-        public bool ReadsBeneath;
     }
 
     // Widget render cache: flat arrays for widget→entry map from previous frame.
@@ -266,7 +267,8 @@ public sealed class RenderContext : IRenderContext
         // What is drawn here now depends on what was beneath, so a widget that is part way
         // through rendering cannot be replayed from its cells: they would keep the dim of
         // content that has since changed. Everything open around this call is marked.
-        for (int i = 0; i < _pendingCount; i++) _pending![i].ReadsBeneath = true;
+        for (int i = 0; i < _pendingCount; i++)
+            if (_pending![i].SeqStart >= 0) _pending[i].SeqStart = ~_pending[i].SeqStart;
 
         for (int row = r.Row; row < r.Row + r.Height; row++)
         {
@@ -548,8 +550,8 @@ public sealed class RenderContext : IRenderContext
             {
                 if (!ReferenceEquals(_pending[i].Widget, widget)) continue;
                 seqStart = _pending[i].SeqStart;
+                if (seqStart < 0) { readsBeneath = true; seqStart = ~seqStart; }
                 rawStart = _pending[i].RawStart;
-                readsBeneath = _pending[i].ReadsBeneath;
                 _pending[i] = default;
                 _pendingCount = i;
                 break;

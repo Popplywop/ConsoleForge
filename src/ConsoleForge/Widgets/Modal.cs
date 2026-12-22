@@ -216,8 +216,9 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
 
         // ── Dialog box ────────────────────────────────────────────────────────
         var effectiveStyle = Style.Inherit(ctx.Theme.BorderStyle);
-        var box = new BorderBox(Title, Body, effectiveStyle);
-        box.Render(dialogCtx);
+        if (!BorderBox.DrawFrame(dialogCtx, effectiveStyle, out var borderStyle)) return;
+        BorderBox.DrawPlainTitle(dialogCtx, Title, borderStyle);
+        BorderBox.RenderBody(dialogCtx, Body);
     }
 }
 

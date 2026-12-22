@@ -119,12 +119,28 @@ public sealed record BorderBox : IWidget, ISingleBodyWidget, IMeasurable
     /// <inheritdoc/>
     public void Render(IRenderContext ctx)
     {
-        var effectiveStyle = Style.Inherit(ctx.Theme.BorderStyle);
+        if (!DrawFrame(ctx, Style, out var borderStyle)) return;
+
+        if (HasEdgeText)
+            RenderEdges(ctx, ctx.Region, borderStyle);
+
+        RenderBody(ctx, Body);
+    }
+
+    /// <summary>
+    /// Draws the border into <paramref name="ctx"/>'s region and reports the style it used,
+    /// which edge text takes as its base. False when the region is too small for a border.
+    /// Shared with <see cref="Modal"/>, which draws its dialog frame without building a
+    /// BorderBox for every frame.
+    /// </summary>
+    internal static bool DrawFrame(IRenderContext ctx, Style style, out Style borderStyle)
+    {
+        var effectiveStyle = style.Inherit(ctx.Theme.BorderStyle);
         var region = ctx.Region;
-        if (region.Width < 2 || region.Height < 2) return;
+        borderStyle = Style.Default;
+        if (region.Width < 2 || region.Height < 2) return false;
 
         var border = effectiveStyle.HasBorder ? effectiveStyle.BorderChars : Borders.Normal;
-        var borderStyle = Style.Default;
         if (effectiveStyle.BorderFg is { } bfg)
             borderStyle = borderStyle.Foreground(bfg);
         if (effectiveStyle.BorderBg is { } bbg)
@@ -139,22 +155,31 @@ public sealed record BorderBox : IWidget, ISingleBodyWidget, IMeasurable
         }
 
         DrawBorder(ctx, region, border, borderStyle);
+        return true;
+    }
 
-        if (HasEdgeText)
-            RenderEdges(ctx, region, borderStyle);
+    /// <summary>Draws a plain left title, as <see cref="Title"/> is drawn without the edge options.</summary>
+    internal static void DrawPlainTitle(IRenderContext ctx, string title, Style borderStyle)
+    {
+        var r = ctx.Region;
+        // Title fits between corners: available = width - 2 (corners) - 2 (border cells)
+        var available = r.Width - 4;
+        if (available <= 0 || title.Length == 0) return;
+        ctx.Write(r.Col + 2, r.Row, TextUtils.TruncateToWidth(title, available), borderStyle);
+    }
 
-        // Delegate body render to a sub-region inside the border
-        if (Body is not null)
-        {
-            var innerRegion = new Region(
-                region.Col + 1,
-                region.Row + 1,
-                Math.Max(0, region.Width - 2),
-                Math.Max(0, region.Height - 2));
+    /// <summary>Renders <paramref name="body"/> in the region inside the border.</summary>
+    internal static void RenderBody(IRenderContext ctx, IWidget? body)
+    {
+        if (body is null) return;
+        var region = ctx.Region;
+        var innerRegion = new Region(
+            region.Col + 1,
+            region.Row + 1,
+            Math.Max(0, region.Width - 2),
+            Math.Max(0, region.Height - 2));
 
-            var innerCtx = new SubRenderContext(ctx, innerRegion);
-            Body.Render(innerCtx);
-        }
+        body.Render(new SubRenderContext(ctx, innerRegion));
     }
 
     private static void DrawBorder(IRenderContext ctx, Region r, BorderSpec b, Style s)
