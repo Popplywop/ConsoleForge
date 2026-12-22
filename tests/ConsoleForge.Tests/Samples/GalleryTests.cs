@@ -246,10 +246,20 @@ public class GalleryTests
             string.Concat(Enumerable.Range(0, width).Select(c => screen[r, c].Grapheme ?? " ")))];
     }
 
+    // What the running app does after a frame: report where the keyed widgets ended up.
+    private static GalleryModel Settle(GalleryModel model, int width, int height)
+    {
+        var view = model.View();
+        var posted = new List<IMsg>();
+        new RegionReporter().Report(view, LayoutEngine.Resolve(view, width, height), posted.Add);
+        foreach (var msg in posted.OfType<RegionChangedMsg>()) model = Send(model, msg);
+        return model;
+    }
+
     [Fact]
     public void The_wide_table_keeps_its_cell_cursor_on_screen_as_it_scrolls_right()
     {
-        var model = Send(Focused(Page.Table), new WindowResizeMsg(100, 40));
+        var model = Settle(Send(Focused(Page.Table), new WindowResizeMsg(100, 40)), 100, 40);
         for (var column = 0; column < 20; column++)
         {
             Assert.Contains(Screen(model, 100, 40), line => line.Contains($"r0c{column}"));
@@ -260,9 +270,9 @@ public class GalleryTests
     [Fact]
     public void The_wide_table_draws_where_its_state_says()
     {
-        // The state is told the window's size less a guess at the chrome. If the guess were
-        // off, the widget would scroll on its own and walking left would jump.
-        var model = Send(Focused(Page.Table), new WindowResizeMsg(100, 40));
+        // The state is told the table's own region, from layout. If it were off, the widget
+        // would scroll on its own and walking left would jump.
+        var model = Settle(Send(Focused(Page.Table), new WindowResizeMsg(100, 40)), 100, 40);
         model = Send(model, Key(ConsoleKey.End));
         var offset = model.WideGrid!.ColumnOffset;
         var header = Screen(model, 100, 40).First(line => line.Contains("Col 19"));

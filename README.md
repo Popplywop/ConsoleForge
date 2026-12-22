@@ -752,14 +752,22 @@ sealed record Model(TableState Grid, TableColumn[] Columns, string[][] Rows) : I
 {
     public Step Update(IMsg msg) => msg switch
     {
-        WindowResizeMsg r => (this with { Grid = Grid.WithViewport(r.Height - Chrome, r.Width - Sidebar) }, null),
-        KeyMsg k          => (this with { Grid = Grid.HandleKey(k) }, null),
-        _                 => (this, null),
+        // The header row is part of the region, so the rows on screen are one fewer.
+        RegionChangedMsg { FocusKey: "grid" } r => (this with { Grid = Grid.WithViewport(r.Region.Height - 1, r.Region.Width) }, null),
+        KeyMsg k                                 => (this with { Grid = Grid.HandleKey(k) }, null),
+        _                                        => (this, null),
     };
 
-    public IWidget View() => new Table(Columns, Rows, Grid) { Separator = '│' };
+    public IWidget View() => new Table(Columns, Rows, Grid) { Separator = '│', FocusKey = "grid" };
 }
 ```
+
+Giving the table a `FocusKey` is what makes the framework report its region, so no code works
+out the grid's size from the window and the chrome around it. A table without a key is not a
+focus target and draws as it always did. With a key it joins the Tab order, takes a click, and
+its `Update(KeyMsg)` moves its own selection through `TableState.HandleKey` for a model that
+stores the widget instead of a `TableState` (it has no viewport, so PageUp and PageDown wait
+for the model's state).
 
 `HandleKey`: Up, Down, PageUp, PageDown move the row; Left, Right move the column; Home and
 End jump to the first and last column and Ctrl+Home and Ctrl+End to the first and last row,

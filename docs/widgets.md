@@ -154,6 +154,22 @@ move a cell cursor drawn in `SelectedCellStyle`, the columns scroll to keep it i
 `‹` / `›` in the header mark the edges that hide more. `state.SelectedCell` is the
 `(Row, Column)` of the cell, to copy its value. See [State reducers](state-reducers.md).
 
+A table takes focus only when you give it a `FocusKey`, as a `List` does; without one it is
+drawn and laid out exactly as before. With one it joins the Tab order, a click focuses it, and
+the framework reports its region in a `RegionChangedMsg` — the header row included — so you
+no longer work the grid's size out from the window and its chrome:
+
+```csharp
+RegionChangedMsg { FocusKey: "grid" } r =>
+    (this with { Grid = Grid.WithViewport(r.Region.Height - 1, r.Region.Width) }, null),
+// in View:
+new Table(Columns, Rows, Grid) { FocusKey = "grid" }   // or Focus.Bind(new Table(...), "grid")
+```
+
+The focused table draws its selected row over the theme's `FocusedStyle`, as `List` does.
+`Table.Update(key)` delegates to `TableState.HandleKey` and returns the next table, for a
+model that stores the widget; it has no viewport, so PageUp and PageDown do nothing there.
+
 `Tabs` takes `Labels` and an `ActiveIndex`. `Checkbox` takes a `Label` and `IsChecked`, and
 lets you replace the `CheckedChar` / `UncheckedChar` glyphs.
 
