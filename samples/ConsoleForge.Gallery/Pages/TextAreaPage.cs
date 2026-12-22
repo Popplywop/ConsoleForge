@@ -18,8 +18,32 @@ sealed record TextAreaComponent(
     int                    ViewportHeight = 0,
     IReadOnlyList<StyledText>? Highlighted = null,
     VimState? Vim = null,
-    string Note = "") : IComponent
+    string Note = "",
+    IReadOnlyList<string>? Suggestions = null,
+    ListState? Pick = null,
+    int WordStart = 0) : IComponent
 {
+    /// <summary>What completion offers: the toy highlighter's keywords and some table and column names.</summary>
+    private static readonly string[] Vocabulary =
+    [
+        "SELECT", "FROM", "WHERE", "AND", "OR", "INSERT", "UPDATE", "DELETE", "JOIN", "ORDER", "GROUP",
+        "users", "orders", "order_items", "customers", "customer_id", "created_at", "email", "name",
+    ];
+
+    /// <summary>Words that continue what is typed before the cursor; empty when the word is under two letters.</summary>
+    internal static (IReadOnlyList<string> Words, int Start) CompleteAt(IReadOnlyList<string> lines, int row, int col)
+    {
+        var line = lines[row];
+        col = Math.Clamp(col, 0, line.Length);
+        int start = col;
+        while (start > 0 && (char.IsLetterOrDigit(line[start - 1]) || line[start - 1] == '_')) start--;
+        var prefix = line[start..col];
+        if (prefix.Length < 2) return ([], start);
+
+        // An exact match is already typed: offering it back would only make Enter a no-op.
+        return ([.. Vocabulary.Where(w => w.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && w.Length > prefix.Length)], start);
+    }
+
     private static readonly string[] DefaultLines =
     [
         "-- a toy highlighter: keywords, strings, comments",
@@ -121,9 +145,25 @@ sealed record TextAreaComponent(
                     ? (new VimState(new TextAreaState(ActualLines, CursorRow, CursorCol)) { ScrollRow = ScrollRow }).WithViewport(ViewportHeight)
                     : null,
                 Note = "",
+                Suggestions = null,
             }, null);
 
         if (Vim is { } vim) return UpdateVim(vim, key);
+
+        // While the list is open the keys that choose from it are not the editor's. The
+        // editor stays focused throughout: the popup is drawn, never focused.
+        if (Suggestions is { Count: > 0 } open && Pick is { } pick)
+        {
+            switch (key.Key)
+            {
+                case ConsoleKey.Escape:
+                    return (this with { Suggestions = null }, null);
+                case ConsoleKey.UpArrow or ConsoleKey.DownArrow:
+                    return (this with { Pick = pick.HandleKey(key) }, null);
+                case ConsoleKey.Enter:
+                    return Accept(open[pick.SelectedIndex]);
+            }
+        }
 
         var ta = new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow);
         var (next, _) = ta.Update(key);
@@ -131,12 +171,34 @@ sealed record TextAreaComponent(
         var updated = (TextArea)next;
         var scroll = TextArea.ComputeScrollRow(
             updated.CursorRow, ViewportHeight, ScrollRow);
+
+        // Offer completions after typing; moving the cursor about closes the list.
+        bool typed = !ReferenceEquals(updated.Lines, ActualLines);
+        var (words, start) = typed ? CompleteAt(updated.Lines, updated.CursorRow, updated.CursorCol) : ([], 0);
         return (this with {
             Lines     = updated.Lines,
-            Highlighted = ReferenceEquals(updated.Lines, ActualLines) ? Highlighted : Highlight(updated.Lines),
+            Highlighted = typed ? Highlight(updated.Lines) : Highlighted,
             CursorRow = updated.CursorRow,
             CursorCol = updated.CursorCol,
             ScrollRow = scroll,
+            Suggestions = words.Count > 0 ? words : null,
+            Pick = words.Count > 0 ? new ListState(words.Count) : null,
+            WordStart = start,
+        }, null);
+    }
+
+    /// <summary>Replaces the word being typed with <paramref name="word"/> and puts the cursor after it.</summary>
+    private Step Accept(string word)
+    {
+        var lines = ActualLines.ToArray();
+        lines[CursorRow] = lines[CursorRow][..WordStart] + word + lines[CursorRow][CursorCol..];
+        return (this with
+        {
+            Lines = lines,
+            Highlighted = Highlight(lines),
+            CursorCol = WordStart + word.Length,
+            Suggestions = null,
+            Pick = null,
         }, null);
     }
 
@@ -171,6 +233,29 @@ sealed record TextAreaComponent(
             ? new TextArea(vim.DisplayText, vim.ScrollRow) { CursorShape = vim.CursorShape, SelectionEnd = vim.HighlightEnd }
             : new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow);
         return area with { HasFocus = hasFocus, FocusKey = TextAreaKey, StyledLines = Highlighted };
+    }
+
+    /// <summary>
+    /// The completion list, hanging under the word being typed: anchored to the editor by its
+    /// key and to the word by its line and column, so scrolling and wide characters are the
+    /// editor's business. The border and the list's own left padding take a column each, hence
+    /// the <c>-2</c> that lines the words up with the one being typed. A flip above, a shift left at the right edge and the cut to the region are
+    /// <see cref="Popup"/>'s.
+    /// </summary>
+    public IWidget? CompletionPopup()
+    {
+        if (Vim is not null || Suggestions is not { Count: > 0 } words || Pick is not { } pick) return null;
+
+        int width = Math.Min(words.Max(w => w.Length) + 4, 30);
+        return new Popup(
+            new BorderBox(body: new ConsoleForge.Widgets.List(words, pick.SelectedIndex)),
+            TextAreaKey)
+        {
+            AnchorText = (CursorRow, WordStart),
+            AnchorCol = -2,
+            ChildWidth = width,
+            ChildHeight = Math.Min(words.Count, 6) + 2,
+        };
     }
 
     public IWidget View() =>

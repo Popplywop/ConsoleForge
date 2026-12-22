@@ -225,6 +225,17 @@ public class PopupTests
     }
 
     [Fact]
+    public void Layout_TextAnchor_NudgeMayLeaveTheWidgetsEdge()
+    {
+        var body = new TextBlock("x");
+        var editor = new TextArea(["abc"]) { FocusKey = "editor", Width = SizeConstraint.Fixed(20) };
+        var root = new ZStack([new Container(Axis.Horizontal, [new TextBlock("") { Width = SizeConstraint.Fixed(5) }, editor]),
+                               Pop(body, "editor", -1, 0) with { AnchorText = (0, 0) }]);
+        // Text at screen col 5; nudged to 4, outside the editor, inside the screen.
+        Assert.Equal(new Region(4, 1, 10, 3), LayoutEngine.Resolve(root, 40, 12).GetRegion(body));
+    }
+
+    [Fact]
     public void Layout_TextAnchor_OnAWidgetThatCannotLocate_HidesThePopup()
     {
         var body = new TextBlock("x");

@@ -103,19 +103,23 @@ public sealed record Popup : IWidget, ISingleBodyWidget, IAnchoredLayer, IPointe
     /// </summary>
     public string? AnchorKey { get; init; }
 
-    /// <summary>Columns from the anchor origin to the anchor cell. Default 0.</summary>
+    /// <summary>
+    /// Columns from the anchor origin to the anchor cell; with <see cref="AnchorText"/>, from
+    /// the text position to the anchor cell instead. Default 0.
+    /// </summary>
     public int AnchorCol { get; init; }
 
-    /// <summary>Rows from the anchor origin to the anchor cell. Default 0.</summary>
+    /// <summary>Rows from the anchor origin to the anchor cell; see <see cref="AnchorCol"/>. Default 0.</summary>
     public int AnchorRow { get; init; }
 
     /// <summary>
     /// A line and column of the text in the keyed widget, as the model holds them. When set
-    /// with <see cref="AnchorKey"/>, the cell the widget draws that position at is added to
-    /// <see cref="AnchorCol"/> and <see cref="AnchorRow"/>, so those become an adjustment —
-    /// <c>AnchorCol = -1</c> lines the text of a bordered list up with the word. If the
-    /// widget cannot say (it is not an <see cref="ITextLocator"/>) the popup is hidden.
-    /// Ignored without a key.
+    /// with <see cref="AnchorKey"/>, the anchor cell is where the widget draws that position,
+    /// and <see cref="AnchorCol"/> and <see cref="AnchorRow"/> become a nudge from it —
+    /// <c>AnchorCol = -1</c> lines the text of a bordered list up with the word, even at the
+    /// widget's left edge. The popup is hidden while the position is out of view, and if the
+    /// widget cannot say where it is (it is not an <see cref="ITextLocator"/>). Ignored
+    /// without a key.
     /// </summary>
     public (int Row, int Col)? AnchorText { get; init; }
 
@@ -202,20 +206,26 @@ public sealed record Popup : IWidget, ISingleBodyWidget, IAnchoredLayer, IPointe
         {
             if (layout is null || !layout.TryGetKeyed(key, out var anchor, out var anchorRegion)) return null;
 
-            anchorCol = anchorRegion.Col + AnchorCol;
-            anchorRow = anchorRegion.Row + AnchorRow;
+            // The target is the cell the popup is about: the offset, or the text position.
+            // With a text position the offset only nudges where the popup is placed from it,
+            // so a nudge off the widget's edge does not read as the target being off it.
+            int targetCol = anchorRegion.Col + AnchorCol, targetRow = anchorRegion.Row + AnchorRow;
+            int nudgeCol = 0, nudgeRow = 0;
             if (AnchorText is { } text)
             {
                 if (anchor is not ITextLocator locator) return null;
                 var (c, r) = locator.LocateText(text.Row, text.Col, anchorRegion);
-                anchorCol += c;
-                anchorRow += r;
+                (nudgeCol, nudgeRow) = (AnchorCol, AnchorRow);
+                targetCol = anchorRegion.Col + c;
+                targetRow = anchorRegion.Row + r;
             }
 
             // The cell of a widget scrolled out of view lies over some other widget; a
             // popup there would point at nothing.
             var visible = layout.GetVisibleRegion(anchor) ?? anchorRegion;
-            if (!visible.Contains(anchorCol, anchorRow)) return null;
+            if (!visible.Contains(targetCol, targetRow)) return null;
+            anchorCol = targetCol + nudgeCol;
+            anchorRow = targetRow + nudgeRow;
         }
 
         int w = ChildWidth ?? 0, h = ChildHeight ?? 0;
