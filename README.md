@@ -16,6 +16,13 @@ Built for developers who want the predictability of Bubble Tea in C#: no mutable
 dotnet add package ConsoleForge
 ```
 
+Or start a new app from the template:
+
+```bash
+dotnet new install ConsoleForge.Templates
+dotnet new consoleforge -n MyApp
+```
+
 <!-- doccheck: program -->
 ```csharp
 using ConsoleForge.Core;
