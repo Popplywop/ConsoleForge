@@ -170,7 +170,7 @@ The focused table draws its selected row over the theme's `FocusedStyle`, as `Li
 `Table.Update(key)` delegates to `TableState.HandleKey` and returns the next table, for a
 model that stores the widget; it has no viewport, so PageUp and PageDown do nothing there.
 
-`Tabs` takes `Labels` and an `ActiveIndex`. `Checkbox` takes a `Label` and `IsChecked`, and
+`Tabs` takes `Labels`, an `ActiveIndex` and a `Body` drawn under the bar; a keyed widget in the body is laid out, focused and reported with `RegionChangedMsg` like any other. `Checkbox` takes a `Label` and `IsChecked`, and
 lets you replace the `CheckedChar` / `UncheckedChar` glyphs.
 
 `Button` takes a `Label` and the `Message` it sends. It has no state, so a model builds it in
