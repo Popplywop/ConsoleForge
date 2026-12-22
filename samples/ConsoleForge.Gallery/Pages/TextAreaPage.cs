@@ -5,14 +5,20 @@ using ConsoleForge.Widgets;
 
 namespace ConsoleForge.Gallery;
 
-/// <summary>TextArea page component. Routes raw key events to the TextArea widget.</summary>
+/// <summary>
+/// TextArea page component. Routes raw key events to the TextArea widget, or, after F2, to a
+/// <see cref="VimState"/> over the same text: the state is the one place keys change anything,
+/// and the widget only draws what <c>Vim.DisplayText</c> hands it.
+/// </summary>
 sealed record TextAreaComponent(
     IReadOnlyList<string>? Lines     = null,
     int                    CursorRow = 0,
     int                    CursorCol = 0,
     int                    ScrollRow = 0,
     int                    ViewportHeight = 0,
-    IReadOnlyList<StyledText>? Highlighted = null) : IComponent
+    IReadOnlyList<StyledText>? Highlighted = null,
+    VimState? Vim = null,
+    string Note = "") : IComponent
 {
     private static readonly string[] DefaultLines =
     [
@@ -102,6 +108,16 @@ sealed record TextAreaComponent(
             }, null);
 
         if (msg is not KeyMsg key) return (this, null);
+
+        if (key is { Key: ConsoleKey.F2 })
+            return (this with
+            {
+                Vim = Vim is null ? new VimState(new TextAreaState(ActualLines, CursorRow, CursorCol)) : null,
+                Note = "",
+            }, null);
+
+        if (Vim is { } vim) return UpdateVim(vim, key);
+
         var ta = new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow);
         var (next, _) = ta.Update(key);
         if (ReferenceEquals(ta, next)) return (this, null);
@@ -115,6 +131,39 @@ sealed record TextAreaComponent(
             CursorCol = updated.CursorCol,
             ScrollRow = scroll,
         }, null);
+    }
+
+    private Step UpdateVim(VimState vim, KeyMsg key)
+    {
+        var result = vim.HandleKey(key);
+        var text = result.State.Text;
+        return (this with
+        {
+            Vim = result.State,
+            Lines = text.Lines,
+            Highlighted = ReferenceEquals(text.Lines, ActualLines) ? Highlighted : Highlight(text.Lines),
+            CursorRow = text.CursorRow,
+            CursorCol = text.CursorCol,
+            ScrollRow = TextArea.ComputeScrollRow(text.CursorRow, ViewportHeight, ScrollRow),
+            // The Gallery has no file to save and no program to leave, so it only says what it was asked.
+            Note = result.Ex is { } ex ? $":{ex.Text} (the Gallery has nothing to {ex.Kind switch { VimExKind.Write => "write", VimExKind.Unknown => "do for that", _ => "quit" }})" : "",
+        }, result.Cmd);
+    }
+
+    /// <summary>The line under the editor: the mode and the half-typed command in Vim mode, the position otherwise.</summary>
+    public string Status => Vim is not { } vim
+        ? $"Lines: {ActualLines.Count}  \u00b7  Cursor: row {CursorRow + 1}, col {CursorCol + 1}  \u00b7  F2 for Vim keys"
+        : vim.Prompt is { } prompt
+            ? $"{prompt}{vim.CommandLine}"
+            : $"-- {vim.Label} --  {vim.PendingKeys}  {vim.Message}{Note}  ({CursorRow + 1},{CursorCol + 1})";
+
+    /// <summary>The editor, drawn from whichever state is in charge.</summary>
+    public TextArea Editor(bool hasFocus)
+    {
+        var area = Vim is { } vim
+            ? new TextArea(vim.DisplayText, ScrollRow) { CursorShape = vim.CursorShape }
+            : new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow);
+        return area with { HasFocus = hasFocus, FocusKey = TextAreaKey, StyledLines = Highlighted };
     }
 
     public IWidget View() =>

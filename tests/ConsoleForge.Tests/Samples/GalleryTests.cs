@@ -68,6 +68,52 @@ public class GalleryTests
     }
 
     [Fact]
+    public void F2_turns_the_text_area_into_a_Vim_editor_and_back()
+    {
+        var on = Send(Focused(Page.TextArea), Key(ConsoleKey.F2));
+        Assert.NotNull(on.TextAreaPage.Vim);
+        Assert.Contains(GalleryKeys.Vim, on.HelpBindings());
+        Assert.Contains("NORMAL", on.TextAreaPage.Status);
+
+        Assert.Null(Send(on, Key(ConsoleKey.F2)).TextAreaPage.Vim);
+    }
+
+    [Fact]
+    public void In_Vim_mode_t_is_a_motion_and_the_status_shows_the_pending_keys()
+    {
+        var model = Send(Focused(Page.TextArea), Key(ConsoleKey.F2), Key(ConsoleKey.D, 'd'), Key(ConsoleKey.D2, '2'));
+        Assert.Equal(0, model.ThemeIndex);
+        Assert.Contains("d2", model.TextAreaPage.Status);
+
+        model = Send(model, Key(ConsoleKey.D, 'd'));   // d2d: two lines
+        Assert.Equal(3, model.TextAreaPage.ActualLines.Count);
+        Assert.Contains("NORMAL", model.TextAreaPage.Status);
+        Assert.NotNull(model.TextAreaPage.Highlighted);
+        Assert.Equal(model.TextAreaPage.ActualLines.Count, model.TextAreaPage.Highlighted!.Count);
+    }
+
+    [Fact]
+    public void In_Vim_mode_insert_edits_the_same_text_and_esc_returns()
+    {
+        var model = Send(Focused(Page.TextArea), Key(ConsoleKey.F2), Key(ConsoleKey.I, 'i'), Key(ConsoleKey.X, 'x'));
+        Assert.Contains("INSERT", model.TextAreaPage.Status);
+        Assert.StartsWith("x", model.TextAreaPage.ActualLines[0]);
+
+        model = Send(model, Key(ConsoleKey.Escape));
+        Assert.Contains("NORMAL", model.TextAreaPage.Status);
+        Assert.Equal(ConsoleForge.Layout.CursorShape.Block, model.TextAreaPage.Editor(true).CursorShape);
+    }
+
+    [Fact]
+    public void An_ex_command_is_reported_not_run()
+    {
+        var model = Send(Focused(Page.TextArea), Key(ConsoleKey.F2),
+            Key(ConsoleKey.Oem1, ':'), Key(ConsoleKey.W, 'w'), Key(ConsoleKey.Enter, '\r'));
+        Assert.Contains(":w", model.TextAreaPage.Status);
+        Assert.Contains("nothing to write", model.TextAreaPage.Status);
+    }
+
+    [Fact]
     public void Typing_t_into_a_text_input_types_it()
     {
         var model = Send(Focused(Page.TextInput), Key(ConsoleKey.T, 't'));

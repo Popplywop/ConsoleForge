@@ -40,5 +40,6 @@ static class GalleryKeys
     // Help only: things the help bar should mention that are not a key a KeyMap matches.
     public static readonly KeyBinding Wheel = new("wheel", "scroll");
     public static readonly KeyBinding Type  = new("keys", "type");
+    public static readonly KeyBinding Vim   = new("f2", "vim keys");
     public static readonly KeyBinding Press = new("enter/space", "press");
 }

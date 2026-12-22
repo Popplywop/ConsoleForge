@@ -199,7 +199,8 @@ record GalleryModel(
             Page.List => ListPageComponent.Keys.Bindings,
             Page.ProgressBar => ProgressBarComponent.Keys.Bindings,
             Page.Checkbox => CheckboxComponent.Keys.Bindings,
-            Page.TextInput or Page.TextArea => [GalleryKeys.Type],
+            Page.TextInput => [GalleryKeys.Type],
+            Page.TextArea => [GalleryKeys.Type, GalleryKeys.Vim],
             Page.Button => [GalleryKeys.Press],
             _ => [],
         };
@@ -1216,19 +1217,14 @@ record GalleryModel(
             var heading = new TextBlock("TextArea Widget",
                 style: Heading);
             var desc = new TextBlock(
-                "Multiline editor with a toy SQL highlighter \u2014 type, \u2191\u2193\u2190\u2192, Enter, Backspace, Delete, Home/End.",
+                "Multiline editor with a toy SQL highlighter \u2014 type, \u2191\u2193\u2190\u2192, Enter, Backspace, Delete, Home/End. F2 switches to Vim keys.",
                 style: Muted);
-            var ta = new TextArea(
-                lines: TextAreaPage.ActualLines,
-                cursorRow: TextAreaPage.CursorRow,
-                cursorCol: TextAreaPage.CursorCol,
-                scrollRow: TextAreaPage.ScrollRow)
-            { HasFocus = FocusIndex == 1, StyledLines = TextAreaPage.Highlighted };
+            var ta = TextAreaPage.Editor(hasFocus: FocusIndex == 1);
             var editorBox = new BorderBox(
                 body: ta,
                 style: FocusIndex == 1 ? FocusedBorder : UnfocusedBorder);
             var stats = new TextBlock(
-                $"Lines: {TextAreaPage.ActualLines.Count}  \u00b7  Cursor: row {TextAreaPage.CursorRow + 1}, col {TextAreaPage.CursorCol + 1}",
+                TextAreaPage.Status,
                 style: Secondary);
             return new BorderBox("TextArea",
                 body: new Container(Axis.Vertical, [
