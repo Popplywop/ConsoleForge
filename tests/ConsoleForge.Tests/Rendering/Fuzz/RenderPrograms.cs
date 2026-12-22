@@ -86,6 +86,18 @@ internal static class RenderPrograms
                    from look in Look()
                    from focused in OneIn(3)
                    select (Node)new Grid([.. widths], [.. cells], selected, selectedColumn, offset, scroll, separator, look, focused);
+        var outline = from count in Gen.Choose(0, 8)
+                      from entries in Gen.ListOf(
+                          from depth in Gen.Choose(0, 4)
+                          from label in TextOf(5)
+                          from detail in TextOf(2)
+                          select new Entry(depth, label, detail), count)
+                      from selected in Gen.Choose(0, 8)
+                      from scroll in Gen.Choose(0, 4)
+                      from guides in OneIn(2)
+                      from focused in OneIn(3)
+                      from look in Look()
+                      select (Node)new Outline([.. entries], selected, scroll, guides, focused, look);
         var input = from value in TextOf(8)
                     from cursor in Gen.Choose(0, 12)
                     from selects in OneIn(2)
@@ -108,7 +120,7 @@ internal static class RenderPrograms
                     from fill in OneIn(3)
                     select (Node)new Press(label, focused, look, !fill);
 
-        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (2, grid), (1, input), (1, editor), (1, press) };
+        var leaves = new List<(int, Gen<Node>)> { (4, text), (3, stamp), (2, items), (2, grid), (2, outline), (1, input), (1, editor), (1, press) };
         if (panels > 0) leaves.Add((5, Gen.Choose(0, panels - 1).Select(i => (Node)new Panel(i))));
         return Gen.Frequency(leaves);
     }
@@ -248,6 +260,15 @@ internal static class RenderPrograms
                        .. (g.Separator ? [g with { Separator = false }] : Array.Empty<Node>()),
                        .. (g.Focused ? [g with { Focused = false }] : Array.Empty<Node>()),
                        .. Lower(g.Look).Select(l => g with { Look = l })],
+            Outline o => [.. Without(o.Entries).Select(e => o with { Entries = e }),
+                          .. Each(o.Entries, e => [.. Shorter(e.Label).Select(l => e with { Label = l }),
+                                                   .. Shorter(e.Detail).Select(d => e with { Detail = d }),
+                                                   .. Lower(e.Depth).Select(d => e with { Depth = d })]).Select(e => o with { Entries = e }),
+                          .. Lower(o.Selected).Select(x => o with { Selected = x }),
+                          .. Lower(o.Scroll).Select(x => o with { Scroll = x }),
+                          .. (o.Focused ? [o with { Focused = false }] : Array.Empty<Node>()),
+                          .. (o.Guides ? Array.Empty<Node>() : [o with { Guides = true }]),
+                          .. Lower(o.Look).Select(l => o with { Look = l })],
             Press b => [.. Shorter(b.Label).Select(l => b with { Label = l }),
                          .. Lower(b.Look).Select(l => b with { Look = l }),
                          .. (b.Focused ? [b with { Focused = false }] : Array.Empty<Node>()),
