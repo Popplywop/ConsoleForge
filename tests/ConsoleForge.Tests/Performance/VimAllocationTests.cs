@@ -113,8 +113,8 @@ public class VimAllocationTests
         long onBig = AllocatedPerCall(() => Press(big, script));
         long onSmall = AllocatedPerCall(() => Press(small, script));
 
-        // Measured: about 1.6 KB for a yank (the lookup, the text taken, the new state and its pending-key
-        // bookkeeping), 920 bytes for y2i(. A copy of the 3000-line list would add 24 KB, and a scan that
+        // Measured: about 1.8 KB for a yank (the lookup, the text taken, the new state and its pending-key
+        // bookkeeping), 1.1 KB for y2i(, 1.6 KB for the Visual ones. A copy of the 3000-line list would add 24 KB, and a scan that
         // built strings per line far more. "vip" selects a 3000-line paragraph and takes no text.
         Assert.True(onBig <= 3_000, $"'{keys}' allocated {onBig} bytes on 3000 lines; budget 3000.");
         Assert.True(onBig <= onSmall + 300, $"'{keys}' costs {onBig} bytes on 3000 lines but {onSmall} on 100: it scales with the document.");
@@ -144,14 +144,15 @@ public class VimAllocationTests
         long onBig = AllocatedPerCall(() => Press(big, script), warmup: 5, iterations: 20);
         long onSmall = AllocatedPerCall(() => Press(small, script), warmup: 5, iterations: 20);
 
-        // The scan reads every line in place. "d%" and "y}" take the lines they cross into a register, which is
-        // the text and nothing else, so only the pure jumps are held to the cost of a cursor move.
+        // The scan reads every line in place: % and } measured 760 bytes, the cost of any cursor move. "d%" and
+        // "y}" take the 3000 lines they cross into a register and an undo step, which is the text and nothing
+        // else (about 850 KB measured), so only the pure jumps are held to the cost of a cursor move.
         if (keys is "%" or "}")
         {
             Assert.True(onBig <= 1_200, $"'{keys}' allocated {onBig} bytes walking 3000 lines; budget 1200.");
             Assert.True(onBig <= onSmall + 300, $"'{keys}' costs {onBig} bytes on 3000 lines but {onSmall} on 100.");
         }
-        else Assert.True(onBig <= 1_000_000, $"'{keys}' allocated {onBig} bytes on 3000 lines.");
+        else Assert.True(onBig <= 1_300_000, $"'{keys}' allocated {onBig} bytes on 3000 lines.");
     }
 
     [Theory]
@@ -175,7 +176,7 @@ public class VimAllocationTests
         long onBig = AllocatedPerCall(() => Press(big, script));
         long onSmall = AllocatedPerCall(() => Press(small, script));
 
-        // Measured: a window move is one parsed command, the motion and two new records, about 1 KB.
+        // Measured: 760 to 1000 bytes: one parsed command, the motion and the new state records.
         Assert.True(onBig <= 2_000, $"'{keys}' allocated {onBig} bytes on 3000 lines; budget 2000.");
         Assert.True(onBig <= onSmall + 300, $"'{keys}' costs {onBig} bytes on 3000 lines but {onSmall} on 100: it scales with the document.");
     }

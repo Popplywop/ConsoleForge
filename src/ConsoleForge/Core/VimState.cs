@@ -30,18 +30,26 @@ namespace ConsoleForge.Core;
 /// </code>
 /// <para>
 /// <b>What is in.</b> Modes: Normal, Insert, Visual (<c>v</c>), Visual line (<c>V</c>), the
-/// <c>:</c> line and the <c>/</c> <c>?</c> search line. Motions <c>h j k l w b e W B E 0 ^ $ gg G</c>,
-/// <c>f F t T</c> with <c>;</c> and <c>,</c>, and <c>n N</c>, each with a count (<c>5G</c> is line 5).
-/// Operators <c>d c y &gt; &lt;</c> with a motion (<c>d2w</c>, <c>2dd</c>, <c>cw</c>, <c>y$</c>) or
-/// doubled for lines, in Visual mode on the selection, and the shortcuts <c>x X D C s S Y</c>.
-/// <c>p</c> and <c>P</c> paste characterwise or linewise registers, <c>u</c> and Ctrl+R undo and
-/// redo, <c>i a I A o O</c> start insert, <c>r</c> replaces characters, <c>J</c> joins lines.
-/// Arrow keys, Home, End and Delete work as <c>h j k l 0 $ x</c>.
+/// <c>:</c> line and the <c>/</c> <c>?</c> search line. Motions <c>h j k l w b e W B E 0 ^ $ gg G % { }</c>,
+/// <c>f F t T</c> with <c>;</c> and <c>,</c>, and <c>n N</c>, each with a count (<c>5G</c> is line 5,
+/// <c>50%</c> halfway down). Operators <c>d c y &gt; &lt;</c> with a motion (<c>d2w</c>, <c>2dd</c>,
+/// <c>cw</c>, <c>y$</c>, <c>d%</c>, <c>y}</c>), a text object, or doubled for lines, in Visual mode on the
+/// selection, and the shortcuts <c>x X D C s S Y</c>. <b>Text objects</b> <c>iw aw iW aW</c>, <c>i( a( ib ab</c>,
+/// <c>i{ a{ iB aB</c>, <c>i[ a[</c>, <c>i&lt; a&lt;</c>, <c>i" a" i' a' i` a`</c> and <c>ip ap</c>, with
+/// counts, after an operator and in Visual mode. <c>p</c> and <c>P</c> paste characterwise or linewise
+/// registers, and over a Visual selection replace it. <c>u</c> and Ctrl+R undo and redo, <c>.</c> repeats the
+/// last change (<see cref="LastChange"/>), <c>i a I A o O</c> start insert and take a count (<c>3ix&lt;Esc&gt;</c>,
+/// <c>2o</c>), <c>r</c> replaces characters, <c>J</c> joins lines. <c>3/foo</c> and <c>3n</c> take a count.
+/// Arrow keys, Home, End and Delete work as <c>h j k l 0 $ x</c>. With <see cref="WithViewport"/> set:
+/// Ctrl+D, U, F, B, E, Y (and PageUp, PageDown), <c>H M L</c> and <c>zz zt zb</c>.
 /// </para>
 /// <para>
-/// <b>What is out</b> (for now): named registers, macros, text objects, the <c>.</c> repeat,
-/// counts on insert (<c>3ix</c>), ranges and regular expressions, <c>%</c>, <c>{ }</c>, marks,
-/// <c>~</c>, and operators with a search (<c>d/foo</c>). Unmapped keys are swallowed, as Vim does.
+/// <b>What is out</b> (for now): named registers, macros, ranges and regular expressions, marks, Visual
+/// block, <c>~</c>, and operators with a search (<c>d/foo</c>; <c>dn</c> works). Unmapped keys are swallowed,
+/// as Vim does. Simplified: text objects and <c>%</c> know nothing of strings or comments, so a bracket inside
+/// a quoted string counts; <c>iw</c> and <c>aw</c> stay inside their line; Visual text objects do not extend
+/// backwards; <c>.</c> does not repeat text arriving through <see cref="Paste"/>, and a Visual change repeats
+/// over the same number of lines and characters, not the same words.
 /// </para>
 /// <para>
 /// <b>Cursor.</b> In Normal and Visual mode the cursor sits <i>on</i> a character: never past the
@@ -56,6 +64,17 @@ namespace ConsoleForge.Core;
 /// deletion in front of it for <c>cw</c> and the new line for <c>o</c>. This uses
 /// <see cref="TextAreaState.BeginUndoGroup"/> and <see cref="TextAreaState.EndUndoGroup"/>.
 /// In Insert mode Ctrl+Z and Ctrl+Y do nothing, so a group cannot be undone from inside.
+/// </para>
+/// <para>
+/// <b>Repeat.</b> The last change is data in <see cref="LastChange"/>: the command keys, its count, the keys
+/// typed in Insert mode and, for a Visual change, the size of the selection. <c>.</c> runs it through the same code
+/// as typing it, in one undo step; a count before <c>.</c> replaces the original one and stays.
+/// </para>
+/// <para>
+/// <b>Scrolling.</b> The state holds the one scroll position: <see cref="ScrollRow"/>, kept so the cursor is in
+/// view, and moved by paging and <c>zz</c>. Give it the height with <see cref="WithViewport"/> (from the
+/// <see cref="RegionChangedMsg"/> of a keyed <c>TextArea</c>) and draw
+/// <c>new TextArea(Vim.DisplayText, Vim.ScrollRow)</c>. Without a height, paging does nothing.
 /// </para>
 /// <para>
 /// <b>Search</b> is literal, wraps around the document, and is case-insensitive when the pattern

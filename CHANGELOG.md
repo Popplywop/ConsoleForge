@@ -36,8 +36,38 @@ marked **Breaking**.
   Enter ends a `:` line, which the app carries out. `Mode`, `Label`, `PendingKeys`, `Prompt`,
   `CommandLine`, `Message`, `CursorShape` (block in Normal, bar in Insert, for `TextArea.CursorShape`)
   and `DisplayText` (the Visual selection drawn in) are there for a status bar and the widget. Out for
-  now: named registers, macros, text objects, `.`, counts on inserts, ranges and regular expressions,
-  `%`, `{` `}`, marks, `~`. The Gallery's TextArea page switches to it with F2.
+  now: named registers, macros, ranges and regular expressions, marks, Visual block, `~`. The Gallery's
+  TextArea page switches to it with F2.
+- `VimState`, second wave (found building Kiln, a SQL Server TUI):
+  - Text objects after an operator and in Visual mode: `iw aw iW aW`, `i( a( ib ab`, `i{ a{ iB aB`,
+    `i[ a[`, `i< a<`, `i" a" i' a'`, ``i` a` ``, `ip ap`, with counts. Brackets and paragraphs span lines, so
+    `ci(`, `di'`, `yi"` and `vi(` work across nested parentheses and on a multi-line `IN (` list; a block
+    opened at the end of a line and closed at the start of one is taken as the lines between. Pure span
+    functions beside `VimMotion`: nothing copies the line list.
+  - `%` (matching `( ) [ ] { }` across lines, `50%` for a line by percentage) and the paragraph motions
+    `{` `}`, both usable with operators (`d%`, `y}`).
+  - `.` repeats the last change. It is data in the new `VimState.LastChange` (`VimChange`: the command
+    keys, count, register, the keys typed in Insert mode, and for a Visual change a `VimRegion` of the
+    selection's size), replayed through the code that handled it first, in one undo step. A count before
+    `.` replaces the original and sticks.
+  - Counts on inserts (`3ix<Esc>`, `2o`, `3A`) and on `/` and `?` (`3/foo`); `3n` already counted.
+  - `p` and `P` over a Visual selection replace it. `p` leaves the replaced text in the unnamed
+    register and the yank register alone, so `"0p` keeps working; `P` leaves the register as it was.
+  - Paging and scrolling: Ctrl+D, Ctrl+U, Ctrl+F, Ctrl+B, Ctrl+E, Ctrl+Y (PageUp and PageDown too),
+    `H M L` and `zz zt zb`. `VimState` now holds the one scroll position, `ScrollRow`, and
+    `ViewportHeight`; give it the height with `WithViewport(r.Region.Height)` from the keyed
+    `TextArea`'s `RegionChangedMsg` and draw `new TextArea(vim.DisplayText, vim.ScrollRow)`. Without a
+    height paging does nothing.
+  - `AutoIndent` (Enter, `o` and `O` keep the line's indent; off by default) and `ExpandTab` (Tab types one
+    `IndentUnit`, default on; off types a tab). Before, Tab in Insert mode did nothing.
+  - **Changed:** `DisplayText` now includes the cursor character in the Visual highlight (and whole lines
+    in Visual line), so it no longer relies on the terminal's block cursor; its cursor sits one character
+    past the real one, so read positions from `Text`. Previously the selection stopped before it.
+  - `>` and `J` over a range of lines are one edit (`TextAreaState.ReplaceLines`) instead of one per line:
+    a thousand lines on a 3000-line document allocate about 220 KB for `>` and 565 KB for `J`, where
+    each line used to copy the whole line list.
+- `TextAreaState.ReplaceLines(first, last, lines)`: replace a range of whole lines as one edit and one
+  undo step, with the cursor at the start of the range.
 - `TextAreaState.BeginUndoGroup()` and `EndUndoGroup(begun)`: fold the edits made between them into
   one undo step, restoring the text and cursor `begun` had, so a reducer that makes several edits
   for one action (a join, an indent, a change and the text typed after it) undoes in one Ctrl+Z.

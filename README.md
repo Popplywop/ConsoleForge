@@ -711,10 +711,11 @@ re-normalised on every `with`, so no copy lands off the end or inside a cluster.
 ### `VimState` — Vim keys over a `TextAreaState`
 
 Modal editing as a value, so any app with a `TextAreaState` can have it. Normal, Insert, Visual
-(`v`, `V`), `:` and `/` `?` modes; `h j k l w b e W B E 0 ^ $ gg G f F t T ; , n N` with counts;
-`d c y > <` with motions, doubled, or on a selection; `x X D C s S Y p P u r J i a I A o O` and
-Ctrl+R. Each command, and each stay in insert mode, is one undo step. No named registers, macros,
-text objects or `.` yet (see `WISHLIST.md`).
+(`v`, `V`), `:` and `/` `?` modes; `h j k l w b e W B E 0 ^ $ gg G f F t T ; , n N % { }` with counts;
+`d c y > <` with motions, text objects (`diw`, `ci(`, `yi"`, `dap`), doubled, or on a selection;
+`x X D C s S Y p P u r J i a I A o O` and Ctrl+R; `.` repeat; counts on inserts and searches; paging
+(Ctrl+D/U/F/B/E/Y, `H M L`, `zz zt zb`). Each command, and each stay in insert mode, is one undo step.
+No named registers, macros or marks yet (see `WISHLIST.md`).
 
 ```csharp
 var (vim, cmd, ex) = Vim.HandleKey(key);      // next state, a clipboard Cmd, an ex command
@@ -722,6 +723,8 @@ var (vim, cmd, ex) = Vim.HandleKey(key);      // next state, a clipboard Cmd, an
 // Unknown for anything else, with Name and Args as typed: the app decides what they do.
 new TextArea(vim.DisplayText) { CursorShape = vim.CursorShape };   // block in Normal, bar in Insert
 // vim.Label "NORMAL", vim.PendingKeys "d2", vim.Prompt + vim.CommandLine ":wq" for a status line
+// paging needs the height of the keyed TextArea: vim.WithViewport(r.Region.Height) on RegionChangedMsg,
+// and draw new TextArea(vim.DisplayText, vim.ScrollRow): the state owns the scroll position
 ```
 
 See [docs/state-reducers.md](docs/state-reducers.md#vim-editing) for the wiring, what is in and
