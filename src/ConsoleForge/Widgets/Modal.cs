@@ -35,6 +35,14 @@ namespace ConsoleForge.Widgets;
 /// backdrop over a ZStack blanks the application behind the dialog. That is the intended
 /// behaviour of the flag, not a bug; leave it off to keep context visible.
 /// </para>
+/// <para>
+/// <see cref="Backdrop"/> is the middle setting: <see cref="ModalBackdrop.Dim"/> keeps
+/// what is behind the dialog and makes it faint. It restyles the cells the layers below
+/// already drew, so it needs the framework's own render context; under any other
+/// <see cref="IRenderContext"/> it draws nothing extra. Like the plain modal it does not
+/// block clicks outside the dialog from reaching the layers below — only
+/// <see cref="ShowBackdrop"/> does that.
+/// </para>
 /// </remarks>
 public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
 {
@@ -95,6 +103,14 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
     public Style BackdropStyle { get; init; } =
         Style.Default.Background(Color.FromRgb(20, 20, 20)).Faint(true);
 
+    /// <summary>
+    /// What to do to the cells outside the dialog that the layers below already drew.
+    /// <see cref="ModalBackdrop.None"/> by default: they stay as they were. Independent of
+    /// <see cref="ShowBackdrop"/>, which erases them; when both are set the erase wins,
+    /// as it paints over the dimmed cells.
+    /// </summary>
+    public ModalBackdrop Backdrop { get; init; } = ModalBackdrop.None;
+
     /// <summary>Object-initializer constructor; all properties default.</summary>
     public Modal() { }
 
@@ -143,9 +159,7 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
     {
         // At least 2x2 for the border, but never more than the region: Math.Clamp throws when
         // its minimum exceeds its maximum, which a region under 2 cells would make it.
-        var dw = Math.Clamp(DialogWidth,  Math.Min(2, outer.Width),  outer.Width);
-        var dh = Math.Clamp(DialogHeight, Math.Min(2, outer.Height), outer.Height);
-        return new Region(outer.Col + (outer.Width - dw) / 2, outer.Row + (outer.Height - dh) / 2, dw, dh);
+        return Center.Place(outer, DialogWidth, DialogHeight, minimum: 2);
     }
 
     /// <inheritdoc/>
@@ -171,6 +185,16 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
         if (region.Width <= 0 || region.Height <= 0) return;
 
         // ── Backdrop ─────────────────────────────────────────────────────────
+        // Dim first: the erase below paints over it, so the two never fight.
+        if (Backdrop == ModalBackdrop.Dim)
+        {
+            switch (ctx)
+            {
+                case RenderContext root: root.Dim(region, root.Region); break;
+                case SubRenderContext sub: sub.Dim(region); break;
+            }
+        }
+
         if (ShowBackdrop)
         {
             var bdStyle = BackdropStyle.Inherit(ctx.Theme.BaseStyle);
@@ -195,6 +219,15 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
         var box = new BorderBox(Title, Body, effectiveStyle);
         box.Render(dialogCtx);
     }
+}
+
+/// <summary>What a <see cref="Modal"/> does to the content behind its dialog box.</summary>
+public enum ModalBackdrop
+{
+    /// <summary>Leave it as the layers below drew it.</summary>
+    None,
+    /// <summary>Make it faint: the same cells and colours, at reduced intensity.</summary>
+    Dim,
 }
 
 /// <summary>
