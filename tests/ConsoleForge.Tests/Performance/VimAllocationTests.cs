@@ -154,6 +154,32 @@ public class VimAllocationTests
         else Assert.True(onBig <= 1_000_000, $"'{keys}' allocated {onBig} bytes on 3000 lines.");
     }
 
+    [Theory]
+    [InlineData("<C-d>")]
+    [InlineData("<C-u>")]
+    [InlineData("<C-f>")]
+    [InlineData("<C-b>")]
+    [InlineData("<C-e>")]
+    [InlineData("<C-y>")]
+    [InlineData("H")]
+    [InlineData("M")]
+    [InlineData("L")]
+    [InlineData("zz")]
+    [InlineData("zt")]
+    public void Paging_CostsTheSameOnAnyDocumentSize(string keys)
+    {
+        var big = Document(3000).WithViewport(30);
+        var small = Document(100).WithViewport(30);
+        var script = VimKit.Keys(keys).ToArray();
+
+        long onBig = AllocatedPerCall(() => Press(big, script));
+        long onSmall = AllocatedPerCall(() => Press(small, script));
+
+        // Measured: a window move is one parsed command, the motion and two new records, about 1 KB.
+        Assert.True(onBig <= 2_000, $"'{keys}' allocated {onBig} bytes on 3000 lines; budget 2000.");
+        Assert.True(onBig <= onSmall + 300, $"'{keys}' costs {onBig} bytes on 3000 lines but {onSmall} on 100: it scales with the document.");
+    }
+
     private static object? Press(VimState s, KeyMsg[] keys)
     {
         foreach (var k in keys) s = s.HandleKey(k).State;

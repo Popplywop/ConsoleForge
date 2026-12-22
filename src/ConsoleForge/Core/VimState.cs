@@ -73,6 +73,10 @@ namespace ConsoleForge.Core;
 /// </remarks>
 public sealed record VimState
 {
+    // Ctrl+D, U, F, B, E, Y as Vim names them: their control characters.
+    private const char KeyHalfDown = '\u0004', KeyHalfUp = '\u0015', KeyPageDown = '\u0006',
+        KeyPageUp = '\u0002', KeyScrollDown = '\u0005', KeyScrollUp = '\u0019';
+
     private const char KeyLeft = '', KeyRight = '', KeyUp = '', KeyDown = '',
         KeyHome = '', KeyEnd = '', KeyDelete = '', KeyBackspace = '';
 
@@ -147,6 +151,28 @@ public sealed record VimState
     /// While an insert is still open (before Esc) this is the change before it.
     /// </summary>
     public VimChange? LastChange { get; init; }
+
+    /// <summary>
+    /// The first line a <c>TextArea</c> should draw, which the editor keeps so the cursor is in view
+    /// and Ctrl+D, Ctrl+F, <c>zt</c> and the rest move. This is the one scroll position: draw with
+    /// <c>new TextArea(Vim.DisplayText, Vim.ScrollRow)</c> and do not keep another. It follows the cursor
+    /// only once <see cref="ViewportHeight"/> is known; until then it stays where it is set.
+    /// </summary>
+    public int ScrollRow { get; init; }
+
+    /// <summary>
+    /// How many lines the editor shows, 0 until <see cref="WithViewport"/> says. Paging (Ctrl+D, Ctrl+U,
+    /// Ctrl+F, Ctrl+B, Ctrl+E, Ctrl+Y), <c>H M L</c> and <c>zz zt zb</c> need it and do nothing without.
+    /// </summary>
+    public int ViewportHeight { get; init; }
+
+    /// <summary>
+    /// Tell the editor how many lines it shows, from the <see cref="RegionChangedMsg"/> the framework
+    /// sends for a keyed <c>TextArea</c> (<c>r.Region.Height</c>), and again whenever that changes. The
+    /// scroll position is pulled back so the cursor is in view.
+    /// </summary>
+    /// <param name="visibleRows">The height of the text area in rows; zero or less means unknown.</param>
+    public VimState WithViewport(int visibleRows) => (this with { ViewportHeight = Math.Max(0, visibleRows) }).KeepCursorInView();
 
     /// <summary>The fixed end of the Visual selection, in Visual and Visual line modes; null otherwise.</summary>
     public (int Row, int Col)? VisualAnchor { get; init; }
@@ -277,12 +303,24 @@ public sealed record VimState
     {
         if (key is null) return new(this);
         var s = Message.Length > 0 ? this with { Message = "" } : this;
-        return s.Mode switch
+        var result = s.Mode switch
         {
             VimMode.Insert => new(s.InsertKey(key)),
             VimMode.CommandLine or VimMode.Search => s.LineKey(key),
             _ => s.CommandKey(key),
         };
+        return ViewportHeight > 0 ? result with { State = result.State.KeepCursorInView() } : result;
+    }
+
+    /// <summary>Scroll the least that puts the cursor's line on screen, and keep the first line inside the document.</summary>
+    private VimState KeepCursorInView()
+    {
+        if (ViewportHeight <= 0) return this;
+        int row = Text.CursorRow;
+        int top = Math.Clamp(ScrollRow, 0, Text.Lines.Count - 1);
+        if (row < top) top = row;
+        else if (row >= top + ViewportHeight) top = row - ViewportHeight + 1;
+        return top == ScrollRow ? this : this with { ScrollRow = top };
     }
 
     /// <summary>
@@ -450,7 +488,15 @@ public sealed record VimState
     private static char? Token(KeyMsg key)
     {
         if (key.Alt) return null;
-        if (key.Ctrl) return key.Key == ConsoleKey.R ? '\u0012' : null;
+        if (key.Ctrl)
+            return key.Key switch
+            {
+                ConsoleKey.R => '\u0012',
+                ConsoleKey.D => KeyHalfDown, ConsoleKey.U => KeyHalfUp,
+                ConsoleKey.F => KeyPageDown, ConsoleKey.B => KeyPageUp,
+                ConsoleKey.E => KeyScrollDown, ConsoleKey.Y => KeyScrollUp,
+                _ => null,
+            };
         if (key.Character is char c && !char.IsControl(c)) return c;
         return key.Key switch
         {
@@ -462,6 +508,8 @@ public sealed record VimState
             ConsoleKey.End => KeyEnd,
             ConsoleKey.Delete => KeyDelete,
             ConsoleKey.Backspace => KeyBackspace,
+            ConsoleKey.PageDown => KeyPageDown,
+            ConsoleKey.PageUp => KeyPageUp,
             _ => null,
         };
     }
@@ -540,6 +588,13 @@ public sealed record VimState
             if (i >= s.Length) return Parse.Incomplete;
             if (s[i] != 'g') return Parse.Invalid;
             keys = "gg";
+        }
+        else if (c == 'z')
+        {
+            if (op != '\0') return Parse.Invalid; // zz, zt and zb scroll; they are not motions
+            if (i >= s.Length) return Parse.Incomplete;
+            if (s[i] is not ('z' or 't' or 'b')) return Parse.Invalid;
+            keys = string.Concat("z", s[i].ToString());
         }
         else if (c is 'f' or 'F' or 't' or 'T' or 'r')
         {
@@ -698,7 +753,7 @@ public sealed record VimState
 
     private readonly record struct Motion(
         Pos Target, Kind Kind, bool Vertical = false, int? Want = null,
-        (char Char, bool Forward, bool Till)? Find = null, string? Message = null);
+        (char Char, bool Forward, bool Till)? Find = null, string? Message = null, int? Scroll = null);
 
     /// <summary>A span to operate on: <c>[Start, End)</c> for characters, whole rows <c>Start.Row..End.Row</c> when linewise.</summary>
     private readonly record struct Span(Pos Start, Pos End, bool Linewise);
@@ -1096,6 +1151,23 @@ public sealed record VimState
                 return new Motion(pos, keys is "e" or "E" ? Kind.Inclusive : Kind.Exclusive);
             }
 
+            case "H": case "M": case "L":
+            {
+                if (ViewportHeight <= 0) return null;
+                int top = Math.Clamp(ScrollRow, 0, last), bottom = Math.Min(last, top + ViewportHeight - 1);
+                int to = keys switch
+                {
+                    "H" => Math.Min(top + n - 1, bottom),
+                    "L" => Math.Max(bottom - (n - 1), top),
+                    _ => top + (bottom - top) / 2,
+                };
+                return new Motion((to, VimMotion.FirstNonBlank(lines[to])), Kind.Linewise);
+            }
+
+            case "\u0004": case "\u0015": case "\u0006": case "\u0002": case "\u0005": case "\u0019":
+            case "zz": case "zt": case "zb":
+                return forOp || ViewportHeight <= 0 ? null : Scroll(keys[0] == 'z' ? keys : keys[0].ToString(), n, hasCount);
+
             case "%":
             {
                 if (hasCount)
@@ -1171,6 +1243,68 @@ public sealed record VimState
         return null;
     }
 
+    /// <summary>
+    /// Paging and scrolling, which move the window and the cursor together by Vim's rules: Ctrl+D and Ctrl+U
+    /// half a window (a count is how many lines, once), Ctrl+F and Ctrl+B a window less two lines of overlap,
+    /// Ctrl+E and Ctrl+Y one line, and <c>zz zt zb</c> put the cursor's line in the middle, at the top or at the
+    /// bottom. The window never scrolls so far that fewer than a full window of the document is lost off its
+    /// end (Ctrl+D) or past its start (Ctrl+U); the cursor goes the whole distance regardless. Null when
+    /// nothing would move.
+    /// </summary>
+    private Motion? Scroll(string key, int n, bool hasCount)
+    {
+        var lines = Text.Lines;
+        int last = lines.Count - 1, row = Text.CursorRow, h = ViewportHeight;
+        int top = Math.Clamp(ScrollRow, 0, last);
+        int newTop = top, newRow = row;
+
+        switch (key)
+        {
+            case "\u0004":
+                if (row >= last) return null;
+                int down = hasCount ? n : Math.Max(1, h / 2);
+                newTop = Math.Clamp(top + down, top, Math.Max(top, last - h + 1));
+                newRow = Math.Min(last, row + down);
+                break;
+            case "\u0015":
+                if (row == 0) return null;
+                int up = hasCount ? n : Math.Max(1, h / 2);
+                newTop = Math.Max(0, top - up);
+                newRow = Math.Max(0, row - up);
+                break;
+            case "\u0006":
+                newTop = Math.Min(last, top + n * Math.Max(1, h - 2));
+                newRow = Math.Max(row, newTop);
+                break;
+            case "\u0002":
+                newTop = Math.Max(0, top - n * Math.Max(1, h - 2));
+                newRow = Math.Min(row, newTop + h - 1);
+                break;
+            case "\u0005":
+                newTop = Math.Min(last, top + n);
+                newRow = Math.Max(row, newTop);
+                break;
+            case "\u0019":
+                newTop = Math.Max(0, top - n);
+                newRow = Math.Min(row, newTop + h - 1);
+                break;
+            case "zz": newTop = Math.Max(0, row - h / 2); break;
+            case "zt": newTop = row; break;
+            case "zb": newTop = Math.Max(0, row - h + 1); break;
+        }
+        if (newTop == top && newRow == row) return null;
+
+        if (key[0] == 'z') return new Motion((row, Text.CursorCol), Kind.Exclusive, Scroll: newTop);
+
+        // Ctrl+E and Ctrl+Y keep the column, as j and k do; the page keys go to the first character, as Vim's default does.
+        if (key is "\u0005" or "\u0019")
+        {
+            int want = Want ?? VimMotion.Width(lines[row], Text.CursorCol);
+            return new Motion((newRow, VimMotion.ColAtWidth(lines[newRow], want)), Kind.Linewise, Vertical: true, Scroll: newTop);
+        }
+        return new Motion((newRow, VimMotion.FirstNonBlank(lines[newRow])), Kind.Linewise, Scroll: newTop);
+    }
+
     private VimState MoveTo(Motion m, string? message)
     {
         var lines = Text.Lines;
@@ -1182,6 +1316,7 @@ public sealed record VimState
             Text = Place(Text, row, col),
             Want = want,
             LastFind = m.Find ?? LastFind,
+            ScrollRow = m.Scroll ?? ScrollRow,
             Message = message ?? m.Message ?? "",
         };
     }

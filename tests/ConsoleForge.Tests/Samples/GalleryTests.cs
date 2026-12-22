@@ -105,6 +105,23 @@ public class GalleryTests
     }
 
     [Fact]
+    public void In_Vim_mode_the_state_owns_the_scroll_and_the_region_feeds_its_height()
+    {
+        var model = Send(Focused(Page.TextArea), Key(ConsoleKey.F2),
+            new RegionChangedMsg(TextAreaComponent.TextAreaKey, new Region(0, 0, 40, 3)));
+        Assert.Equal(3, model.TextAreaPage.Vim!.ViewportHeight);
+
+        // Five lines in a three-line window: G scrolls it, and the widget is drawn from the same position.
+        model = Send(model, Key(ConsoleKey.G, 'G'));
+        Assert.Equal(2, model.TextAreaPage.Vim!.ScrollRow);
+        Assert.Equal(2, model.TextAreaPage.ScrollRow);
+        Assert.Equal(2, model.TextAreaPage.Editor(true).ScrollRow);
+
+        model = Send(model, Key(ConsoleKey.Home, null), Key(ConsoleKey.G, 'g'), Key(ConsoleKey.G, 'g'));
+        Assert.Equal(0, model.TextAreaPage.ScrollRow);
+    }
+
+    [Fact]
     public void An_ex_command_is_reported_not_run()
     {
         var model = Send(Focused(Page.TextArea), Key(ConsoleKey.F2),

@@ -101,18 +101,25 @@ sealed record TextAreaComponent(
     {
         // Laid out: the rows it really shows, which is what scrolling needs (0 until then).
         if (msg is RegionChangedMsg { FocusKey: TextAreaKey } region)
+        {
+            // In Vim mode the state owns the scroll position, and needs the height for Ctrl+D, H, zz and the rest.
+            var sized = Vim?.WithViewport(region.Region.Height);
             return (this with
             {
                 ViewportHeight = region.Region.Height,
-                ScrollRow = TextArea.ComputeScrollRow(CursorRow, region.Region.Height, ScrollRow),
+                Vim = sized,
+                ScrollRow = sized?.ScrollRow ?? TextArea.ComputeScrollRow(CursorRow, region.Region.Height, ScrollRow),
             }, null);
+        }
 
         if (msg is not KeyMsg key) return (this, null);
 
         if (key is { Key: ConsoleKey.F2 })
             return (this with
             {
-                Vim = Vim is null ? new VimState(new TextAreaState(ActualLines, CursorRow, CursorCol)) : null,
+                Vim = Vim is null
+                    ? (new VimState(new TextAreaState(ActualLines, CursorRow, CursorCol)) { ScrollRow = ScrollRow }).WithViewport(ViewportHeight)
+                    : null,
                 Note = "",
             }, null);
 
@@ -144,7 +151,7 @@ sealed record TextAreaComponent(
             Highlighted = ReferenceEquals(text.Lines, ActualLines) ? Highlighted : Highlight(text.Lines),
             CursorRow = text.CursorRow,
             CursorCol = text.CursorCol,
-            ScrollRow = TextArea.ComputeScrollRow(text.CursorRow, ViewportHeight, ScrollRow),
+            ScrollRow = result.State.ScrollRow,
             // The Gallery has no file to save and no program to leave, so it only says what it was asked.
             Note = result.Ex is { } ex ? $":{ex.Text} (the Gallery has nothing to {ex.Kind switch { VimExKind.Write => "write", VimExKind.Unknown => "do for that", _ => "quit" }})" : "",
         }, result.Cmd);
@@ -161,7 +168,7 @@ sealed record TextAreaComponent(
     public TextArea Editor(bool hasFocus)
     {
         var area = Vim is { } vim
-            ? new TextArea(vim.DisplayText, ScrollRow) { CursorShape = vim.CursorShape }
+            ? new TextArea(vim.DisplayText, vim.ScrollRow) { CursorShape = vim.CursorShape }
             : new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow);
         return area with { HasFocus = hasFocus, FocusKey = TextAreaKey, StyledLines = Highlighted };
     }
