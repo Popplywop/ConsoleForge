@@ -77,6 +77,19 @@ public class TextBlockWordWrapTests
     }
 
     [Fact]
+    public void A_line_of_spaces_wider_than_the_row_is_cut_to_the_row()
+    {
+        // Found by the property below in CI (seed 782552469, width 2): three spaces were drawn
+        // three columns wide into a two-column row.
+        var block = new TextBlock("   ") { WordWrap = true };
+        var size = block.Measure(2, 1000);
+        var ctx = Render(block, 2, size.Height);
+
+        Assert.Equal(new Size(2, 1), size);
+        Assert.All(ctx.Writes, w => Assert.True(w.Col + TextUtils.VisualWidth(w.Text) <= 2));
+    }
+
+    [Fact]
     public void Measure_agrees_with_the_rows_Render_draws_for_any_text()
     {
         string[] pieces = ["a", "word", "wrapping", "supercalifragilistic", " ", "  ", "\n", "日本", "é", "\U0001F468‍\U0001F469‍\U0001F467"];
