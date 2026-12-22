@@ -295,6 +295,43 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void TitledBorderBox_WithEdgeOptionsOff_AllocatesOnlyTheBodyContext()
+    {
+        // Edge text, title style and padding are opt-in. A box that uses none of them draws
+        // its title in one write of the string it already has, as it did before they existed:
+        // nothing is built, joined or padded per frame. Measured: 64 bytes, the SubRenderContext
+        // the body renders through, the same as before the options existed.
+        var box  = new BorderBox("A title", new TextBlock("body"), Style.Default.BorderForeground(Color.Cyan));
+        var ctx  = Primed(box);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            box.Render(ctx);
+        });
+
+        AssertUnder(128, perFrame, "a titled BorderBox with no edge options");
+    }
+
+    [Fact]
+    public void BorderBox_WithPlainEdgeText_AllocatesOnlyTheBodyContext()
+    {
+        // Plain strings, left and right, header and footer, padded: Spaces is cached and
+        // TruncateToWidth hands back the string it was given when it fits.
+        var box = new BorderBox("Left", new TextBlock("body")) { TitleRight = "Right", Footer = "foot",
+            FooterRight = "Ln 3, Col 5", TitlePadding = 1, TitleStyle = Style.Default.Bold() };
+        var ctx = Primed(box);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            box.Render(ctx);
+        });
+
+        AssertUnder(128, perFrame, "a BorderBox with plain titles and footers");
+    }
+
+    [Fact]
     public void SteadyStateFrame_OfNonAsciiText_StaysWithinBudget()
     {
         // Each non-ASCII cell went through Style.Render: a rune string and a styled
