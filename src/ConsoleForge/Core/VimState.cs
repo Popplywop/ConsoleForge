@@ -204,8 +204,12 @@ public sealed record VimState
 
     /// <summary>
     /// <see cref="Text"/> as a <c>TextArea</c> should draw it. Outside Visual mode that is
-    /// <see cref="Text"/> itself; in Visual mode it carries the selection, widened so the
-    /// character under the cursor and the one at the anchor are both inside the highlight. Draw
+    /// <see cref="Text"/> itself. In Visual mode it carries the selection with both ends inside the
+    /// highlight, as in Vim: the character under the cursor and the one at the anchor are selected,
+    /// and in Visual line mode every line from one to the other, whole. The highlight does not rely
+    /// on the terminal's block cursor to fill the last cell. To get there the cursor in this state
+    /// is one character past the real one when the selection runs forward (or at the end of its
+    /// line, for Visual line), so do not read the position from it: use <see cref="Text"/>. Draw
     /// the cursor shape from <see cref="CursorShape"/>.
     /// </summary>
     public TextAreaState DisplayText
@@ -217,12 +221,24 @@ public sealed record VimState
             var lines = Text.Lines;
             Pos cursor = (Text.CursorRow, Text.CursorCol);
             var a = Clamp(VisualAnchor.Value, lines);
-            Pos shown;
+            bool forward = a.CompareTo(cursor) <= 0;
+            Pos anchor, end;
             if (Mode == VimMode.VisualLine)
-                shown = a.Row <= cursor.Row ? (a.Row, 0) : (a.Row, lines[a.Row].Length);
+            {
+                anchor = forward ? (a.Row, 0) : (a.Row, lines[a.Row].Length);
+                end = forward ? (cursor.Row, lines[cursor.Row].Length) : (cursor.Row, 0);
+            }
+            else if (forward)
+            {
+                anchor = a;
+                end = (cursor.Row, VimMotion.Next(lines[cursor.Row], cursor.Col));
+            }
             else
-                shown = a.CompareTo(cursor) <= 0 ? a : (a.Row, VimMotion.Next(lines[a.Row], a.Col));
-            return Text with { SelectionAnchor = shown };
+            {
+                anchor = (a.Row, VimMotion.Next(lines[a.Row], a.Col));
+                end = cursor;
+            }
+            return Place(Text, end.Row, end.Col) with { SelectionAnchor = anchor };
         }
     }
 

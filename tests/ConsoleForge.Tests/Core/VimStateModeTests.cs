@@ -115,12 +115,13 @@ public class VimStateModeTests
     }
 
     [Fact]
-    public void Visual_DisplayTextHighlightsTheCursorCharacterToo()
+    public void Visual_DisplayTextHighlightsBothEndsWithoutTheTerminalCursor()
     {
-        var fwd = From("|foo bar").Run("vl").DisplayText;
-        Assert.Equal((0, 0), fwd.SelectionStart);
-        Assert.Equal((0, 1), fwd.SelectionEnd);   // the cursor's own cell is drawn by the block cursor
-        Assert.Equal((0, 1), (fwd.CursorRow, fwd.CursorCol));
+        Assert.Equal("fo", From("|foo bar").Run("vl").DisplayText.SelectedText);
+        Assert.Equal("f", From("|foo bar").Run("v").DisplayText.SelectedText);
+        Assert.Equal("foo b", From("|foo bar").Run("v4l").DisplayText.SelectedText);
+        Assert.Equal("ar", From("foo b|ar").Run("vl").DisplayText.SelectedText);
+        Assert.Equal(" ba", From("foo| bar").Run("vll").DisplayText.SelectedText);
 
         var back = From("foo |bar").Run("vh").DisplayText;
         Assert.Equal(" b", back.SelectedText);
@@ -128,6 +129,29 @@ public class VimStateModeTests
 
         var normal = From("|foo");
         Assert.Same(normal.Text, normal.DisplayText);
+    }
+
+    [Fact]
+    public void Visual_DisplayTextNeverChangesTheRealCursor()
+    {
+        var s = From("|foo bar").Run("vll");
+        Assert.Equal((0, 2), (s.Text.CursorRow, s.Text.CursorCol));
+        Assert.False(s.Text.HasSelection);
+    }
+
+    [Fact]
+    public void Visual_DisplayTextAcrossLinesTakesTheCursorCharacterToo()
+    {
+        Assert.Equal("oo\nbar", From("f|oo\nbar").Run("vjl").DisplayText.SelectedText);
+        Assert.Equal("oo\nba", From("f|oo\nbar").Run("vj").DisplayText.SelectedText);
+    }
+
+    [Fact]
+    public void VisualLine_DisplayTextSelectsWholeLines()
+    {
+        Assert.Equal("foo\nbar", From("f|oo\nbar\nbaz").Run("Vj").DisplayText.SelectedText);
+        Assert.Equal("foo", From("f|oo\nbar").Run("V").DisplayText.SelectedText);
+        Assert.Equal("foo\nbar", From("foo\nb|ar\nbaz").Run("Vk").DisplayText.SelectedText);
     }
 
     [Fact]
