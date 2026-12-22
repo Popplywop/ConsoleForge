@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.10.0]
+
 ### Added
 
 - `ListState.HandleMouse(mouse, region)` and `RowAt(mouse, region)`: click a row to select it, and
@@ -235,7 +237,13 @@ marked **Breaking**.
 
 ### Changed
 
-- With a selection, typing, Enter, `Insert` (and so paste), Backspace, Delete,
+- **Breaking (binary only):** optional parameters were added to `App.Run`, `ViewDescriptor.From`,
+  the `RenderContext` constructor and `Reset`, and the `TextInputState(string, int?)` and
+  `TextAreaState(lines, row, col, scroll)` constructors. Source compiles unchanged; a library
+  compiled against 0.9.x must be rebuilt.
+- **Breaking:** a `Tree` row's detail is no longer capped at half the row. The label is cut
+  first, down to `Tree.MinLabelWidth` (8), and the detail keeps the rest (see `StyledDetail` above).
+- **Breaking:** with a selection, typing, Enter, `Insert` (and so paste), Backspace, Delete,
   Ctrl+Backspace, Ctrl+Delete and Ctrl+W replace or delete it. Shift with a movement key used
   to move the cursor only, and now selects. Without a selection nothing changes.
 - An OSC 11 reply is decoded as the terminal's background instead of dropped as an unknown OSC.
