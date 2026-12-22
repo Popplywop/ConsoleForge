@@ -61,7 +61,7 @@ sealed record HelloModel(int Count = 0) : Model
 - **Double-buffered renderer** — Cell-level diff with per-widget dirty tracking. Only changed cells hit the terminal.
 - **Margin & padding** — `Style.Padding(1)` and `Style.Margin(1)` enforced by the layout engine.
 - **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed`, `Flex`, `Percent` and `Ratio` cover the rest.
-- **Pure state reducers** — `TextInputState`, `TextAreaState`, `ListState`, `TableState`, `FocusState`: editing, cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
+- **Pure state reducers** — `TextInputState`, `TextAreaState`, `VimState`, `ListState`, `TableState`, `FocusState`: editing (Vim keys included), cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
 - **Spring animation** — `Spring` is a damped spring as a pure value: `Step(dt)` solves it exactly, so any frame time is stable, and a `Sub.Interval` runs only while it is not settled.
 - **Async commands** — `Cmd.Run`, `Cmd.Batch`, `Cmd.Sequence`, `Cmd.Tick`, and `Cmd.Debounce` / `Cmd.Throttle`, which rate-limit by key so a cmd built fresh in `Update` still coalesces.
 - **Subscriptions** — `Sub.Interval`, `Sub.FromAsyncEnumerable`, `Sub.FromObservable` for continuous data streams.
@@ -644,7 +644,7 @@ if (next.IsCompleted())
     return (this with { Picker = null, ChosenFile = next.Result }, cmd);
 ```
 
-## State Reducers — `TextInputState`, `TextAreaState`, `ListState`, `TableState`, `FocusState`
+## State Reducers — `TextInputState`, `TextAreaState`, `VimState`, `ListState`, `TableState`, `FocusState`
 
 Editing and selection rules as pure values, so a model owns its state and never needs a
 stateful sub-program to manage it. Each widget delegates to its reducer, so storing the
@@ -707,6 +707,25 @@ string doc = next.Text();                 // joined with \n
 
 `Lines` is never empty — an empty document is one empty line — and the cursor is
 re-normalised on every `with`, so no copy lands off the end or inside a cluster.
+
+### `VimState` — Vim keys over a `TextAreaState`
+
+Modal editing as a value, so any app with a `TextAreaState` can have it. Normal, Insert, Visual
+(`v`, `V`), `:` and `/` `?` modes; `h j k l w b e W B E 0 ^ $ gg G f F t T ; , n N` with counts;
+`d c y > <` with motions, doubled, or on a selection; `x X D C s S Y p P u r J i a I A o O` and
+Ctrl+R. Each command, and each stay in insert mode, is one undo step. No named registers, macros,
+text objects or `.` yet (see `WISHLIST.md`).
+
+```csharp
+var (vim, cmd, ex) = Vim.HandleKey(key);      // next state, a clipboard Cmd, an ex command
+// ex: VimExKind.Write for :w, Quit for :q (Force for :q!), WriteQuit for :wq and :x,
+// Unknown for anything else, with Name and Args as typed: the app decides what they do.
+new TextArea(vim.DisplayText) { CursorShape = vim.CursorShape };   // block in Normal, bar in Insert
+// vim.Label "NORMAL", vim.PendingKeys "d2", vim.Prompt + vim.CommandLine ":wq" for a status line
+```
+
+See [docs/state-reducers.md](docs/state-reducers.md#vim-editing) for the wiring, what is in and
+out, and how the undo grouping works (`TextAreaState.BeginUndoGroup` / `EndUndoGroup`).
 
 ### `ListState` — selection and scroll
 

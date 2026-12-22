@@ -1,0 +1,76 @@
+using ConsoleForge.Core;
+using ConsoleForge.Tests.Core;
+
+namespace ConsoleForge.Tests.Performance;
+
+/// <summary>
+/// Tier 1 budgets for Vim motions: a motion moves the cursor and nothing else, so on a 3000-line
+/// document it must cost what a cursor move costs, not what copying the line list would (about 24 KB).
+/// </summary>
+public class VimAllocationTests
+{
+    private static long AllocatedPerCall(Func<object?> action, int warmup = 50, int iterations = 200)
+    {
+        for (int i = 0; i < warmup; i++) action();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++) action();
+        return (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
+    }
+
+    private static VimState Document(int lines)
+    {
+        var text = new string[lines];
+        for (int i = 0; i < lines; i++) text[i] = $"SELECT column_{i}, other_column FROM some_table WHERE id = {i};";
+        return new VimState(new TextAreaState(text, lines / 2, 10));
+    }
+
+
+    [Theory]
+    [InlineData("j")]
+    [InlineData("k")]
+    [InlineData("w")]
+    [InlineData("e")]
+    [InlineData("b")]
+    [InlineData("$")]
+    [InlineData("0")]
+    [InlineData("fo")]
+    [InlineData("5l")]
+    public void ANormalModeMotion_On3000Lines_DoesNotCopyTheDocument(string keys)
+    {
+        var big = Document(3000);
+        var small = Document(100);
+        var script = VimKit.Keys(keys).ToArray();
+
+        long onBig = AllocatedPerCall(() => Press(big, script));
+        long onSmall = AllocatedPerCall(() => Press(small, script));
+
+        // Measured: 616 bytes for a one-key motion (the new VimState and TextAreaState records, the parsed
+        // command and the cursor normalisation), 840 for the two-key ones. The ceiling leaves room for JIT
+        // noise and is far under the ~24 KB that copying the line list would add.
+        Assert.True(onBig <= 1_200, $"'{keys}' allocated {onBig} bytes on 3000 lines; budget 1200.");
+        Assert.True(onBig <= onSmall + 300, $"'{keys}' costs {onBig} bytes on 3000 lines but {onSmall} on 100: it scales with the document.");
+    }
+
+    [Fact]
+    public void APendingKey_AllocatesLittle()
+    {
+        var big = Document(3000);
+        long bytes = AllocatedPerCall(() => big.HandleKey(new KeyMsg(ConsoleKey.NoName, 'd')));
+        // Measured 232 bytes: the new VimState holding the pending string.
+        Assert.True(bytes <= 500, $"a pending key allocated {bytes} bytes; budget 500.");
+    }
+
+    [Fact]
+    public void AMotionKeepsTheSameLineList()
+    {
+        var big = Document(3000);
+        var moved = big.HandleKey(new KeyMsg(ConsoleKey.NoName, 'j')).State;
+        Assert.Same(big.Text.Lines, moved.Text.Lines);
+    }
+
+    private static object? Press(VimState s, KeyMsg[] keys)
+    {
+        foreach (var k in keys) s = s.HandleKey(k).State;
+        return s;
+    }
+}

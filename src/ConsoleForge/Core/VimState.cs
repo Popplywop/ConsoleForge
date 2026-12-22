@@ -1,0 +1,1004 @@
+using ConsoleForge.Layout;
+using Pos = (int Row, int Col);
+
+namespace ConsoleForge.Core;
+
+/// <summary>
+/// Vim-style modal editing as a pure value over a <see cref="TextAreaState"/>: a mode, a
+/// half-typed command, two registers and the last search, and one function from a
+/// <see cref="KeyMsg"/> to the next state.
+/// </summary>
+/// <remarks>
+/// <para>
+/// It is a reducer like <see cref="TextAreaState"/>, not a widget: the text, the cursor, the
+/// mode and the pending keys all live in your model, <see cref="HandleKey"/> is the only place
+/// they change, and nothing calls back. Any app that has a <see cref="TextAreaState"/> can use
+/// it; draw <see cref="DisplayText"/> with a <c>TextArea</c> and read <see cref="Label"/>,
+/// <see cref="PendingKeys"/> and <see cref="CommandLine"/> into a status line.
+/// </para>
+/// <code>
+/// sealed record Model(VimState Vim) : IModel
+/// {
+///     public Step Update(IMsg msg)
+///     {
+///         if (msg is not KeyMsg k) return (this, null);
+///         var r = Vim.HandleKey(k);
+///         var next = this with { Vim = r.State };
+///         return r.Ex is { Kind: VimExKind.Quit } ? (next, Cmd.Quit()) : (next, r.Cmd);
+///     }
+/// }
+/// </code>
+/// <para>
+/// <b>What is in.</b> Modes: Normal, Insert, Visual (<c>v</c>), Visual line (<c>V</c>), the
+/// <c>:</c> line and the <c>/</c> <c>?</c> search line. Motions <c>h j k l w b e W B E 0 ^ $ gg G</c>,
+/// <c>f F t T</c> with <c>;</c> and <c>,</c>, and <c>n N</c>, each with a count (<c>5G</c> is line 5).
+/// Operators <c>d c y &gt; &lt;</c> with a motion (<c>d2w</c>, <c>2dd</c>, <c>cw</c>, <c>y$</c>) or
+/// doubled for lines, in Visual mode on the selection, and the shortcuts <c>x X D C s S Y</c>.
+/// <c>p</c> and <c>P</c> paste characterwise or linewise registers, <c>u</c> and Ctrl+R undo and
+/// redo, <c>i a I A o O</c> start insert, <c>r</c> replaces characters, <c>J</c> joins lines.
+/// Arrow keys, Home, End and Delete work as <c>h j k l 0 $ x</c>.
+/// </para>
+/// <para>
+/// <b>What is out</b> (for now): named registers, macros, text objects, the <c>.</c> repeat,
+/// counts on insert (<c>3ix</c>), ranges and regular expressions, <c>%</c>, <c>{ }</c>, marks,
+/// <c>~</c>, and operators with a search (<c>d/foo</c>). Unmapped keys are swallowed, as Vim does.
+/// </para>
+/// <para>
+/// <b>Cursor.</b> In Normal and Visual mode the cursor sits <i>on</i> a character: never past the
+/// end of a line, except on an empty one. <c>a</c> and <c>A</c> move it past the end for insert.
+/// Up and down remember the column across short lines, in display columns, so a wide character
+/// does not skew them. Columns are grapheme cluster starts throughout, using the same cluster
+/// rule as <see cref="TextAreaState"/>, so an emoji is one <c>l</c> and one <c>x</c>.
+/// </para>
+/// <para>
+/// <b>Undo.</b> Each Normal-mode command is one undo step, however many edits it makes (<c>J</c>,
+/// <c>&gt;j</c>, <c>p</c>), and so is each stay in insert mode from <c>i</c> to Esc, including the
+/// deletion in front of it for <c>cw</c> and the new line for <c>o</c>. This uses
+/// <see cref="TextAreaState.BeginUndoGroup"/> and <see cref="TextAreaState.EndUndoGroup"/>.
+/// In Insert mode Ctrl+Z and Ctrl+Y do nothing, so a group cannot be undone from inside.
+/// </para>
+/// <para>
+/// <b>Search</b> is literal, wraps around the document, and is case-insensitive when the pattern
+/// is all lowercase and case-sensitive when it has a capital (smartcase).
+/// </para>
+/// <para>
+/// <b>Clipboard.</b> Registers are internal. With <see cref="SyncClipboard"/> on, each yank or
+/// delete also returns a <see cref="Cmd.SetClipboard"/> in <see cref="VimResult.Cmd"/>. Getting
+/// the system clipboard in is the app's: feed a <see cref="PasteMsg"/> to <see cref="Paste"/>.
+/// </para>
+/// <para>
+/// <b>Cursor shape.</b> <see cref="CursorShape"/> says what the terminal cursor should be: a block
+/// in Normal and Visual mode, a bar in Insert. Hand it to <c>TextArea.CursorShape</c>.
+/// </para>
+/// </remarks>
+public sealed record VimState
+{
+    private const char KeyLeft = '', KeyRight = '', KeyUp = '', KeyDown = '',
+        KeyHome = '', KeyEnd = '', KeyDelete = '', KeyBackspace = '';
+
+    /// <summary>An editor over an empty document, in Normal mode.</summary>
+    public VimState() { }
+
+    /// <summary>An editor over <paramref name="text"/>, in Normal mode.</summary>
+    /// <param name="text">The document and cursor to start from; null is an empty document.</param>
+    public VimState(TextAreaState? text) => Text = text ?? new TextAreaState();
+
+    /// <summary>
+    /// The document, cursor and undo history. Edit it only through <see cref="HandleKey"/>; to
+    /// load a file, set it with <c>with { Text = … }</c>. In Visual mode the selection is
+    /// <see cref="VisualAnchor"/> to the cursor, not <see cref="TextAreaState.SelectionAnchor"/>.
+    /// </summary>
+    public TextAreaState Text { get; init; } = new();
+
+    /// <summary>The mode, which decides what the next key means.</summary>
+    public VimMode Mode { get; init; }
+
+    /// <summary>
+    /// The keys of a command typed so far and not yet complete, as typed: <c>"d2"</c> after
+    /// <c>d</c> and <c>2</c>, <c>"\""</c> after a register prefix, <c>"2"</c> for a count. Empty
+    /// when no command is open. For a status line, like Vim's showcmd.
+    /// </summary>
+    public string PendingKeys { get; init; } = "";
+
+    /// <summary>
+    /// The line being typed in <see cref="VimMode.CommandLine"/> or <see cref="VimMode.Search"/>,
+    /// with its cursor and selection. Draw it with a <c>TextInput</c> after <see cref="Prompt"/>.
+    /// </summary>
+    public TextInputState CommandInput { get; init; } = new() { MaxUndo = 0 };
+
+    /// <summary>The text typed after the prompt; empty outside the two line modes.</summary>
+    public string CommandLine => CommandInput.Value;
+
+    /// <summary>
+    /// The character that opened the line being typed: <c>:</c>, <c>/</c> or <c>?</c>; null in the
+    /// other modes.
+    /// </summary>
+    public char? Prompt => Mode switch
+    {
+        VimMode.CommandLine => ':',
+        VimMode.Search => PromptForward ? '/' : '?',
+        _ => null,
+    };
+
+    /// <summary>
+    /// A line for the status bar about the last key: a search that wrapped, a pattern not found.
+    /// Cleared by the next key. Empty when there is nothing to say.
+    /// </summary>
+    public string Message { get; init; } = "";
+
+    /// <summary>The unnamed register: what the last delete, change or yank took, and what <c>p</c> puts.</summary>
+    public VimRegister Register { get; init; } = VimRegister.Empty;
+
+    /// <summary>
+    /// The yank register (<c>"0</c>): what the last yank took, left alone by deletes, so
+    /// <c>"0p</c> pastes it after a <c>dd</c> has replaced the unnamed register.
+    /// </summary>
+    public VimRegister YankRegister { get; init; } = VimRegister.Empty;
+
+    /// <summary>The pattern <c>n</c> and <c>N</c> look for: the last one searched; null before the first search.</summary>
+    public string? LastSearch { get; init; }
+
+    /// <summary>True when the last search ran forward (<c>/</c>), so <c>n</c> goes on forward and <c>N</c> back.</summary>
+    public bool SearchForward { get; init; } = true;
+
+    /// <summary>The fixed end of the Visual selection, in Visual and Visual line modes; null otherwise.</summary>
+    public (int Row, int Col)? VisualAnchor { get; init; }
+
+    /// <summary>
+    /// What one <c>&gt;</c> adds in front of a line and one <c>&lt;</c> takes away: four spaces by
+    /// default. Set it to <c>"\t"</c> for a tab, or any run of spaces.
+    /// </summary>
+    public string IndentUnit { get; init; } = "    ";
+
+    /// <summary>
+    /// When true, a yank or delete also returns a <see cref="Cmd.SetClipboard"/> in
+    /// <see cref="VimResult.Cmd"/>, like Vim's <c>clipboard=unnamed</c>. Off by default: the
+    /// registers are the editor's own and it asks nothing of the terminal.
+    /// </summary>
+    public bool SyncClipboard { get; init; }
+
+    private bool PromptForward { get; init; } = true;
+    private VimMode ReturnMode { get; init; }
+    private int? Want { get; init; }
+    private TextAreaState? Group { get; init; }
+    private (char Char, bool Forward, bool Till)? LastFind { get; init; }
+
+    /// <summary>
+    /// What the terminal cursor should look like: a block in Normal and Visual mode, a bar in
+    /// Insert, and <see cref="Layout.CursorShape.Default"/> while a line is being typed (the
+    /// cursor is then in <see cref="CommandInput"/>, not in the text).
+    /// </summary>
+    public CursorShape CursorShape => Mode switch
+    {
+        VimMode.Normal or VimMode.Visual or VimMode.VisualLine => CursorShape.Block,
+        VimMode.Insert => CursorShape.Bar,
+        _ => CursorShape.Default,
+    };
+
+    /// <summary>The mode as a status bar names it: <c>NORMAL</c>, <c>INSERT</c>, <c>VISUAL</c>, <c>VISUAL LINE</c>, <c>COMMAND</c>, <c>SEARCH</c>.</summary>
+    public string Label => Mode switch
+    {
+        VimMode.Normal => "NORMAL",
+        VimMode.Insert => "INSERT",
+        VimMode.Visual => "VISUAL",
+        VimMode.VisualLine => "VISUAL LINE",
+        VimMode.CommandLine => "COMMAND",
+        _ => "SEARCH",
+    };
+
+    /// <summary>
+    /// <see cref="Text"/> as a <c>TextArea</c> should draw it. Outside Visual mode that is
+    /// <see cref="Text"/> itself; in Visual mode it carries the selection, widened so the
+    /// character under the cursor and the one at the anchor are both inside the highlight. Draw
+    /// the cursor shape from <see cref="CursorShape"/>.
+    /// </summary>
+    public TextAreaState DisplayText
+    {
+        get
+        {
+            if (Mode is not (VimMode.Visual or VimMode.VisualLine) || VisualAnchor is null) return Text;
+
+            var lines = Text.Lines;
+            Pos cursor = (Text.CursorRow, Text.CursorCol);
+            var a = Clamp(VisualAnchor.Value, lines);
+            Pos shown;
+            if (Mode == VimMode.VisualLine)
+                shown = a.Row <= cursor.Row ? (a.Row, 0) : (a.Row, lines[a.Row].Length);
+            else
+                shown = a.CompareTo(cursor) <= 0 ? a : (a.Row, VimMotion.Next(lines[a.Row], a.Col));
+            return Text with { SelectionAnchor = shown };
+        }
+    }
+
+    // ── The reducer ───────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Apply one key press. Returns the next state, plus a clipboard command when
+    /// <see cref="SyncClipboard"/> is on and text was taken, plus the ex command when Enter ended a
+    /// <c>:</c> line. A key that means nothing in the current mode changes nothing but the
+    /// half-typed command, which it cancels.
+    /// </summary>
+    /// <param name="key">The key event to interpret.</param>
+    public VimResult HandleKey(KeyMsg key)
+    {
+        if (key is null) return new(this);
+        var s = Message.Length > 0 ? this with { Message = "" } : this;
+        return s.Mode switch
+        {
+            VimMode.Insert => new(s.InsertKey(key)),
+            VimMode.CommandLine or VimMode.Search => s.LineKey(key),
+            _ => s.CommandKey(key),
+        };
+    }
+
+    /// <summary>
+    /// Feed pasted text (a <see cref="PasteMsg"/>, or the clipboard) to the mode that can take it:
+    /// inserted at the cursor in Insert mode, appended to the line in <see cref="VimMode.CommandLine"/>
+    /// and <see cref="VimMode.Search"/> (first line only). In the other modes it is ignored, as a
+    /// terminal paste would be typed as commands.
+    /// </summary>
+    /// <param name="text">The pasted text.</param>
+    public VimState Paste(string text) => Mode switch
+    {
+        VimMode.Insert => this with { Text = Text.Insert(text) },
+        VimMode.CommandLine or VimMode.Search =>
+            this with { CommandInput = CommandInput.Insert(text.Split('\n')[0].TrimEnd('\r')) },
+        _ => this,
+    };
+
+    // ── Insert mode ───────────────────────────────────────────────────────────
+
+    private VimState InsertKey(KeyMsg key)
+    {
+        if (key.Key == ConsoleKey.Escape)
+        {
+            var t = Text.HasSelection ? Text with { SelectionAnchor = null } : Text;
+            // Insert put the cursor between characters; Normal wants it on the one before.
+            if (t.CursorCol > 0) t = Place(t, t.CursorRow, VimMotion.Prev(t.CurrentLine, t.CursorCol));
+            return (this with { Mode = VimMode.Normal, Text = t.EndUndoGroup(Group), Group = null, Want = null }).Settle();
+        }
+
+        // Undoing from inside the session would cut across the group it will close.
+        if (key.Ctrl && key.Key is ConsoleKey.Z or ConsoleKey.Y) return this;
+        return this with { Text = Text.HandleKey(key), Want = null };
+    }
+
+    // ── The : / ? line ────────────────────────────────────────────────────────
+
+    private VimResult LineKey(KeyMsg key)
+    {
+        if (key.Key == ConsoleKey.Escape || key.Key == ConsoleKey.Backspace && CommandInput.Value.Length == 0)
+            return new(Leave());
+
+        if (key.Key != ConsoleKey.Enter) return new(this with { CommandInput = CommandInput.HandleKey(key) });
+
+        string line = CommandInput.Value;
+        if (Mode == VimMode.CommandLine) return RunEx(line);
+        return new(RunSearch(line));
+    }
+
+    private VimState Leave() =>
+        this with { Mode = ReturnMode, CommandInput = new() { MaxUndo = 0 } };
+
+    private VimResult RunEx(string line)
+    {
+        var s = Leave();
+        var lines = Text.Lines;
+        string trimmed = line.Trim();
+
+        // A bare number or $ is a line to go to; the state handles it, the app never hears of it.
+        if (trimmed == "$" || int.TryParse(trimmed, out _))
+        {
+            int row = trimmed == "$" ? lines.Count - 1 : Math.Clamp(int.Parse(trimmed) - 1, 0, lines.Count - 1);
+            return new((s with { Text = Place(Text, row, VimMotion.FirstNonBlank(lines[row])), Want = null }).Settle());
+        }
+
+        return new(s, null, VimExCommand.Parse(line));
+    }
+
+    private VimState RunSearch(string pattern)
+    {
+        var s = Leave() with { SearchForward = PromptForward };
+        if (pattern.Length == 0) pattern = LastSearch ?? "";
+        if (pattern.Length == 0) return s with { Message = "E35: No previous regular expression" };
+
+        s = s with { LastSearch = pattern };
+        return s.SearchStep(PromptForward, 1, pattern);
+    }
+
+    private VimState SearchStep(bool forward, int count, string pattern)
+    {
+        Pos at = (Text.CursorRow, Text.CursorCol);
+        string message = "";
+        for (int i = 0; i < count; i++)
+        {
+            if (VimMotion.Search(Text.Lines, at, pattern, forward, out bool wrapped) is not { } hit)
+                return this with { Message = $"E486: Pattern not found: {pattern}" };
+            at = hit;
+            if (wrapped) message = forward ? "search hit BOTTOM, continuing at TOP" : "search hit TOP, continuing at BOTTOM";
+        }
+        return (this with { Text = Place(Text, at.Row, at.Col), Want = null, Message = message }).Settle();
+    }
+
+    // ── Normal and Visual mode: parsing ──────────────────────────────────────
+
+    private enum Parse { Incomplete, Invalid, Complete }
+
+    /// <summary>One whole command: <c>"0 3 d 2 w</c> is register <c>0</c>, count 6, operator <c>d</c>, keys <c>w</c>.</summary>
+    private readonly record struct Cmd1(char Register, int Count, bool HasCount, char Op, string Keys);
+
+    private static char? Token(KeyMsg key)
+    {
+        if (key.Alt) return null;
+        if (key.Ctrl) return key.Key == ConsoleKey.R ? '\u0012' : null;
+        if (key.Character is char c && !char.IsControl(c)) return c;
+        return key.Key switch
+        {
+            ConsoleKey.LeftArrow => KeyLeft,
+            ConsoleKey.RightArrow => KeyRight,
+            ConsoleKey.UpArrow => KeyUp,
+            ConsoleKey.DownArrow => KeyDown,
+            ConsoleKey.Home => KeyHome,
+            ConsoleKey.End => KeyEnd,
+            ConsoleKey.Delete => KeyDelete,
+            ConsoleKey.Backspace => KeyBackspace,
+            _ => null,
+        };
+    }
+
+    /// <summary>The key a navigation key stands for; anything else as it is.</summary>
+    private static string Canon(string keys) => keys.Length != 1 ? keys : keys[0] switch
+    {
+        KeyLeft or KeyBackspace => "h",
+        KeyRight => "l",
+        KeyUp => "k",
+        KeyDown => "j",
+        KeyHome => "0",
+        KeyEnd => "$",
+        KeyDelete => "x",
+        _ => keys,
+    };
+
+    private static bool IsTarget(char c) => !char.IsControl(c) && (c < '' || c > '');
+
+    private static int ReadCount(string s, ref int i, out bool has)
+    {
+        int value = 0;
+        has = false;
+        while (i < s.Length && char.IsAsciiDigit(s[i]) && (value > 0 || s[i] != '0'))
+        {
+            value = Math.Min(value * 10 + (s[i] - '0'), 1_000_000);
+            i++;
+            has = true;
+        }
+        return has ? value : 1;
+    }
+
+    /// <summary>
+    /// Read the keys typed so far as one command. Re-reading the whole string each time keeps the
+    /// pending state a plain string, which is also what a status line shows.
+    /// </summary>
+    private static Parse ParseKeys(string s, bool visual, out Cmd1 cmd)
+    {
+        cmd = default;
+        int i = 0;
+        char reg = '\0';
+        if (s[0] == '"')
+        {
+            if (s.Length < 2) return Parse.Incomplete;
+            if (s[1] is not ('"' or '0')) return Parse.Invalid;
+            reg = s[1];
+            i = 2;
+        }
+
+        int count = ReadCount(s, ref i, out bool has);
+        if (i >= s.Length) return Parse.Incomplete;
+
+        char c = s[i++];
+        char op = '\0';
+        if (!visual && c is 'd' or 'c' or 'y' or '>' or '<')
+        {
+            op = c;
+            int count2 = ReadCount(s, ref i, out bool has2);
+            count *= count2;
+            has |= has2;
+            if (i >= s.Length) return Parse.Incomplete;
+            c = s[i++];
+        }
+
+        string keys;
+        if (op != '\0' && c == op) keys = c.ToString();
+        else if (c == 'g')
+        {
+            if (i >= s.Length) return Parse.Incomplete;
+            if (s[i] != 'g') return Parse.Invalid;
+            keys = "gg";
+        }
+        else if (c is 'f' or 'F' or 't' or 'T' or 'r')
+        {
+            if (i >= s.Length) return Parse.Incomplete;
+            if (!IsTarget(s[i])) return Parse.Invalid;
+            keys = string.Concat(c.ToString(), s[i].ToString());
+        }
+        else keys = c.ToString();
+
+        cmd = new Cmd1(reg, Math.Min(count, 1_000_000), has, op, Canon(keys));
+        return Parse.Complete;
+    }
+
+    // ── Normal and Visual mode: running ──────────────────────────────────────
+
+    private VimResult CommandKey(KeyMsg key)
+    {
+        var s = Settle();
+        bool visual = s.Mode != VimMode.Normal;
+
+        if (key.Key == ConsoleKey.Escape)
+        {
+            if (visual) return new(s with { Mode = VimMode.Normal, VisualAnchor = null, PendingKeys = "" });
+            return s.PendingKeys.Length == 0 ? new(s) : new(s with { PendingKeys = "" });
+        }
+
+        if (Token(key) is not { } token) return new(s);
+        string pending = s.PendingKeys + token;
+
+        switch (ParseKeys(pending, visual, out var cmd))
+        {
+            case Parse.Incomplete: return new(s with { PendingKeys = pending });
+            case Parse.Invalid: return new(s with { PendingKeys = "" });
+        }
+
+        // One command, one undo step: whatever it edits, in as many pieces as it likes, is folded
+        // into a single step when it ends. A command that opens insert mode hands the group on
+        // and Esc closes it.
+        var start = s.Text.BeginUndoGroup();
+
+        // Undo puts the cursor where the group began. A Visual command begins with the cursor at the far
+        // end of the selection it was made from, so for undo it is the selection's start that counts.
+        var undoFrom = start;
+        if (visual && s.VisualAnchor is { } anchor)
+        {
+            var from = Clamp(anchor, start.Lines);
+            if (from.CompareTo((start.CursorRow, start.CursorCol)) < 0) undoFrom = Place(start, from.Row, from.Col);
+        }
+        var r = (visual ? (s with { Text = start, PendingKeys = "" }).Visual(cmd)
+                        : (s with { Text = start, PendingKeys = "" }).Normal(cmd));
+        var next = r.State;
+        if (next.Mode == VimMode.Insert) next = next with { Group = start };
+        else
+        {
+            next = next.Settle();
+            next = next with { Text = next.Text.EndUndoGroup(undoFrom) };
+        }
+        return r with { State = next };
+    }
+
+    /// <summary>Move the cursor onto a valid Normal-mode spot: on a character, no selection, anchor in range.</summary>
+    private VimState Settle()
+    {
+        if (Mode is not (VimMode.Normal or VimMode.Visual or VimMode.VisualLine)) return this;
+
+        var t = Text;
+        var line = t.CurrentLine;
+        bool bad = t.HasSelection || (t.CursorCol >= line.Length && line.Length > 0);
+        var s = this;
+        if (bad) s = s with { Text = Place(t, t.CursorRow, VimMotion.OnChar(line, t.CursorCol)) };
+        if (VisualAnchor is { } a && Clamp(a, s.Text.Lines) != a) s = s with { VisualAnchor = Clamp(a, s.Text.Lines) };
+        return s;
+    }
+
+    private enum Kind { Exclusive, Inclusive, Linewise }
+
+    private readonly record struct Motion(
+        Pos Target, Kind Kind, bool Vertical = false, int? Want = null,
+        (char Char, bool Forward, bool Till)? Find = null, string? Message = null);
+
+    /// <summary>A span to operate on: <c>[Start, End)</c> for characters, whole rows <c>Start.Row..End.Row</c> when linewise.</summary>
+    private readonly record struct Span(Pos Start, Pos End, bool Linewise);
+
+    private VimResult Normal(Cmd1 p)
+    {
+        int n = p.Count;
+        var lines = Text.Lines;
+        int row = Text.CursorRow, col = Text.CursorCol;
+        string line = lines[row];
+
+        if (p.Op != '\0') return Operate(p);
+
+        switch (p.Keys)
+        {
+            case "x": return OperateOn(p, 'd', "l");
+            case "X": return OperateOn(p, 'd', "h");
+            case "D": return OperateOn(p, 'd', "$");
+            case "C": return OperateOn(p, 'c', "$");
+            case "Y": return OperateOn(p, 'y', "y");
+            case "S": return OperateOn(p, 'c', "c");
+            case "s":
+                if (line.Length == 0) return new(this with { Mode = VimMode.Insert });
+                return OperateOn(p, 'c', "l");
+
+            case "i": return new(this with { Mode = VimMode.Insert });
+            case "a":
+                return new(this with { Mode = VimMode.Insert, Text = Place(Text, row, VimMotion.Next(line, col)) });
+            case "I": return new(this with { Mode = VimMode.Insert, Text = Place(Text, row, IndentEnd(line)) });
+            case "A": return new(this with { Mode = VimMode.Insert, Text = Place(Text, row, line.Length) });
+            case "o":
+            {
+                var t = Place(Text, row, line.Length).SplitLine();
+                return new(this with { Mode = VimMode.Insert, Text = t });
+            }
+            case "O":
+            {
+                var t = Place(Text, row, 0).SplitLine();
+                return new(this with { Mode = VimMode.Insert, Text = t.CursorRow == row ? t : Place(t, row, 0) });
+            }
+
+            case "v": return new(this with { Mode = VimMode.Visual, VisualAnchor = (row, col) });
+            case "V": return new(this with { Mode = VimMode.VisualLine, VisualAnchor = (row, col) });
+            case ":": return new(OpenLine(VimMode.CommandLine, true));
+            case "/": return new(OpenLine(VimMode.Search, true));
+            case "?": return new(OpenLine(VimMode.Search, false));
+
+            case "p": case "P": return Put(p, after: p.Keys == "p");
+            case "u": return new(Undo(n));
+            case "\u0012": return new(Redo(n));
+            case "J": return new(JoinFrom(row, Math.Max(1, n - 1)));
+        }
+
+        if (p.Keys[0] == 'r' && p.Keys.Length == 2) return new(Replace(p.Keys[1], n));
+
+        return Eval(p.Keys, n, p.HasCount, forOp: false, out string? msg) is { } m
+            ? new(MoveTo(m, msg))
+            : new(msg is null ? this : this with { Message = msg });
+    }
+
+    private VimState OpenLine(VimMode mode, bool forward) =>
+        this with { ReturnMode = Mode, Mode = mode, PromptForward = forward, CommandInput = new() { MaxUndo = 0 } };
+
+    private VimState Undo(int n)
+    {
+        var t = Text;
+        for (int i = 0; i < n && t.CanUndo; i++) t = t.Undo();
+        return ReferenceEquals(t, Text) ? this with { Message = "Already at oldest change" } : this with { Text = t, Want = null };
+    }
+
+    private VimState Redo(int n)
+    {
+        var t = Text;
+        for (int i = 0; i < n && t.CanRedo; i++) t = t.Redo();
+        return ReferenceEquals(t, Text) ? this with { Message = "Already at newest change" } : this with { Text = t, Want = null };
+    }
+
+    private VimState Replace(char ch, int n)
+    {
+        var line = Text.CurrentLine;
+        int end = Text.CursorCol;
+        for (int i = 0; i < n; i++)
+        {
+            if (end >= line.Length) return this; // fewer than n characters: Vim does nothing
+            end = VimMotion.Next(line, end);
+        }
+        if (char.IsControl(ch)) return this;
+
+        var t = Select(Text, (Text.CursorRow, Text.CursorCol), (Text.CursorRow, end)).Insert(new string(ch, n));
+        return this with { Text = Place(t, t.CursorRow, VimMotion.Prev(t.CurrentLine, t.CursorCol)), Want = null };
+    }
+
+    /// <summary>Join <paramref name="joins"/> lines onto <paramref name="row"/>, as <c>J</c> does.</summary>
+    private VimState JoinFrom(int row, int joins)
+    {
+        var t = Text;
+        int at = -1;
+        for (int i = 0; i < joins && row < t.Lines.Count - 1; i++)
+        {
+            string cur = t.Lines[row], next = t.Lines[row + 1];
+            int lead = 0;
+            while (lead < next.Length && char.IsWhiteSpace(next[lead])) lead++;
+
+            bool space = cur.Length > 0 && !char.IsWhiteSpace(cur[^1]) && lead < next.Length && next[lead] != ')';
+            at = cur.Length;
+            var span = Select(t, (row, cur.Length), (row + 1, lead));
+            t = space ? span.Insert(" ") : span.DeleteSelection();
+        }
+        return at < 0 ? this : this with { Text = Place(t, row, at), Want = null };
+    }
+
+    // ── Put ───────────────────────────────────────────────────────────────────
+
+    private VimResult Put(Cmd1 p, bool after)
+    {
+        var reg = p.Register == '0' ? YankRegister : Register;
+        if (reg.Text.Length == 0 && !reg.Linewise) return new(this);
+
+        string text = reg.Text;
+        int row = Text.CursorRow, col = Text.CursorCol;
+        string line = Text.CurrentLine;
+
+        if (reg.Linewise)
+        {
+            string block = string.Join("\n", Enumerable.Repeat(text, p.Count));
+            var t = after
+                ? Place(Text, row, line.Length).Insert("\n" + block)
+                : Place(Text, row, 0).Insert(block + "\n");
+            int first = after ? row + 1 : row;
+            return new(this with { Text = Place(t, first, VimMotion.FirstNonBlank(t.Lines[Math.Min(first, t.Lines.Count - 1)])), Want = null });
+        }
+
+        string repeated = string.Concat(Enumerable.Repeat(text, p.Count));
+        int at = after && line.Length > 0 ? VimMotion.Next(line, col) : col;
+        var put = Place(Text, row, at).Insert(repeated);
+
+        // Single-line text leaves the cursor on its last character; a multi-line paste, where it began.
+        var landed = repeated.Contains('\n')
+            ? Place(put, row, at)
+            : Place(put, put.CursorRow, VimMotion.Prev(put.CurrentLine, put.CursorCol));
+        return new(this with { Text = landed, Want = null });
+    }
+
+    // ── Operators ─────────────────────────────────────────────────────────────
+
+    private VimResult OperateOn(Cmd1 p, char op, string keys) => Operate(p with { Op = op, Keys = keys });
+
+    private VimResult Operate(Cmd1 p)
+    {
+        var lines = Text.Lines;
+        int row = Text.CursorRow, col = Text.CursorCol;
+        string line = lines[row];
+
+        Span span;
+        if (p.Keys.Length == 1 && p.Keys[0] == p.Op)
+        {
+            int last = Math.Min(lines.Count - 1, row + p.Count - 1);
+            span = new((row, 0), (last, lines[last].Length), true);
+        }
+        else
+        {
+            Motion? motion;
+            string? msg = null;
+
+            // cw on an empty line has no word to change; it just starts typing, as Vim's does.
+            if (p.Op == 'c' && p.Keys is "w" or "W" && line.Length == 0) return new(this with { Mode = VimMode.Insert });
+
+            // cw is ce, as in Vim: it changes the word, not the white space after it.
+            if (p.Op == 'c' && p.Keys is "w" or "W" && !VimMotion.IsBlank(line, col) && col < line.Length)
+            {
+                bool big = p.Keys == "W";
+                Pos end = (row, VimMotion.EndOfRun(line, col, big));
+                for (int i = 1; i < p.Count; i++) end = VimMotion.WordEnd(lines, end, big);
+                motion = new Motion(end, Kind.Inclusive);
+            }
+            else motion = Eval(p.Keys, p.Count, p.HasCount, forOp: true, out msg);
+
+            if (motion is not { } m) return new(msg is null ? this : this with { Message = msg });
+            if (SpanOf(m, row, col) is not { } sp) return new(this);
+            span = sp;
+        }
+
+        return Apply(p, span);
+    }
+
+    private Span? SpanOf(Motion m, int row, int col)
+    {
+        var lines = Text.Lines;
+        Pos cursor = (row, col), target = m.Target;
+        Pos a = target.CompareTo(cursor) < 0 ? target : cursor;
+        Pos b = target.CompareTo(cursor) < 0 ? cursor : target;
+
+        switch (m.Kind)
+        {
+            case Kind.Linewise:
+                return new((a.Row, 0), (b.Row, lines[b.Row].Length), true);
+
+            case Kind.Inclusive:
+                b = (b.Row, VimMotion.Next(lines[b.Row], b.Col));
+                break;
+
+            case Kind.Exclusive when b.Col == 0 && b.Row > a.Row:
+                // An exclusive motion that ends in column 0 stops at the end of the line before, and when it
+                // began at or before the first non-blank it takes the whole lines (Vim's "o_v" rule).
+                b = (b.Row - 1, lines[b.Row - 1].Length);
+                if (a.Col <= IndentEnd(lines[a.Row])) return new((a.Row, 0), (b.Row, b.Col), true);
+                break;
+        }
+        return a.CompareTo(b) >= 0 ? null : new Span(a, b, false);
+    }
+
+    private VimResult Apply(Cmd1 p, Span span)
+    {
+        var lines = Text.Lines;
+        var (a, b, linewise) = (span.Start, span.End, span.Linewise);
+        char op = p.Op;
+
+        if (op is '>' or '<')
+            return new(Indent(a.Row, b.Row, op == '>', 1));
+
+        string taken = linewise ? RowsText(lines, a.Row, b.Row) : Select(Text, a, b).SelectedText;
+        var reg = new VimRegister(taken, linewise);
+        var s = this with { Register = reg, YankRegister = op == 'y' ? reg : YankRegister, Want = null };
+        ICmd? cmd = SyncClipboard ? Cmd.SetClipboard(reg.ClipboardText) : null;
+
+        if (op == 'y')
+        {
+            if (!linewise) return new(s with { Text = Place(Text, a.Row, a.Col) }, cmd);
+            int col = Text.CursorRow == a.Row ? Text.CursorCol : VimMotion.OnChar(lines[a.Row], Text.CursorCol);
+            return new(s with { Text = Place(Text, a.Row, col) }, cmd);
+        }
+
+        if (op == 'c')
+        {
+            var t = linewise ? DeleteSpan(Text, (a.Row, 0), (b.Row, lines[b.Row].Length)) : DeleteSpan(Text, a, b);
+            return new(s with { Mode = VimMode.Insert, Text = Place(t, a.Row, linewise ? 0 : a.Col) }, cmd);
+        }
+
+        return new(s with { Text = linewise ? DeleteRows(Text, a.Row, b.Row) : DeleteSpan(Text, a, b) }, cmd);
+    }
+
+    private static TextAreaState DeleteRows(TextAreaState t, int r1, int r2)
+    {
+        var lines = t.Lines;
+        if (r2 < lines.Count - 1)
+        {
+            t = DeleteSpan(t, (r1, 0), (r2 + 1, 0));
+            return Place(t, r1, VimMotion.FirstNonBlank(t.Lines[r1]));
+        }
+        if (r1 > 0)
+        {
+            t = DeleteSpan(t, (r1 - 1, lines[r1 - 1].Length), (r2, lines[r2].Length));
+            return Place(t, r1 - 1, VimMotion.FirstNonBlank(t.Lines[r1 - 1]));
+        }
+        return Place(DeleteSpan(t, (0, 0), (r2, lines[r2].Length)), 0, 0);
+    }
+
+    private VimState Indent(int r1, int r2, bool right, int times)
+    {
+        var t = Text;
+        for (int row = r1; row <= r2; row++)
+        {
+            for (int i = 0; i < times; i++)
+            {
+                string line = t.Lines[row];
+                if (right)
+                {
+                    if (line.Length > 0) t = Place(t, row, 0).Insert(IndentUnit);
+                    continue;
+                }
+
+                int k = 0;
+                if (line.StartsWith(IndentUnit, StringComparison.Ordinal)) k = IndentUnit.Length;
+                else if (line.StartsWith('\t')) k = 1;
+                else while (k < IndentUnit.Length && k < line.Length && line[k] == ' ') k++;
+                if (k > 0) t = DeleteSpan(t, (row, 0), (row, k));
+            }
+        }
+        return this with { Text = Place(t, r1, VimMotion.FirstNonBlank(t.Lines[r1])), Want = null };
+    }
+
+    private static string RowsText(IReadOnlyList<string> lines, int r1, int r2)
+    {
+        if (r1 == r2) return lines[r1];
+        var sb = new System.Text.StringBuilder(lines[r1]);
+        for (int r = r1 + 1; r <= r2; r++) sb.Append('\n').Append(lines[r]);
+        return sb.ToString();
+    }
+
+    // ── Motions ───────────────────────────────────────────────────────────────
+
+    /// <summary>Where the keys would send the cursor, or null when they cannot (and <paramref name="message"/> says why, if it matters).</summary>
+    private Motion? Eval(string keys, int n, bool hasCount, bool forOp, out string? message)
+    {
+        message = null;
+        var lines = Text.Lines;
+        int row = Text.CursorRow, col = Text.CursorCol;
+        string line = lines[row];
+        int last = lines.Count - 1;
+        Pos here = (row, col);
+
+        switch (keys)
+        {
+            case "h":
+            {
+                int t = col;
+                for (int i = 0; i < n && t > 0; i++) t = VimMotion.Prev(line, t);
+                return t == col ? null : new Motion((row, t), Kind.Exclusive);
+            }
+            case "l":
+            {
+                int t = col, limit = forOp ? line.Length : VimMotion.Last(line);
+                for (int i = 0; i < n && t < limit; i++) t = VimMotion.Next(line, t);
+                return t == col ? null : new Motion((row, t), Kind.Exclusive);
+            }
+            case "j":
+            case "k":
+            {
+                int to = Math.Clamp(keys == "j" ? row + n : row - n, 0, last);
+                if (to == row) return null;
+                int want = Want ?? VimMotion.Width(line, col);
+                return new Motion((to, VimMotion.ColAtWidth(lines[to], want)), Kind.Linewise, Vertical: true);
+            }
+            case "0": return new Motion((row, 0), Kind.Exclusive);
+            case "^": return new Motion((row, VimMotion.FirstNonBlank(line)), Kind.Exclusive);
+            case "$":
+            {
+                int to = row + n - 1;
+                if (to > last) return null;
+                return new Motion((to, VimMotion.Last(lines[to])), Kind.Inclusive, Want: int.MaxValue);
+            }
+            case "gg":
+            case "G":
+            {
+                int to = hasCount ? Math.Clamp(n - 1, 0, last) : keys == "gg" ? 0 : last;
+                return new Motion((to, VimMotion.FirstNonBlank(lines[to])), Kind.Linewise);
+            }
+
+            case "w": case "W": case "b": case "B": case "e": case "E":
+            {
+                bool big = keys is "W" or "B" or "E";
+                Pos pos = here, before = here;
+                for (int i = 0; i < n; i++)
+                {
+                    before = pos;
+                    Pos moved = keys switch
+                    {
+                        "w" or "W" => VimMotion.WordForward(lines, pos, big),
+                        "b" or "B" => VimMotion.WordBackward(lines, pos, big),
+                        _ => VimMotion.WordEnd(lines, pos, big),
+                    };
+                    if (moved == pos) break;
+                    pos = moved;
+                }
+
+                // dw on the last word of a line stops at the end of that line instead of eating the break.
+                if (forOp && keys is "w" or "W" && pos.Row > before.Row)
+                    pos = (before.Row, lines[before.Row].Length);
+
+                if (!forOp) pos = (pos.Row, VimMotion.OnChar(lines[pos.Row], pos.Col));
+                if (pos == here) return null;
+                return new Motion(pos, keys is "e" or "E" ? Kind.Inclusive : Kind.Exclusive);
+            }
+
+            case ";":
+            case ",":
+            {
+                if (LastFind is not { } f) return null;
+                bool forward = keys == ";" ? f.Forward : !f.Forward;
+                int at = VimMotion.Find(line, col, f.Char, forward, f.Till, n, repeat: true);
+                return at < 0 ? null : new Motion((row, at), forward ? Kind.Inclusive : Kind.Exclusive);
+            }
+
+            case "n":
+            case "N":
+            {
+                if (LastSearch is not { } pattern) { message = "E35: No previous regular expression"; return null; }
+                bool forward = (keys == "n") == SearchForward;
+                Pos at = here;
+                for (int i = 0; i < n; i++)
+                {
+                    if (VimMotion.Search(lines, at, pattern, forward, out bool wrapped) is not { } hit)
+                    {
+                        message = $"E486: Pattern not found: {pattern}";
+                        return null;
+                    }
+                    at = hit;
+                    if (wrapped) message = forward ? "search hit BOTTOM, continuing at TOP" : "search hit TOP, continuing at BOTTOM";
+                }
+                return new Motion(at, Kind.Exclusive, Message: message);
+            }
+        }
+
+        if (keys.Length == 2 && keys[0] is 'f' or 'F' or 't' or 'T')
+        {
+            bool forward = keys[0] is 'f' or 't', till = keys[0] is 't' or 'T';
+            int at = VimMotion.Find(line, col, keys[1], forward, till, n, repeat: false);
+            return at < 0 ? null : new Motion((row, at), forward ? Kind.Inclusive : Kind.Exclusive,
+                Find: (keys[1], forward, till));
+        }
+        return null;
+    }
+
+    private VimState MoveTo(Motion m, string? message)
+    {
+        var lines = Text.Lines;
+        int row = Math.Clamp(m.Target.Row, 0, lines.Count - 1);
+        int col = VimMotion.OnChar(lines[row], m.Target.Col);
+        int? want = m.Want ?? (m.Vertical ? Want ?? VimMotion.Width(Text.CurrentLine, Text.CursorCol) : null);
+        return this with
+        {
+            Text = Place(Text, row, col),
+            Want = want,
+            LastFind = m.Find ?? LastFind,
+            Message = message ?? m.Message ?? "",
+        };
+    }
+
+    // ── Visual mode ───────────────────────────────────────────────────────────
+
+    private VimResult Visual(Cmd1 p)
+    {
+        var lines = Text.Lines;
+        int n = p.Count;
+        string keys = p.Keys;
+        bool line = Mode == VimMode.VisualLine;
+
+        switch (keys)
+        {
+            case "v": return new(Mode == VimMode.Visual ? ExitVisual() : this with { Mode = VimMode.Visual });
+            case "V": return new(Mode == VimMode.VisualLine ? ExitVisual() : this with { Mode = VimMode.VisualLine });
+            case "o":
+            {
+                if (VisualAnchor is not { } a) return new(this);
+                a = Clamp(a, lines);
+                return new(this with { VisualAnchor = (Text.CursorRow, Text.CursorCol), Text = Place(Text, a.Row, a.Col), Want = null });
+            }
+            case ":": return new(ExitVisual().OpenLine(VimMode.CommandLine, true));
+            case "/": return new(OpenLine(VimMode.Search, true));
+            case "?": return new(OpenLine(VimMode.Search, false));
+
+            case "d": case "x": case "y": case "c": case "s":
+            case "X": case "D": case "Y": case "C": case "S": case ">": case "<": case "J":
+                return VisualOperate(p, keys[0], line);
+        }
+
+        return Eval(keys, n, p.HasCount, forOp: false, out string? msg) is { } m
+            ? new(MoveTo(m, msg))
+            : new(msg is null ? this : this with { Message = msg });
+    }
+
+    private VimState ExitVisual() => this with { Mode = VimMode.Normal, VisualAnchor = null };
+
+    private VimResult VisualOperate(Cmd1 p, char key, bool lineMode)
+    {
+        var lines = Text.Lines;
+        var anchor = Clamp(VisualAnchor ?? (Text.CursorRow, Text.CursorCol), lines);
+        Pos cursor = (Text.CursorRow, Text.CursorCol);
+        Pos a = anchor.CompareTo(cursor) <= 0 ? anchor : cursor;
+        Pos b = anchor.CompareTo(cursor) <= 0 ? cursor : anchor;
+
+        // Capital letters (and J, >, <) always take whole lines.
+        bool linewise = lineMode || key is 'X' or 'D' or 'Y' or 'C' or 'S' or '>' or '<' or 'J';
+
+        Span span;
+        if (linewise) span = new((a.Row, 0), (b.Row, lines[b.Row].Length), true);
+        else
+        {
+            // Inclusive of the character under the cursor; on an empty line that includes its line break.
+            Pos end = (b.Row, VimMotion.Next(lines[b.Row], b.Col));
+            if (lines[b.Row].Length == 0 && b.Row < lines.Count - 1) end = (b.Row + 1, 0);
+            span = new(a, end, false);
+        }
+
+        var s = ExitVisual();
+        if (key == 'J') return new(s.JoinFrom(a.Row, Math.Max(1, b.Row - a.Row)));
+        if (key is '>' or '<') return new(s.Indent(a.Row, b.Row, key == '>', p.Count));
+
+        char op = key switch { 'd' or 'x' or 'X' or 'D' => 'd', 'y' or 'Y' => 'y', _ => 'c' };
+        return s.Apply(p with { Op = op }, span);
+    }
+
+    // ── Helpers over TextAreaState ────────────────────────────────────────────
+
+    private static Pos Clamp(Pos p, IReadOnlyList<string> lines)
+    {
+        int row = Math.Clamp(p.Row, 0, lines.Count - 1);
+        return (row, Math.Min(p.Col, lines[row].Length));
+    }
+
+    private static int IndentEnd(string line)
+    {
+        int c = 0;
+        while (c < line.Length && char.IsWhiteSpace(line[c])) c++;
+        return c;
+    }
+
+    /// <summary>The cursor at <paramref name="row"/>, <paramref name="col"/>, nothing selected; history and text untouched.</summary>
+    private static TextAreaState Place(TextAreaState t, int row, int col) =>
+        t.HasSelection
+            ? t with { SelectionAnchor = null, CursorRow = row, CursorCol = col }
+            : t with { CursorRow = row, CursorCol = col };
+
+    /// <summary>Select <c>[a, b)</c> with the cursor at <paramref name="b"/>: how a span is read or removed through <see cref="TextAreaState"/>.</summary>
+    private static TextAreaState Select(TextAreaState t, Pos a, Pos b) =>
+        Place(t, b.Row, b.Col) with { SelectionAnchor = a };
+
+    private static TextAreaState DeleteSpan(TextAreaState t, Pos a, Pos b) =>
+        a.CompareTo(b) >= 0 ? Place(t, a.Row, a.Col) : Select(t, a, b).DeleteSelection();
+}

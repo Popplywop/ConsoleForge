@@ -4,12 +4,13 @@ Editing and selection are the two places a terminal UI usually grows hidden stat
 box that owns its cursor, a list that owns its scroll position. ConsoleForge puts both in
 your model instead, as plain values.
 
-Four reducers live in `ConsoleForge.Core`:
+Five reducers live in `ConsoleForge.Core`:
 
 | Reducer | Owns |
 |---|---|
 | <xref:ConsoleForge.Core.TextInputState> | One line of text and a cursor. |
 | <xref:ConsoleForge.Core.TextAreaState> | Many lines, a cursor row and column. |
+| <xref:ConsoleForge.Core.VimState> | Vim-style modal editing over a `TextAreaState`: mode, pending keys, registers, last search. |
 | <xref:ConsoleForge.Core.ListState> | A count, a selected index, a scroll offset, a viewport. |
 | <xref:ConsoleForge.Core.TableState> | `ListState` for rows, plus a selected column, a first visible column and the column widths. |
 
@@ -139,6 +140,107 @@ text until it ages out or `ClearHistory()` is called.
 The `TextInput` and `TextArea` widgets hold the text and cursor, not a state, so they have no
 history of their own; to get undo, keep the state in your model and build the widget from it
 (`new TextArea(Body)`).
+
+## Vim editing
+
+`VimState` is modal editing as a reducer over a `TextAreaState`: Normal, Insert, Visual (`v`),
+Visual line (`V`), the `:` line and the `/` `?` search line. The text, the mode, the half-typed
+command, two registers and the last search all live in the record; `HandleKey` is the only place
+they change. It is not a widget, so any app that has a `TextAreaState` can have Vim keys, and the
+editor you draw is still a plain `TextArea`.
+
+<!-- doccheck: snippet -->
+```csharp
+sealed record Editor(VimState Vim, string? Status = null) : IModel
+{
+    public Step Update(IMsg msg)
+    {
+        if (msg is not KeyMsg key) return (this, null);
+
+        // Everything that happens to the text is in the state; the result only carries what the
+        // app has to do: a command for the clipboard, and an ex command to carry out.
+        var (vim, cmd, ex) = Vim.HandleKey(key);
+        var next = this with { Vim = vim };
+
+        return ex switch
+        {
+            { Kind: VimExKind.Quit }      => (next, Cmd.Quit()),
+            { Kind: VimExKind.Write }     => (next with { Status = "written" }, cmd),
+            { Kind: VimExKind.WriteQuit } => (next, Cmd.Quit()),
+            { Name: "set" }               => (next with { Status = $"set {ex.Args}" }, cmd),
+            _                             => (next, cmd),
+        };
+    }
+
+    public IWidget View() => new Container(Axis.Vertical,
+    [
+        // DisplayText is the text with the Visual selection drawn in; CursorShape is a block in
+        // Normal mode and a bar in Insert.
+        new TextArea(Vim.DisplayText) { HasFocus = true, CursorShape = Vim.CursorShape },
+        new TextBlock(StatusLine) { Height = SizeConstraint.Fixed(1) },
+    ]);
+
+    // The mode, then what is half typed: "d2" mid-command, ":wq" on the command line.
+    string StatusLine => Vim.Prompt is { } prompt
+        ? $"{prompt}{Vim.CommandLine}"
+        : $"-- {Vim.Label} --  {Vim.PendingKeys}  {Vim.Message}{Status}";
+}
+```
+
+**The result.** `HandleKey` returns a `VimResult(State, Cmd, Ex)`. `State` is the next state.
+`Cmd` is a `Cmd.SetClipboard` for text a yank or delete just took, and only when you set
+`SyncClipboard = true` (like Vim's `clipboard=unnamed`); by default it is always null and the
+registers stay inside the state. `Ex` is the command line the user ran with Enter on a `:` line:
+a `VimExCommand` with a `Kind` (`Write` for `:w`, `Quit` for `:q`, `WriteQuit` for `:wq` and
+`:x`, `Unknown` for anything else), the `Name` and `Args` as typed, `Force` for a trailing `!`
+(`:q!`) and the whole `Text`. Saving and quitting are yours, because you own the file and the
+program; an unknown `:foo bar` arrives as `Name = "foo"`, `Args = "bar"` so an app defines its
+own commands. `:42` and `:$` move the cursor and are not reported. Getting the clipboard *in* is
+also the app's: hand a `PasteMsg` to `vim.Paste(text)`, which inserts in Insert mode and appends
+to the command line in the two line modes.
+
+**What is in.**
+
+| | |
+|---|---|
+| Motions | `h j k l`, `w b e`, `W B E`, `0 ^ $`, `gg G` (`5G` is line 5), `f F t T` with `;` `,`, `n N`; arrows, Home, End and Delete work too. Every motion takes a count. |
+| Operators | `d c y > <` with a motion (`d2w`, `cw`, `y$`, `>j`), doubled for lines (`dd`, `2yy`, `cc`, `>>`), and on a Visual selection. `x X D C s S Y` are the usual shortcuts. |
+| Put and registers | `p`, `P` with characterwise or linewise registers, `3p`. The unnamed register and the yank register: `"0p` pastes the last yank after a delete has replaced the unnamed one. |
+| Other | `u` and Ctrl+R, `i a I A o O`, `r`, `J`. `/` `?` search with `n` `N`. `:` for ex commands. Esc everywhere returns to Normal. |
+
+**What is out**, deliberately and for now: named registers, macros, text objects (`diw`), the `.`
+repeat, counts on inserts (`3ix`), ranges and regular expressions in `:` and `/`, `%`, `{` `}`,
+marks, `~`, `p` over a Visual selection, and operators with a search (`d/foo`; `dn` works). Unmapped
+keys are swallowed, as Vim does.
+
+**Cursor.** In Normal and Visual mode the cursor sits *on* a character and never past the end of a
+line, except on an empty one; `a` and `A` step past it for typing, and Esc steps back. Up and down
+remember the column across short lines in display columns, so a wide character does not skew them.
+All of it steps by grapheme cluster with the same rule as `TextAreaState`, so an emoji is one `l` and
+one `x`. `CursorShape` is the hint for the terminal cursor: `Block` in Normal and Visual, `Bar` in
+Insert, `Default` while a line is being typed. `TextArea.CursorShape` sends it.
+
+**Undo.** `u` and Ctrl+R are `TextAreaState.Undo()` and `Redo()`, and every Normal-mode command is
+one step however many edits it makes: a `J` over four lines, a `>G`, a `3p`. So is each stay in
+Insert mode, from the key that opened it to Esc: `cwfoo<Esc>` undoes the deletion and the typing
+together. Ctrl+Z and Ctrl+Y do nothing in Insert mode, so a session cannot be cut in half. The
+grouping is two methods on `TextAreaState` that any reducer built on it can use:
+
+```csharp
+var begun = text.BeginUndoGroup();      // ends any typing run, so it cannot join an earlier step
+var edited = begun.Insert("a").Insert("b").JoinWithPrevious();
+var grouped = edited.EndUndoGroup(begun);   // one step: Undo() restores what `begun` had
+```
+
+A group that makes more edits than `MaxUndo` keeps only itself, since the oldest steps were dropped
+as it went.
+
+**Search** is literal and wraps. A pattern with no capital letter ignores case, one with a capital
+matches exactly (Vim's smartcase). A search that wraps, or finds nothing, says so in `Message`,
+which the next key clears.
+
+**Indent** is `IndentUnit`, four spaces by default; set it to `"\t"` for tabs. `>` leaves empty
+lines alone and `<` removes one unit, a tab, or as many leading spaces as it can up to one unit.
 
 ## ListState
 

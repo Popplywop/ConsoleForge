@@ -733,6 +733,20 @@ when picked up.
 - **Form helpers.** Label-and-field rows, a validation message per field, and submit
   wiring over `FocusState` and `Button`.
 - **Mouse.** Drag, hover messages, and selecting text in a `TextArea` with the mouse.
+- **Vim, the rest.** `VimState` left out, on purpose: named registers (`"a`–`"z`) and the
+  system-clipboard registers `"+` and `"*`; macros (`q`, `@`); text objects (`iw`, `a"`, `i(`, `ip`);
+  the `.` repeat; counts on inserts (`3ix<Esc>`) and on `/`; `p` over a Visual selection; `~`, `gu`,
+  `gU`, `g~`; `%`, `{`, `}`, `H`, `M`, `L`, Ctrl+D and Ctrl+U (which need the viewport, so they
+  belong to the model, not the reducer); marks; Visual block (Ctrl+V); `:s` and `:g`, and ranges
+  (`:'<,'>`, `:5,10`), which want regular expressions; operators with a search (`d/foo`); and a
+  command-line history. The reducer shape allows each: `.` is the last command's keys held in the
+  state, registers are a dictionary, text objects are span functions beside `VimMotion`.
+- **Block cursor drawn by the widget.** `VimState.CursorShape` is a hint the app hands to
+  `TextArea.CursorShape`, which sends DECSCUSR; a terminal that ignores it shows its own cursor in
+  Normal mode. A reverse-video cell drawn by `TextArea` itself would not depend on the terminal.
+- **Vim paging.** Ctrl+D, Ctrl+U, Ctrl+F, Ctrl+B and `zz` need the
+  viewport height, which arrives as a `RegionChangedMsg`; a `VimState.WithViewport(height)` in the
+  style of `ListState` would let the reducer do them.
 
 ### Correctness
 
@@ -922,6 +936,7 @@ What each gap turned out to be, and what shipped.
 | 0.9.0 | There was no button, so a submit control was a styled `TextBlock` that could take neither a click nor a key (item 39, finding 7). `Button` carries the message it sends, focuses on click and sizes to its label. |
 | 0.9.0 | A spinner needed its own tick message, an interval and a subscription written by hand (item 39, finding 8). `Spinner.Ticks(key, running)` is the subscription, and `SpinnerTickMsg` the tick. |
 | Unreleased | `Table` could not show more columns than fit: no horizontal scroll, no cell cursor, no reducer, and a column was fixed or flex, never sized to content (found building Kiln, a SQL Server TUI, whose results run to 20-100 columns). `TableState` is the reducer (rows are a `ListState`), `Table` takes `ColumnOffset` and `SelectedColumn`, and `TableColumn.Auto` measures only the rows in view. |
+| Unreleased | An editor on `TextArea` could not offer Vim keys: modes, registers and half-typed commands are state, and a widget that owned them would be the stateful mini-program `AGENTS.md` rules out. `VimState` is a pure reducer over `TextAreaState`: Normal, Insert, Visual, Visual line, `:` and search modes, the core motions, `d c y > <` with counts, registers, put, `J`, `r`, and one undo step per command and per insert session, through the new `TextAreaState.BeginUndoGroup`/`EndUndoGroup`. `HandleKey` returns the next state, a clipboard `Cmd` (opt-in) and a `VimExCommand` for `:w :q :wq :x :q!` and unknown commands, so the app owns the file and the program. A motion on 3000 lines allocates 616 bytes and keeps the line list (pinned in `VimAllocationTests`). Follow-ups below. |
 | Unreleased | `TextAreaState` and `TextInputState` had no undo or redo (found building Kiln, a SQL editor). Both now keep a bounded history inside the state record: `Undo()`, `Redo()`, `CanUndo`, `CanRedo`, `ClearHistory()`, `MaxUndo`, and Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in `HandleKey`. A step is the changed text only (found by diffing before and after, so no editing path needed touching), runs of typing, Backspace or Delete coalesce with no timers, and typing into 3000 lines allocates 224 bytes more than before (pinned in `UndoAllocationTests`). Replacing text with `with` or `Clear()` starts a new history. |
 | Unreleased | A password field could not hide its text, and an editor could not show line numbers or breakpoint markers, so Kiln, a SQL Server TUI, drew both by hand (found building it). `TextInput.MaskChar` draws one mask per grapheme with the cursor, selection and scroll counted in mask columns, and the widget never emits a clipboard command; `TextArea.LineNumbers`, `GutterMarkers` (a line-index to `StyledText` map, plain data) and `GutterStyle` add a gutter that the text, scroll, cursor and selection work beside. Both are off by default and allocate nothing more. |
 | Unreleased | `Table` was not focusable, so an app showing a grid had to work its viewport out from the window size and its own chrome (found building Kiln, a SQL Server TUI). `Table` implements `IFocusable`, opt-in through `FocusKey` as `List` is: a keyed table joins the Tab order, takes a click and gets a `RegionChangedMsg` for `TableState.WithViewport`; `Update(KeyMsg)` delegates to `TableState.HandleKey`. Keyless tables are unchanged, pinned by a 5,280-byte frame budget and by byte-identical Tier 3 allocations. Found on the way: `FocusManager.FindFocusableAt` returned a focusable without a key, which `App` ignores, so it shadowed the keyed widget beneath it; it now skips it. |
