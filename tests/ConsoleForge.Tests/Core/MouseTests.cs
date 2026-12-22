@@ -73,8 +73,8 @@ public class MouseTests
     public void FindFocusableAt_ClickInsideWidget_ReturnsIt()
     {
         // Two side-by-side inputs: left 0-39, right 40-79 (width 80)
-        var left  = new TextInput("left");
-        var right = new TextInput("right");
+        var left  = new TextInput("left") { FocusKey = "left" };
+        var right = new TextInput("right") { FocusKey = "right" };
         var root  = new Container(Axis.Horizontal, [left, right]);
 
         var layout = LayoutEngine.Resolve(root, 80, 1);
@@ -87,8 +87,8 @@ public class MouseTests
     [Fact]
     public void FindFocusableAt_ClickOnRightSide_ReturnsRightWidget()
     {
-        var left  = new TextInput("left");
-        var right = new TextInput("right");
+        var left  = new TextInput("left") { FocusKey = "left" };
+        var right = new TextInput("right") { FocusKey = "right" };
         var root  = new Container(Axis.Horizontal, [left, right]);
 
         var layout = LayoutEngine.Resolve(root, 80, 1);
@@ -100,7 +100,7 @@ public class MouseTests
     [Fact]
     public void FindFocusableAt_ClickOutsideAllWidgets_ReturnsNull()
     {
-        var input = new TextInput("hi");
+        var input = new TextInput("hi") { FocusKey = "hi" };
         var root  = new Container(Axis.Vertical,
             [input],
             height: SizeConstraint.Fixed(1));
@@ -124,7 +124,7 @@ public class MouseTests
     [Fact]
     public void FindFocusableAt_WidgetInsideBorderBox_Found()
     {
-        var input = new TextInput("inside box");
+        var input = new TextInput("inside box") { FocusKey = "inside box" };
         var box   = new BorderBox(body: input);
         var layout = LayoutEngine.Resolve(box, 40, 5);
 
@@ -136,8 +136,8 @@ public class MouseTests
     [Fact]
     public void FindFocusableAt_VerticalStack_CorrectRow()
     {
-        var top    = new TextInput("top");
-        var bottom = new TextInput("bottom");
+        var top    = new TextInput("top") { FocusKey = "top" };
+        var bottom = new TextInput("bottom") { FocusKey = "bottom" };
         var root   = new Container(Axis.Vertical,
             [top, bottom],
             height: SizeConstraint.Fixed(2));
@@ -155,8 +155,8 @@ public class MouseTests
         // Same text, so the two inputs are record-equal. Hit-testing reads regions out
         // of the resolved layout, and would report the lower one for both rows if the
         // layout collapsed them into a single allocation.
-        var top    = new TextInput("same");
-        var bottom = new TextInput("same");
+        var top    = new TextInput("same") { FocusKey = "same" };
+        var bottom = new TextInput("same") { FocusKey = "same" };
         var root   = new Container(Axis.Vertical,
             [top, bottom],
             height: SizeConstraint.Fixed(2));

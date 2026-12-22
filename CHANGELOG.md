@@ -123,6 +123,13 @@ marked **Breaking**.
   plain text is one line that fits is written as it stands, without the per-frame line list.
   An unchanged 80x24 frame of 20 TextBlocks went from 7,752 to 1,280 bytes.
 
+### Fixed
+
+- A click on a focusable with no `FocusKey` was swallowed: `FocusManager.FindFocusableAt`
+  returned it, `App` found no key to request focus for, and the keyed widget beneath it (in a
+  `ZStack`, say) never got the click. A keyless focusable is no focus target and is now skipped,
+  so the search carries on beneath it. A `Modal` still blocks everything under it.
+
 ## [0.9.0]
 
 ### Added
