@@ -506,6 +506,8 @@ public readonly struct Style : IEquatable<Style>
     }
 
     // ── Expose accessors needed by border rendering ───────────────────
+    /// <summary>True when no property is set.</summary>
+    internal bool IsEmpty => _props == 0;
     internal bool HasBorder => (_props & BorderBit) != 0;
     internal bool HasBorderTop => (_props & BorderTopBit) != 0;
     internal bool HasBorderRight => (_props & BorderRightBit) != 0;

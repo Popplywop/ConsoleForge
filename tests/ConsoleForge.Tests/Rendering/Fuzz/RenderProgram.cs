@@ -308,7 +308,11 @@ internal sealed record Input(string Value, int Cursor, int? Anchor = null, bool 
 /// <param name="Gutter">0 none; 1 line numbers; 2 numbers and markers; 3 markers only.</param>
 /// <param name="Scroll">First line drawn, so a gutter numbers lines scrolled off the top.</param>
 /// <param name="End">When set, where the selection ends instead of at the cursor (<c>SelectionEnd</c>).</param>
-internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool Highlight = false, int Gutter = 0, int Scroll = 0, int? End = null) : Node
+/// <param name="Matches">0 none; otherwise a two-character search match every <c>Matches + 3</c> characters of every line.</param>
+/// <param name="Current">Index of the current match; out of range, as the model may leave it, marks none.</param>
+/// <param name="CursorLine">Tint the cursor's row.</param>
+internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool Highlight = false, int Gutter = 0, int Scroll = 0, int? End = null,
+    int Matches = 0, int Current = -1, bool CursorLine = false) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels)
     {
@@ -331,6 +335,9 @@ internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool
                 ? Enumerable.Range(0, lines.Length).Where(i => i % 2 == 0)
                     .ToDictionary(i => i, i => StyledText.Of(new StyledSpan("!", Looks[i % Looks.Length])))
                 : null,
+            Highlights = Matches > 0 ? Found(lines) : null,
+            CurrentHighlight = Current,
+            HighlightCursorLine = CursorLine,
             // Flex: only fixed rows in too small a container are a LayoutConstraintException.
             Height = SizeConstraint.Flex(1),
             // A key for a popup to hang off; the focus manager is not in play here.
@@ -338,8 +345,18 @@ internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool
         };
     }
 
+    // Ordered by row and column and not overlapping, as a search leaves them.
+    private List<TextHighlight> Found(string[] lines)
+    {
+        var found = new List<TextHighlight>();
+        for (int row = 0; row < lines.Length; row++)
+            for (int col = 0; col < lines[row].Length; col += Matches + 3)
+                found.Add(new TextHighlight(row, col, Math.Min(col + 2, lines[row].Length)));
+        return found;
+    }
+
     public override string ToString() =>
-        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")}, {Gutter}, {Scroll}, {(End is { } e ? e.ToString() : "null")})";
+        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")}, {Gutter}, {Scroll}, {(End is { } e ? e.ToString() : "null")}, {Matches}, {Current}, {Code.Bool(CursorLine)})";
 }
 
 /// <summary>A button, focused or not, whose padding past the label takes the base style.</summary>

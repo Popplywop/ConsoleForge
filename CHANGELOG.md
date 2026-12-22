@@ -9,6 +9,35 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- Vim-style highlights: a background that leaves each character's own foreground alone, instead of
+  reverse video, which swaps every syntax colour into the background (found building Kiln, a SQL IDE).
+  `Theme` gains `SelectionStyle`, `SearchMatchStyle`, `CurrentSearchMatchStyle`, `CursorLineStyle`,
+  `SelectedRowStyle`, `SelectedRowInactiveStyle` and `SelectedCellStyle`, set in every built-in theme
+  (`Adaptive` with `Color.Adaptive` pairs). A theme that sets none draws reverse video as before.
+- `TextArea.Highlights` (`TextHighlight(Row, StartCol, EndCol)`, ordered, plain data) and
+  `CurrentHighlight`: search matches, drawn over `StyledLines` and under the selection. A match sets a
+  dark foreground on a yellow background so it stays readable over any syntax colour; the current one
+  is orange and bold.
+- `TextArea.HighlightCursorLine`, opt in: tints the cursor's whole row, past the text to the edge,
+  and the gutter number of that row, while the area has focus.
+
+### Changed
+
+- **Visual, not breaking in the API:** the selection (`TextArea`, `TextInput`, the palette's query) and
+  the selected row of `List`, `Table`, `Tree` and `CommandPalette` are theme backgrounds, not reverse
+  video, so the default look under a built-in theme changes. A row is dimmer
+  (`SelectedRowInactiveStyle`) when the widget has a `FocusKey` and no focus, and a keyless widget is
+  drawn as focused; a table's cell cursor is a brighter background, not an unreversed bold cell. A
+  `Tree` selected row now keeps the node's, guides' and detail's own colours. Under 256 colours
+  (`ColorProfile.Ansi`, `NoColor`) these fall back to reverse video, so they stay visible.
+- `List.SelectedItemStyle`, `Tree.SelectedItemStyle`, `Table.SelectedRowStyle`, `Table.SelectedCellStyle`
+  and `CommandPalette.SelectedStyle` now default to `Style.Default` (unset: use the theme) rather than
+  reverse video. Code that sets them is unchanged and gets exactly the look it asked for; only code
+  that reads the default value sees a difference. A table keyed but unfocused no longer draws as a
+  keyless one.
+
 ## [0.10.0]
 
 ### Added

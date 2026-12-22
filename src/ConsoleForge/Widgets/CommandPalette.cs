@@ -40,8 +40,11 @@ public sealed record CommandPalette : IWidget, IMeasurable
     /// <summary>Base style. Inherits the theme's <see cref="Theme.BaseStyle"/> when unset.</summary>
     public Style Style { get; init; } = Style.Default;
 
-    /// <summary>Style of the highlighted row. Defaults to reverse-video.</summary>
-    public Style SelectedStyle { get; init; } = Style.Default.Reverse(true);
+    /// <summary>
+    /// Style of the highlighted row. Left unset (the default), the theme's
+    /// <see cref="Theme.SelectedRowStyle"/>: a background, or reverse video under 256 colours.
+    /// </summary>
+    public Style SelectedStyle { get; init; } = Style.Default;
 
     /// <summary>Text before the query. Default <c>"&gt; "</c>.</summary>
     public string Prompt { get; init; } = "> ";
@@ -89,7 +92,7 @@ public sealed record CommandPalette : IWidget, IMeasurable
         if (region.Width <= 0 || region.Height <= 0) return;
 
         var baseStyle = Style.Inherit(ctx.Theme.BaseStyle);
-        var selectedStyle = SelectedStyle.Inherit(baseStyle);
+        var selectedStyle = (SelectedStyle.IsEmpty ? HighlightStyles.Row(ctx, active: true) : SelectedStyle).Inherit(baseStyle);
         var dimStyle = ctx.Theme.DisabledStyle.Inherit(baseStyle);
         var fill = TextUtils.Spaces(region.Width);
 
@@ -108,12 +111,12 @@ public sealed record CommandPalette : IWidget, IMeasurable
             var clip = new SubRenderContext(ctx, textRegion);
             clip.Write(textRegion.Col - scroll, region.Row, query, baseStyle);
             // The query is a TextInputState, so Shift with a movement key selects in it; drawn
-            // reversed as TextInput draws it, since typing would replace text nobody can see.
+            // as TextInput draws it, since typing would replace text nobody can see.
             if (State.Query.HasSelection)
             {
                 int start = State.Query.SelectionStart, end = State.Query.SelectionEnd;
                 int before = TextUtils.VisualWidth(query.AsSpan(0, start));
-                clip.Write(textRegion.Col - scroll + before, region.Row, query[start..end], baseStyle.Reverse());
+                clip.Write(textRegion.Col - scroll + before, region.Row, query[start..end], StyledWriter.Lay(HighlightStyles.Selection(ctx), baseStyle));
             }
             ctx.SetCursorDescriptor(new(true, textRegion.Col + cursorCol - scroll, region.Row));
         }

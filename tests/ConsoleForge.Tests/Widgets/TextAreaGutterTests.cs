@@ -125,15 +125,16 @@ public class TextAreaGutterTests
     }
 
     [Fact]
-    public void Selection_IsReversedInTheTextNotTheGutter()
+    public void Selection_IsHighlightedInTheTextNotTheGutter()
     {
         var area = new TextArea(["abcd"], 0, 3) { HasFocus = true, LineNumbers = true, SelectionAnchor = (0, 1) };
         var (screen, _) = Draw(area);
-        Assert.False(screen[0, 0].Style.Attributes.HasFlag(CellAttributes.Inverse));
-        Assert.False(screen[0, 2].Style.Attributes.HasFlag(CellAttributes.Inverse)); // a
-        Assert.True(screen[0, 3].Style.Attributes.HasFlag(CellAttributes.Inverse));  // b
-        Assert.True(screen[0, 4].Style.Attributes.HasFlag(CellAttributes.Inverse));  // c
-        Assert.False(screen[0, 5].Style.Attributes.HasFlag(CellAttributes.Inverse)); // d
+        var selection = CellColor.FromRgb(0x3A, 0x4D, 0x70);
+        Assert.NotEqual(selection, screen[0, 0].Style.Background);
+        Assert.NotEqual(selection, screen[0, 2].Style.Background); // a
+        Assert.Equal(selection, screen[0, 3].Style.Background);    // b
+        Assert.Equal(selection, screen[0, 4].Style.Background);    // c
+        Assert.NotEqual(selection, screen[0, 5].Style.Background); // d
     }
 
     [Fact]

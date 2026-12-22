@@ -60,8 +60,16 @@ public sealed record Tree : IFocusable
     /// <summary>Style of unselected rows. Inherits the theme's base style.</summary>
     public Style Style { get; init; } = Style.Default;
 
-    /// <summary>Style of the selected row. Defaults to reverse video.</summary>
-    public Style SelectedItemStyle { get; init; } = Style.Default.Reverse(true);
+    /// <summary>
+    /// Style of the selected row. Left unset
+    /// (the default), the row is drawn in the theme's <see cref="Theme.SelectedRowStyle"/> while the
+    /// widget has the focus (or no <see cref="FocusKey"/>, so nothing else could) and in
+    /// <see cref="Theme.SelectedRowInactiveStyle"/> otherwise: a background that keeps each
+    /// span's foreground, and reverse video under 256 colours. Set, it is used as given. A node's own style and
+    /// the spans of its label and detail keep their foreground colours on the selected row
+    /// in the theme's style; a style set here replaces them, as it always did.
+    /// </summary>
+    public Style SelectedItemStyle { get; init; } = Style.Default;
 
     /// <summary>Style of indent guides and the "loading…" row. Defaults to faint.</summary>
     public Style GuideStyle { get; init; } = Style.Default.Faint(true);
@@ -141,9 +149,15 @@ public sealed record Tree : IFocusable
         if (region.Width <= 0 || region.Height <= 0) return;
 
         var baseStyle = Style.Inherit(ctx.Theme.BaseStyle);
-        var selectedStyle = HasFocus
-            ? SelectedItemStyle.Inherit(ctx.Theme.FocusedStyle)
-            : SelectedItemStyle.Inherit(ctx.Theme.BaseStyle);
+        // The theme's selected row is a background, so the row's own colours (guides, a
+        // node's style, a detail's faintness) still apply on it; an explicit style is
+        // taken as before, as the whole look of the row.
+        bool themed = SelectedItemStyle.IsEmpty;
+        var selectedStyle = themed
+            ? HighlightStyles.Row(ctx, HasFocus || FocusKey is null).Inherit(baseStyle)
+            : HasFocus
+                ? SelectedItemStyle.Inherit(ctx.Theme.FocusedStyle)
+                : SelectedItemStyle.Inherit(ctx.Theme.BaseStyle);
 
         var rows = State.Rows(Roots);
         int selected = State.SelectedId is { } id ? rows.IndexOf(id) : -1;
@@ -161,7 +175,7 @@ public sealed record Tree : IFocusable
             int index = scroll + i;
             var rowStyle = index == selected ? selectedStyle : baseStyle;
             ctx.Write(region.Col, region.Row + i, fill, rowStyle);
-            DrawRow(ctx, region, region.Row + i, rows, index, rowStyle, index == selected);
+            DrawRow(ctx, region, region.Row + i, rows, index, rowStyle, index == selected && !themed);
         }
 
         for (int i = Math.Max(0, shown); i < region.Height; i++)

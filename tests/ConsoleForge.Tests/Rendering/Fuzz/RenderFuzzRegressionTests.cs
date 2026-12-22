@@ -34,4 +34,19 @@ public sealed class RenderFuzzRegressionTests
                     new Replace(6, new Panel(1)),
                 ]),
             FuzzTerminal.Virtual);
+
+    /// <summary>
+    /// A search match that ends between the two halves of a flag (two regional indicators, four
+    /// UTF-16 units) cut the glyph in two writes; the screen then kept a cell the frame believed
+    /// it had painted. A run now ends at a cluster boundary.
+    /// </summary>
+    [Fact]
+    public void A_match_ending_inside_a_flag_does_not_split_it() =>
+        RenderFuzz.AssertMatchesFullRedraw(
+            new RenderProgram(5, 1, 1, [],
+                new Editor("\uD83C\uDDEF\uD83C\uDDF5", 0, null, false, 0, 0, null, 1, -1, false),
+                [
+                    new Show(new Text("", 0, true, false)),
+                ]),
+            FuzzTerminal.Virtual);
 }

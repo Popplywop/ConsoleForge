@@ -78,9 +78,12 @@ public class TableColumnsTests
         var screen = Draw(new Table(Fixed(3), Rows(2, 3), selectedIndex: 1) { SelectedColumn = 1 });
         var row = screen[2, 1].Style.Attributes;       // a cell of the selected row
         var cell = screen[2, 7].Style.Attributes;      // "1.1" in the cursor column
-        Assert.True(row.HasFlag(CellAttributes.Inverse));
+        Assert.False(row.HasFlag(CellAttributes.Inverse));
         Assert.False(cell.HasFlag(CellAttributes.Inverse));
         Assert.True(cell.HasFlag(CellAttributes.Bold));
+        // Both are backgrounds; the cell's is the brighter step.
+        Assert.Equal(CellColor.FromRgb(0x2E, 0x3B, 0x52), screen[2, 1].Style.Background); // the row
+        Assert.Equal(CellColor.FromRgb(0x45, 0x5B, 0x80), screen[2, 7].Style.Background); // the cell
         Assert.Equal("1", screen[2, 7].Grapheme);
     }
 

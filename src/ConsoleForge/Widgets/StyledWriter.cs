@@ -30,7 +30,18 @@ internal static class StyledWriter
     /// <returns>The columns written.</returns>
     public static int WriteLine(
         IRenderContext ctx, int col, int row, StyledText styled,
-        int start, int end, int maxWidth, Style baseStyle, out int stop)
+        int start, int end, int maxWidth, Style baseStyle, out int stop) =>
+        WriteLine(ctx, col, row, styled, start, end, maxWidth, baseStyle, default, out stop);
+
+    /// <summary>
+    /// As the overload without one, with <paramref name="overlay"/> laid over every run: what
+    /// it sets wins over the span's own style and the base (a selection's background beats a
+    /// span's), and what it leaves unset stays the span's (its foreground). A default overlay
+    /// changes nothing.
+    /// </summary>
+    public static int WriteLine(
+        IRenderContext ctx, int col, int row, StyledText styled,
+        int start, int end, int maxWidth, Style baseStyle, Style overlay, out int stop)
     {
         stop = start;
         if (end <= start || maxWidth <= 0) return 0;
@@ -48,7 +59,7 @@ internal static class StyledWriter
             {
                 int to = Math.Min(last, styled.SpanEnd(span));
                 if (to <= from) continue;
-                ctx.Write(x, row, plain[from..to], styled.StyleOf(span).Inherit(baseStyle));
+                ctx.Write(x, row, plain[from..to], Lay(overlay, styled.StyleOf(span).Inherit(baseStyle)));
                 x += to - from;
                 from = to;
             }
@@ -79,10 +90,13 @@ internal static class StyledWriter
         void Flush(int to)
         {
             if (to > runStart)
-                ctx.Write(runCol, row, plain[runStart..to], styled.StyleOf(runSpan).Inherit(baseStyle));
+                ctx.Write(runCol, row, plain[runStart..to], Lay(overlay, styled.StyleOf(runSpan).Inherit(baseStyle)));
             runCol  += runWidth;
             runWidth = 0;
             runStart = to;
         }
     }
+
+    /// <summary><paramref name="style"/> with <paramref name="overlay"/> over it; itself when there is none.</summary>
+    internal static Style Lay(Style overlay, Style style) => overlay.IsEmpty ? style : overlay.Inherit(style);
 }

@@ -77,8 +77,52 @@ new TextInput(Filter)
 `TextArea.StyledLines` draws syntax highlighting the same way: one `StyledText` per line, which
 the model computes in `Update` when the text changes (tokenizing the whole text, so multi-line
 constructs work) and `StyledText.Lines(text, spans)` builds from absolute-offset spans. A line
-whose styled text differs from `Lines[i]` is drawn plain. The selection is still reversed over
-the colours.
+whose styled text differs from `Lines[i]` is drawn plain. The selection, search matches and
+cursor line draw over the colours as backgrounds, so each span keeps its own foreground (see
+[Selection, matches and the cursor line](#selection-matches-and-the-cursor-line)).
+
+### Selection, matches and the cursor line
+
+Highlights are backgrounds from the theme, as in Vim, not reverse video: reversing swaps every
+token's colour into the background, which looks wrong over syntax colours. A highlight sets a
+background and leaves each character's own foreground alone.
+
+| Theme member | Drawn on | Vim group |
+|---|---|---|
+| `SelectionStyle` | the selection of a `TextArea`, a `TextInput` and a palette's query | `Visual` |
+| `SearchMatchStyle` | `TextArea.Highlights` | `Search` |
+| `CurrentSearchMatchStyle` | `TextArea.Highlights[CurrentHighlight]` | `CurSearch` |
+| `CursorLineStyle` | the cursor's row, with `TextArea.HighlightCursorLine` | `CursorLine` |
+| `SelectedRowStyle` | the selected row of a focused `List`, `Table`, `Tree` and `CommandPalette` | `CursorLine` |
+| `SelectedRowInactiveStyle` | the same, when the widget has a `FocusKey` and no focus | an inactive window |
+| `SelectedCellStyle` | a `Table`'s cell cursor, a step brighter than the row | `Visual` |
+
+Search matches are plain data the model passes in; the area never searches:
+
+```csharp
+new TextArea(state) {
+    Highlights = Matches,          // IReadOnlyList<TextHighlight>(Row, StartCol, EndCol), ordered
+    CurrentHighlight = Current,    // index into Highlights; -1 for none
+    HighlightCursorLine = true,    // opt in
+}
+```
+
+`Highlights` must be ordered by row and then column and must not overlap, as a search leaves
+them: the area binary-searches for the visible ones. Order of precedence, highest first: the
+selection, the current match, a match, the cursor line, the syntax colours. A match sets a
+foreground as well as a background (dark on yellow in the built-in themes), because syntax
+colours are often yellow and a match that cannot be read is worse than one that loses its colour;
+the selection keeps the foreground. A match shows whether or not the area has focus; the selection
+and the cursor line need it.
+
+Where the terminal cannot show a subtle background the widgets fall back so a highlight stays
+visible: under 256 colours (`ColorProfile.Ansi` and `NoColor`) the selection and selected rows
+are reverse video, the cursor line is underlined, and a table's cell is the row's reverse video
+switched off and bold; with no colour at all a match is underlined and the current match
+reversed. A theme that sets none of these members (`Theme.Default`, a theme of your own) draws
+the reverse video the widgets always drew. `List.SelectedItemStyle`, `Table.SelectedRowStyle` and
+`SelectedCellStyle`, `Tree.SelectedItemStyle` and `CommandPalette.SelectedStyle` default to unset;
+left unset they use the theme, set they are used as given.
 
 ### Password fields
 
@@ -178,7 +222,8 @@ RegionChangedMsg { FocusKey: "grid" } r =>
 new Table(Columns, Rows, Grid) { FocusKey = "grid" }   // or Focus.Bind(new Table(...), "grid")
 ```
 
-The focused table draws its selected row over the theme's `FocusedStyle`, as `List` does.
+The selected row is drawn in the theme's `SelectedRowStyle` (dimmer, as `SelectedRowInactiveStyle`, when
+the keyed table has no focus), and the cell cursor in `SelectedCellStyle`, as `List` does for its row.
 `Table.Update(key)` delegates to `TableState.HandleKey` and returns the next table, for a
 model that stores the widget; it has no viewport, so PageUp and PageDown do nothing there.
 
@@ -199,7 +244,8 @@ keeps its width while the label gives way, down to `MinLabelWidth` columns (8) b
 is cut as well. `StyledDetail` takes a `StyledText` where `Detail` takes a string, so a cost can
 be coloured: `new TreeNode("scan", "Scan") { StyledDetail = StyledText.Of(new StyledSpan("87%", warn)) }`.
 Guides (`│ ├─ └─`) join a node to its parent. The
-selected row is reversed, over the theme's `FocusedStyle` while the tree has focus. The tree does
+selected row is drawn in the theme's `SelectedRowStyle` (`SelectedRowInactiveStyle` when the keyed tree has
+no focus), keeping the label's, guides' and detail's own colours. The tree does
 not respond to the mouse.
 
 Children can load on demand. A node with `HasChildren = true` and `Children = null` is opened by

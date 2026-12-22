@@ -49,7 +49,7 @@ public class TextAreaStyledTests
     }
 
     [Fact]
-    public void The_selection_is_reversed_over_highlighted_text_and_keeps_the_spans()
+    public void The_selection_is_a_background_over_highlighted_text_and_keeps_the_spans()
     {
         var red = Style.Default.Foreground(Color.Red);
         var area = Plain with
@@ -60,7 +60,14 @@ public class TextAreaStyledTests
         var screen = Draw(area);
 
         Assert.False(screen[0, 1].Style.Attributes.HasFlag(CellAttributes.Inverse));
-        for (int c = 2; c < 5; c++) Assert.True(screen[0, c].Style.Attributes.HasFlag(CellAttributes.Inverse));
+        var selection = CellColor.FromRgb(0x3A, 0x4D, 0x70);
+        for (int c = 2; c < 5; c++)
+        {
+            Assert.False(screen[0, c].Style.Attributes.HasFlag(CellAttributes.Inverse));
+            Assert.Equal(selection, screen[0, c].Style.Background);
+        }
+        Assert.NotEqual(selection, screen[0, 1].Style.Background);
+        Assert.NotEqual(selection, screen[0, 5].Style.Background);
         Assert.Equal(screen[0, 3].Style.Foreground, screen[0, 2].Style.Foreground); // 't' and ' ' both red
         Assert.NotEqual(screen[0, 1].Style.Foreground, screen[0, 3].Style.Foreground);
         Assert.Equal(Text(Draw(area with { StyledLines = null }), 0), Text(screen, 0));

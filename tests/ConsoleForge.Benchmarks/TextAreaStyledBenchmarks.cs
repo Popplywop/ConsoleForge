@@ -11,6 +11,7 @@ public class TextAreaStyledBenchmarks
     private TextArea _plain = null!;
     private TextArea _styled = null!;
     private TextArea _styledSelected = null!;
+    private TextArea _highlighted = null!;
     private readonly Renderer _renderer = new();
 
     [GlobalSetup]
@@ -33,12 +34,16 @@ public class TextAreaStyledBenchmarks
         _plain = new TextArea(lines, 5, 12, 0) { HasFocus = true };
         _styled = _plain with { StyledLines = styled };
         _styledSelected = new TextArea(lines, 9, 70, 3) { HasFocus = true, SelectionAnchor = (4, 10), StyledLines = styled };
+
+        // Every "col" a match, the first of them current, over a selection and the cursor line.
+        var matches = Enumerable.Range(0, lines.Length).Select(i => new TextHighlight(i, 11, 15 + i.ToString().Length)).ToArray();
+        _highlighted = _styledSelected with { Highlights = matches, CurrentHighlight = 4, HighlightCursorLine = true };
     }
 
-    private string Cold(IWidget root)
+    private string Cold(IWidget root, Theme? theme = null)
     {
         _renderer.Invalidate();
-        return _renderer.Render(root, 80, 24, Theme.Default, ColorProfile.TrueColor).Content;
+        return _renderer.Render(root, 80, 24, theme ?? Theme.Default, ColorProfile.TrueColor).Content;
     }
 
     /// <summary>The plain frame, for the ratio.</summary>
@@ -52,4 +57,12 @@ public class TextAreaStyledBenchmarks
     /// <summary>Highlighted, with a selection and a sideways scroll.</summary>
     [Benchmark]
     public string StyledSelectedScrolled_Cold() => Cold(_styledSelected);
+
+    /// <summary>The same frame under a theme with highlight backgrounds, which merge a style per run.</summary>
+    [Benchmark]
+    public string StyledSelectedScrolled_Dark_Cold() => Cold(_styledSelected, Theme.Dark);
+
+    /// <summary>Selection, a match on every line (one current) and the cursor line, under a theme.</summary>
+    [Benchmark]
+    public string SelectedWithMatchesAndCursorLine_Dark_Cold() => Cold(_highlighted, Theme.Dark);
 }

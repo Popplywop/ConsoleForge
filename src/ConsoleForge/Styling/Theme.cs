@@ -32,7 +32,14 @@ public sealed record Theme
             ["warning"]   = Style.Default.Foreground(Color.FromHex("#FFD700")),
             ["error"]     = Style.Default.Foreground(Color.FromHex("#FF6B6B")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#6B6B6B")),
-        });
+        },
+        selectionStyle:         Style.Default.Background(Color.FromHex("#3A4D70")),
+        searchMatchStyle:       Style.Default.Background(Color.FromHex("#E5C07B")).Foreground(Color.FromHex("#1C1C1C")),
+        currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FF9E3B")).Foreground(Color.FromHex("#1C1C1C")).Bold(true),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#262626")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#2E3B52")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#2A2A2A")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#455B80")).Bold(true));
 
     /// <summary>
     /// Light terminal theme. Dark text on a near-white background, blue borders,
@@ -52,7 +59,14 @@ public sealed record Theme
             ["warning"]   = Style.Default.Foreground(Color.FromHex("#CC6600")),
             ["error"]     = Style.Default.Foreground(Color.FromHex("#CC0000")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#999999")),
-        });
+        },
+        selectionStyle:         Style.Default.Background(Color.FromHex("#C0D4F2")),
+        searchMatchStyle:       Style.Default.Background(Color.FromHex("#FFE680")).Foreground(Color.FromHex("#1C1C1C")),
+        currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FFB347")).Foreground(Color.FromHex("#1C1C1C")).Bold(true),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#E4E4E4")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#D5E2F5")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#E2E2E2")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#B8D0F0")).Bold(true));
 
     /// <summary>
     /// Follows the terminal: the <see cref="Dark"/> palette's colours on a dark background and
@@ -78,7 +92,14 @@ public sealed record Theme
             ["warning"]   = Style.Default.Foreground(AdaptiveHex("#CC6600", "#FFD700")),
             ["error"]     = Style.Default.Foreground(AdaptiveHex("#CC0000", "#FF6B6B")),
             ["muted"]     = Style.Default.Foreground(AdaptiveHex("#999999", "#6B6B6B")),
-        });
+        },
+        selectionStyle:         Style.Default.Background(AdaptiveHex("#C0D4F2", "#3A4D70")),
+        searchMatchStyle:       Style.Default.Background(AdaptiveHex("#FFE680", "#E5C07B")).Foreground(AdaptiveHex("#1C1C1C", "#1C1C1C")),
+        currentSearchMatchStyle:Style.Default.Background(AdaptiveHex("#FFB347", "#FF9E3B")).Foreground(AdaptiveHex("#1C1C1C", "#1C1C1C")).Bold(true),
+        cursorLineStyle:        Style.Default.Background(AdaptiveHex("#E4E4E4", "#262626")),
+        selectedRowStyle:       Style.Default.Background(AdaptiveHex("#D5E2F5", "#2E3B52")),
+        selectedRowInactiveStyle:Style.Default.Background(AdaptiveHex("#E2E2E2", "#2A2A2A")),
+        selectedCellStyle:      Style.Default.Background(AdaptiveHex("#B8D0F0", "#455B80")).Bold(true));
 
     private static IColor AdaptiveHex(string light, string dark) =>
         Color.Adaptive(Color.FromHex(light), Color.FromHex(dark));
@@ -101,7 +122,14 @@ public sealed record Theme
             ["warning"]   = Style.Default.Foreground(Color.FromHex("#FFB86C")),
             ["error"]     = Style.Default.Foreground(Color.FromHex("#FF5555")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#6272A4")),
-        });
+        },
+        selectionStyle:         Style.Default.Background(Color.FromHex("#44475A")),
+        searchMatchStyle:       Style.Default.Background(Color.FromHex("#F1FA8C")).Foreground(Color.FromHex("#282A36")),
+        currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FFB86C")).Foreground(Color.FromHex("#282A36")).Bold(true),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#2F3142")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3B3E52")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#303242")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#565A78")).Bold(true));
 
     /// <summary>
     /// Nord color palette. A cool, arctic-blue dark theme with teal borders
@@ -121,7 +149,14 @@ public sealed record Theme
             ["warning"]   = Style.Default.Foreground(Color.FromHex("#EBCB8B")),
             ["error"]     = Style.Default.Foreground(Color.FromHex("#BF616A")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#4C566A")),
-        });
+        },
+        selectionStyle:         Style.Default.Background(Color.FromHex("#434C5E")),
+        searchMatchStyle:       Style.Default.Background(Color.FromHex("#EBCB8B")).Foreground(Color.FromHex("#2E3440")),
+        currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#D08770")).Foreground(Color.FromHex("#2E3440")).Bold(true),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#343B49")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3B4252")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#353C4A")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#4C566A")).Bold(true));
 
     /// <summary>
     /// Monokai color scheme. A warm dark theme with green borders and
@@ -141,7 +176,14 @@ public sealed record Theme
             ["warning"]   = Style.Default.Foreground(Color.FromHex("#E6DB74")),
             ["error"]     = Style.Default.Foreground(Color.FromHex("#F92672")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#75715E")),
-        });
+        },
+        selectionStyle:         Style.Default.Background(Color.FromHex("#54533F")),
+        searchMatchStyle:       Style.Default.Background(Color.FromHex("#E6DB74")).Foreground(Color.FromHex("#272822")),
+        currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FD971F")).Foreground(Color.FromHex("#272822")).Bold(true),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#323329")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3E3D32")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#313228")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#66654F")).Bold(true));
 
     /// <summary>
     /// Tokyo Night color scheme. A cool blue-purple dark theme with
@@ -161,7 +203,14 @@ public sealed record Theme
             ["warning"]   = Style.Default.Foreground(Color.FromHex("#E0AF68")),
             ["error"]     = Style.Default.Foreground(Color.FromHex("#F7768E")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#565F89")),
-        });
+        },
+        selectionStyle:         Style.Default.Background(Color.FromHex("#283457")),
+        searchMatchStyle:       Style.Default.Background(Color.FromHex("#E0AF68")).Foreground(Color.FromHex("#1A1B26")),
+        currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FF9E64")).Foreground(Color.FromHex("#1A1B26")).Bold(true),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#1F2335")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#292E42")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#1F2335")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#364A82")).Bold(true));
 
     /// <summary>
     /// All built-in themes in declaration order. Useful for cycling.
@@ -181,7 +230,14 @@ public sealed record Theme
         Style? borderStyle = null,
         Style? focusedStyle = null,
         Style? disabledStyle = null,
-        IReadOnlyDictionary<string, Style>? named = null)
+        IReadOnlyDictionary<string, Style>? named = null,
+        Style? selectionStyle = null,
+        Style? searchMatchStyle = null,
+        Style? currentSearchMatchStyle = null,
+        Style? cursorLineStyle = null,
+        Style? selectedRowStyle = null,
+        Style? selectedRowInactiveStyle = null,
+        Style? selectedCellStyle = null)
     {
         Name = name;
         if (baseStyle is not null)     BaseStyle     = baseStyle.Value;
@@ -189,6 +245,13 @@ public sealed record Theme
         if (focusedStyle is not null)  FocusedStyle  = focusedStyle.Value;
         if (disabledStyle is not null) DisabledStyle = disabledStyle.Value;
         if (named is not null)         Named         = named;
+        if (selectionStyle is not null)           SelectionStyle           = selectionStyle.Value;
+        if (searchMatchStyle is not null)         SearchMatchStyle         = searchMatchStyle.Value;
+        if (currentSearchMatchStyle is not null)  CurrentSearchMatchStyle  = currentSearchMatchStyle.Value;
+        if (cursorLineStyle is not null)          CursorLineStyle          = cursorLineStyle.Value;
+        if (selectedRowStyle is not null)         SelectedRowStyle         = selectedRowStyle.Value;
+        if (selectedRowInactiveStyle is not null) SelectedRowInactiveStyle = selectedRowInactiveStyle.Value;
+        if (selectedCellStyle is not null)        SelectedCellStyle        = selectedCellStyle.Value;
     }
 
     /// <summary>Object-initializer constructor (required for <see cref="Default"/>).</summary>
@@ -208,6 +271,71 @@ public sealed record Theme
 
     /// <summary>Applied to widgets that are disabled / non-interactive.</summary>
     public Style DisabledStyle { get; init; } = Style.Default.Faint(true);
+
+    // ── Highlights ───────────────────────────────────────────────────────────────
+    //
+    // Vim-style: a background that leaves each character's own foreground (a syntax
+    // colour, a styled span) alone, instead of reverse video, which swaps the two. The
+    // defaults below are what a theme that sets none of them draws: the reverse video the
+    // widgets drew before these existed. Where the terminal cannot show a subtle
+    // background (see each member), the widgets fall back to reverse video regardless.
+
+    /// <summary>
+    /// The selection in a <see cref="Widgets.TextArea"/>, <see cref="Widgets.TextInput"/> and a
+    /// command palette's query: Vim's <c>Visual</c>. Should set a background and no
+    /// foreground, so the text keeps its colours. Drawn as reverse video instead when the
+    /// colour profile is below 256 colours. Defaults to reverse video.
+    /// </summary>
+    public Style SelectionStyle { get; init; } = Style.Default.Reverse();
+
+    /// <summary>
+    /// A search match in a <see cref="Widgets.TextArea"/> (<see cref="Widgets.TextArea.Highlights"/>):
+    /// Vim's <c>Search</c>. Unlike the selection it normally sets a foreground too, dark on
+    /// a yellowish background, because syntax colours are often yellow themselves and a
+    /// match that cannot be read is worse than one that loses its colour. Underlined
+    /// instead when there is no colour. Defaults to underlined.
+    /// </summary>
+    public Style SearchMatchStyle { get; init; } = Style.Default.Underline();
+
+    /// <summary>
+    /// The match the model is on (<see cref="Widgets.TextArea.CurrentHighlight"/>): Vim's
+    /// <c>CurSearch</c>. Brighter than <see cref="SearchMatchStyle"/>. Reverse video instead
+    /// when there is no colour. Defaults to reverse video and bold.
+    /// </summary>
+    public Style CurrentSearchMatchStyle { get; init; } = Style.Default.Reverse().Bold();
+
+    /// <summary>
+    /// The cursor's row in a <see cref="Widgets.TextArea"/> with
+    /// <see cref="Widgets.TextArea.HighlightCursorLine"/>: Vim's <c>CursorLine</c>. A faint
+    /// background. Not drawn as reverse video when the profile is below 256 colours, since
+    /// a whole reversed row would hide the text; it is underlined there. Defaults to
+    /// underlined.
+    /// </summary>
+    public Style CursorLineStyle { get; init; } = Style.Default.Underline();
+
+    /// <summary>
+    /// The selected row of a focused <see cref="Widgets.List"/>, <see cref="Widgets.Table"/>,
+    /// <see cref="Widgets.Tree"/> or command palette. A background that leaves the text's own
+    /// foreground alone. Reverse video instead when the profile is below 256 colours.
+    /// Defaults to reverse video.
+    /// </summary>
+    public Style SelectedRowStyle { get; init; } = Style.Default.Reverse();
+
+    /// <summary>
+    /// The selected row of a list, table or tree that does not have the focus: dimmer than
+    /// <see cref="SelectedRowStyle"/>, so the row is still found but the focused widget
+    /// stands out, as Vim dims the cursor line of a window that is not current. Reverse
+    /// video instead when the profile is below 256 colours. Defaults to reverse video.
+    /// </summary>
+    public Style SelectedRowInactiveStyle { get; init; } = Style.Default.Reverse();
+
+    /// <summary>
+    /// The current cell of a <see cref="Widgets.Table"/> with a cell cursor, a step brighter
+    /// than <see cref="SelectedRowStyle"/> so it reads against its row. Where the profile is
+    /// below 256 colours it is the row's reverse video switched off and bold. Defaults to
+    /// that.
+    /// </summary>
+    public Style SelectedCellStyle { get; init; } = Style.Default.Reverse(false).Bold();
 
     /// <summary>
     /// Named style slots for custom or third-party widget types.

@@ -114,7 +114,11 @@ internal static class RenderPrograms
                      from scroll in Gen.Choose(0, 4)
                      from ends in OneIn(3)
                      from end in Gen.Choose(0, 12)
-                     select (Node)new Editor(value, cursor, selects ? anchor : null, highlight, gutter, scroll, ends ? end : null);
+                     from matches in Gen.Choose(0, 4)
+                     from current in Gen.Choose(-1, 6)
+                     from cursorLine in OneIn(3)
+                     select (Node)new Editor(value, cursor, selects ? anchor : null, highlight, gutter, scroll, ends ? end : null,
+                         matches, current, cursorLine);
         var press = from label in TextOf(4)
                     from focused in OneIn(2)
                     from look in Look()
@@ -299,6 +303,9 @@ internal static class RenderPrograms
                          .. (e.Highlight ? [e with { Highlight = false }] : Array.Empty<Node>()),
                          .. Lower(e.Gutter).Select(g => e with { Gutter = g }),
                          .. Lower(e.Scroll).Select(o => e with { Scroll = o }),
+                         .. Lower(e.Matches).Select(m => e with { Matches = m }),
+                         .. (e.Current >= 0 ? [e with { Current = -1 }] : Array.Empty<Node>()),
+                         .. (e.CursorLine ? [e with { CursorLine = false }] : Array.Empty<Node>()),
                          .. (e.End is { } en ? [e with { End = null }, .. Lower(en).Select(x => e with { End = x })] : Array.Empty<Node>()),
                          .. (e.Anchor is { } a ? [e with { Anchor = null }, .. Lower(a).Select(x => e with { Anchor = x })] : Array.Empty<Node>())],
             Box b => [.. Shorter(b.Title).Select(t => b with { Title = t }),
