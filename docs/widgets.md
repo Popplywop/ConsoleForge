@@ -57,6 +57,15 @@ A custom focusable widget implements `Update(KeyMsg)` and
 new TextBlock("Ready.", style: Style.Default.Faint(true))
 ```
 
+Wrapping breaks where the width runs out, mid-word. `WordWrap = true` breaks at spaces instead
+(dropping the spaces at the break, keeping an indent on a line's first row), and still breaks a
+word wider than the whole line between characters. `Measure` and `Render` share one function, so an
+`Auto` block gets exactly the rows its words occupy; it works on `Styled` text too:
+
+```csharp
+new TextBlock(explanation) { WordWrap = true }
+```
+
 `TextInput` and `TextArea` render editing state. They hold `Value`/`Lines`, a cursor, and
 nothing else — the cursor arithmetic belongs to the reducers in
 [State reducers](state-reducers.md), which the widgets delegate to so the two cannot drift:

@@ -11,6 +11,13 @@ marked **Breaking**.
 
 ### Added
 
+- `TextBlock.WordWrap`, opt in: lines break at spaces instead of mid-word, the spaces at a break are
+  dropped, an indent on a line's first row is kept, and a word wider than the line is still broken
+  between characters (found building Kiln, whose explanations hard-wrapped inside words). One function,
+  `TextUtils.WrapWords`, serves both `Render` and `Measure`, so an `Auto` block is allocated the rows
+  it draws; a property test pins it for arbitrary text, wide characters and ZWJ sequences included. Works
+  with `Styled` text. The default is unchanged, and `Wrap = false` still wins. Frame allocations of the
+  existing text paths are byte-identical.
 - `Popup`, a widget drawn over the screen at an anchor cell, for autocomplete, dropdowns and
   tooltips (needed by Kiln, a SQL editor, for completion). `Popup.Place` is the one pure rule:
   below the anchor, flipped above when it does not fit below and fits above, otherwise on the
