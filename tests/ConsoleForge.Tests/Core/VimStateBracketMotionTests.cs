@@ -38,7 +38,7 @@ public class VimStateBracketMotionTests
     {
         var s = From("|f(a, b) c").Run("v%");
         Assert.Equal(VimMode.Visual, s.Mode);
-        Assert.Equal("f(a, b)", s.DisplayText.SelectedText);
+        Assert.Equal("f(a, b)", VimStateModeTests.Highlighted(s));
     }
 
     [Theory]

@@ -177,7 +177,7 @@ public class VimStatePagingTests
     {
         var s = Doc(0, 0).Run("V<C-d>");
         Assert.Equal(VimMode.VisualLine, s.Mode);
-        Assert.Equal(6, s.DisplayText.SelectedText.Split('\n').Length);
+        Assert.Equal(6, VimStateModeTests.Highlighted(s).Split('\n').Length);
     }
 
     [Fact]

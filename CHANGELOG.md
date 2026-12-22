@@ -60,12 +60,17 @@ marked **Breaking**.
     height paging does nothing.
   - `AutoIndent` (Enter, `o` and `O` keep the line's indent; off by default) and `ExpandTab` (Tab types one
     `IndentUnit`, default on; off types a tab). Before, Tab in Insert mode did nothing.
-  - **Changed:** `DisplayText` now includes the cursor character in the Visual highlight (and whole lines
-    in Visual line), so it no longer relies on the terminal's block cursor; its cursor sits one character
-    past the real one, so read positions from `Text`. Previously the selection stopped before it.
+  - **Changed:** the Visual highlight now includes the cursor character (and whole lines in Visual line),
+    so it no longer relies on the terminal's block cursor. `DisplayText` carries one end and the new
+    `VimState.HighlightEnd` the other: draw `new TextArea(vim.DisplayText, vim.ScrollRow) { SelectionEnd =
+    vim.HighlightEnd }`. The cursor in `DisplayText` is always the real one. Without `SelectionEnd` the
+    selection still stops before the cursor, as before.
   - `>` and `J` over a range of lines are one edit (`TextAreaState.ReplaceLines`) instead of one per line:
     a thousand lines on a 3000-line document allocate about 220 KB for `>` and 565 KB for `J`, where
     each line used to copy the whole line list.
+- `TextArea.SelectionEnd`: where the selection ends when that is not the cursor, so a highlight can run past
+  the cursor (Vim's Visual mode selects the character under it). Null by default: the selection is drawn
+  from `SelectionAnchor` to the cursor, and rendering is unchanged and allocates nothing more.
 - `TextAreaState.ReplaceLines(first, last, lines)`: replace a range of whole lines as one edit and one
   undo step, with the cursor at the start of the range.
 - `TextAreaState.BeginUndoGroup()` and `EndUndoGroup(begun)`: fold the edits made between them into

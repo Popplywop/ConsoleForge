@@ -193,7 +193,7 @@ public class VimStateTextObjectTests
     {
         var s = From("foo |bar baz").Run("viw");
         Assert.Equal(VimMode.Visual, s.Mode);
-        Assert.Equal("bar", s.DisplayText.SelectedText);
+        Assert.Equal("bar", VimStateModeTests.Highlighted(s));
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public class VimStateTextObjectTests
     {
         var s = From("{\n  a|\n  b\n}").Run("vi{");
         Assert.Equal(VimMode.VisualLine, s.Mode);
-        Assert.Equal("  a\n  b", s.DisplayText.SelectedText);
+        Assert.Equal("  a\n  b", VimStateModeTests.Highlighted(s));
     }
 
     // ── Invalid ───────────────────────────────────────────────────────────────

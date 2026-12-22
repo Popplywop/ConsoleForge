@@ -13,7 +13,7 @@ namespace ConsoleForge.Core;
 /// It is a reducer like <see cref="TextAreaState"/>, not a widget: the text, the cursor, the
 /// mode and the pending keys all live in your model, <see cref="HandleKey"/> is the only place
 /// they change, and nothing calls back. Any app that has a <see cref="TextAreaState"/> can use
-/// it; draw <see cref="DisplayText"/> with a <c>TextArea</c> and read <see cref="Label"/>,
+/// it; draw <see cref="DisplayText"/> with a <c>TextArea</c> (<c>SelectionEnd = Vim.HighlightEnd</c>) and read <see cref="Label"/>,
 /// <see cref="PendingKeys"/> and <see cref="CommandLine"/> into a status line.
 /// </para>
 /// <code>
@@ -271,42 +271,44 @@ public sealed record VimState
 
     /// <summary>
     /// <see cref="Text"/> as a <c>TextArea</c> should draw it. Outside Visual mode that is
-    /// <see cref="Text"/> itself. In Visual mode it carries the selection with both ends inside the
-    /// highlight, as in Vim: the character under the cursor and the one at the anchor are selected,
-    /// and in Visual line mode every line from one to the other, whole. The highlight does not rely
-    /// on the terminal's block cursor to fill the last cell. To get there the cursor in this state
-    /// is one character past the real one when the selection runs forward (or at the end of its
-    /// line, for Visual line), so do not read the position from it: use <see cref="Text"/>. Draw
-    /// the cursor shape from <see cref="CursorShape"/>.
+    /// <see cref="Text"/> itself. In Visual mode it also carries one end of the selection, and
+    /// <see cref="HighlightEnd"/> is the other: together they cover the characters from the anchor
+    /// to the cursor <i>inclusive</i>, as in Vim, whichever end is first (and in Visual line mode whole
+    /// lines), so the highlight does not rely on the terminal's block cursor to fill the last cell. The
+    /// cursor in this state is always the real one, so the terminal cursor is drawn where Vim's is.
+    /// Draw it as <c>new TextArea(Vim.DisplayText, Vim.ScrollRow) { SelectionEnd = Vim.HighlightEnd }</c>.
     /// </summary>
-    public TextAreaState DisplayText
-    {
-        get
-        {
-            if (Mode is not (VimMode.Visual or VimMode.VisualLine) || VisualAnchor is null) return Text;
+    public TextAreaState DisplayText => Highlight() is { } h ? Text with { SelectionAnchor = h.Anchor } : Text;
 
-            var lines = Text.Lines;
-            Pos cursor = (Text.CursorRow, Text.CursorCol);
-            var a = Clamp(VisualAnchor.Value, lines);
-            bool forward = a.CompareTo(cursor) <= 0;
-            Pos anchor, end;
-            if (Mode == VimMode.VisualLine)
-            {
-                anchor = forward ? (a.Row, 0) : (a.Row, lines[a.Row].Length);
-                end = forward ? (cursor.Row, lines[cursor.Row].Length) : (cursor.Row, 0);
-            }
-            else if (forward)
-            {
-                anchor = a;
-                end = (cursor.Row, VimMotion.Next(lines[cursor.Row], cursor.Col));
-            }
-            else
-            {
-                anchor = (a.Row, VimMotion.Next(lines[a.Row], a.Col));
-                end = cursor;
-            }
-            return Place(Text, end.Row, end.Col) with { SelectionAnchor = anchor };
+    /// <summary>
+    /// The end of the Visual highlight that is not <see cref="DisplayText"/>'s selection anchor: pass it as
+    /// <c>TextArea.SelectionEnd</c>. Null outside Visual and Visual line mode.
+    /// </summary>
+    public (int Row, int Col)? HighlightEnd => Highlight()?.End;
+
+    /// <summary>The Visual highlight as a half-open range, written so that neither end lands on the real cursor.</summary>
+    private (Pos Anchor, Pos End)? Highlight()
+    {
+        if (Mode is not (VimMode.Visual or VimMode.VisualLine) || VisualAnchor is null) return null;
+
+        var lines = Text.Lines;
+        Pos cursor = (Text.CursorRow, Text.CursorCol);
+        var a = Clamp(VisualAnchor.Value, lines);
+        bool forward = a.CompareTo(cursor) <= 0;
+
+        // [lo, hi): the text drawn selected. The "anchor" handed to the widget is the end that is not at
+        // the cursor's start: TextAreaState drops an anchor equal to its cursor, so a one-character
+        // selection would vanish if the anchor were the cursor itself.
+        Pos lo, hi;
+        if (Mode == VimMode.VisualLine)
+        {
+            lo = forward ? (a.Row, 0) : (cursor.Row, 0);
+            hi = forward ? (cursor.Row, lines[cursor.Row].Length) : (a.Row, lines[a.Row].Length);
         }
+        else if (forward) (lo, hi) = (a, (cursor.Row, VimMotion.Next(lines[cursor.Row], cursor.Col)));
+        else (lo, hi) = (cursor, (a.Row, VimMotion.Next(lines[a.Row], a.Col)));
+
+        return (hi, lo);
     }
 
     // ── The reducer ───────────────────────────────────────────────────────────

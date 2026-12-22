@@ -184,7 +184,10 @@ sealed record Editor(VimState Vim, string? Status = null) : IModel
         // DisplayText is the text with the Visual selection drawn in; CursorShape is a block in
         // Normal mode and a bar in Insert.
         // ScrollRow is the state's: it keeps the cursor in view and moves with Ctrl+D and zz.
-        new TextArea(Vim.DisplayText, Vim.ScrollRow) { HasFocus = true, FocusKey = "editor", CursorShape = Vim.CursorShape },
+        new TextArea(Vim.DisplayText, Vim.ScrollRow)
+        {
+            HasFocus = true, FocusKey = "editor", CursorShape = Vim.CursorShape, SelectionEnd = Vim.HighlightEnd,
+        },
         new TextBlock(StatusLine) { Height = SizeConstraint.Fixed(1) },
     ]);
 
@@ -262,10 +265,12 @@ remember the column across short lines in display columns, so a wide character d
 All of it steps by grapheme cluster with the same rule as `TextAreaState`, so an emoji is one `l` and
 one `x`. `CursorShape` is the hint for the terminal cursor: `Block` in Normal and Visual, `Bar` in
 Insert, `Default` while a line is being typed. `TextArea.CursorShape` sends it. `DisplayText` is the text with
-the Visual selection set for drawing, and the selection includes the character under the cursor (and in
-Visual line, whole lines), so the highlight does not depend on the terminal's block cursor to fill its
-last cell. For that the cursor in `DisplayText` sits one character past the real one; read the cursor
-position from `vim.Text`, not from it.
+one end of the Visual selection set for drawing and `HighlightEnd` is the other; hand both to the
+`TextArea` (`SelectionEnd = vim.HighlightEnd`). The highlight covers the character under the cursor as
+well as the one at the anchor, whichever comes first (and in Visual line, whole lines), so it does not
+depend on the terminal's block cursor to fill its last cell, and the cursor the `TextArea` draws is
+always the real one. `TextArea.SelectionEnd` is a general property: null (the default) draws the
+selection from `SelectionAnchor` to the cursor as before.
 
 **Undo.** `u` and Ctrl+R are `TextAreaState.Undo()` and `Redo()`, and every Normal-mode command is
 one step however many edits it makes: a `J` over four lines, a `>G`, a `3p`. So is each stay in

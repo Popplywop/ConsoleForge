@@ -113,21 +113,30 @@ public class VimStateModeTests
         Assert.Equal(CursorShape.Block, s.CursorShape);
     }
 
+    /// <summary>The text a <c>TextArea</c> built from DisplayText and HighlightEnd draws selected.</summary>
+    internal static string Highlighted(VimState s)
+    {
+        var d = s.DisplayText;
+        if (s.HighlightEnd is not { } end) return d.SelectedText;
+        return new TextAreaState(d.Lines, end.Row, end.Col, selectionAnchor: d.SelectionAnchor).SelectedText;
+    }
+
     [Fact]
     public void Visual_DisplayTextHighlightsBothEndsWithoutTheTerminalCursor()
     {
-        Assert.Equal("fo", From("|foo bar").Run("vl").DisplayText.SelectedText);
-        Assert.Equal("f", From("|foo bar").Run("v").DisplayText.SelectedText);
-        Assert.Equal("foo b", From("|foo bar").Run("v4l").DisplayText.SelectedText);
-        Assert.Equal("ar", From("foo b|ar").Run("vl").DisplayText.SelectedText);
-        Assert.Equal(" ba", From("foo| bar").Run("vll").DisplayText.SelectedText);
+        Assert.Equal("fo", Highlighted(From("|foo bar").Run("vl")));
+        Assert.Equal("f", Highlighted(From("|foo bar").Run("v")));
+        Assert.Equal("foo b", Highlighted(From("|foo bar").Run("v4l")));
+        Assert.Equal("ar", Highlighted(From("foo b|ar").Run("vl")));
+        Assert.Equal(" ba", Highlighted(From("foo| bar").Run("vll")));
 
-        var back = From("foo |bar").Run("vh").DisplayText;
-        Assert.Equal(" b", back.SelectedText);
-        Assert.Equal((0, 3), (back.CursorRow, back.CursorCol));
+        var back = From("foo |bar").Run("vh");
+        Assert.Equal(" b", Highlighted(back));
+        Assert.Equal((0, 3), (back.DisplayText.CursorRow, back.DisplayText.CursorCol));
 
         var normal = From("|foo");
         Assert.Same(normal.Text, normal.DisplayText);
+        Assert.Null(normal.HighlightEnd);
     }
 
     [Fact]
@@ -141,16 +150,16 @@ public class VimStateModeTests
     [Fact]
     public void Visual_DisplayTextAcrossLinesTakesTheCursorCharacterToo()
     {
-        Assert.Equal("oo\nbar", From("f|oo\nbar").Run("vjl").DisplayText.SelectedText);
-        Assert.Equal("oo\nba", From("f|oo\nbar").Run("vj").DisplayText.SelectedText);
+        Assert.Equal("oo\nbar", Highlighted(From("f|oo\nbar").Run("vjl")));
+        Assert.Equal("oo\nba", Highlighted(From("f|oo\nbar").Run("vj")));
     }
 
     [Fact]
     public void VisualLine_DisplayTextSelectsWholeLines()
     {
-        Assert.Equal("foo\nbar", From("f|oo\nbar\nbaz").Run("Vj").DisplayText.SelectedText);
-        Assert.Equal("foo", From("f|oo\nbar").Run("V").DisplayText.SelectedText);
-        Assert.Equal("foo\nbar", From("foo\nb|ar\nbaz").Run("Vk").DisplayText.SelectedText);
+        Assert.Equal("foo\nbar", Highlighted(From("f|oo\nbar\nbaz").Run("Vj")));
+        Assert.Equal("foo", Highlighted(From("f|oo\nbar").Run("V")));
+        Assert.Equal("foo\nbar", Highlighted(From("foo\nb|ar\nbaz").Run("Vk")));
     }
 
     [Fact]

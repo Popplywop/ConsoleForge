@@ -71,6 +71,15 @@ public sealed record TextArea : IFocusable
     public (int Row, int Col)? SelectionAnchor { get; init; }
 
     /// <summary>
+    /// The other end of the selection, when it is not the cursor: null (the default) draws the selection
+    /// from <see cref="SelectionAnchor"/> to the cursor, as every editor does. Set, it draws it from the
+    /// anchor to here and the cursor stays where <see cref="CursorRow"/> and <see cref="CursorCol"/> put
+    /// it, so a highlight can run past the cursor, which is what Vim's Visual mode does (the character
+    /// under the cursor is selected). The range is half open, as the cursor end is.
+    /// </summary>
+    public (int Row, int Col)? SelectionEnd { get; init; }
+
+    /// <summary>
     /// First line index rendered. Used for vertical scrolling.
     /// The widget cannot maintain this — it has no viewport until render time — so a model
     /// updates it with <see cref="ComputeScrollRow"/> after storing the widget
@@ -365,7 +374,7 @@ public sealed record TextArea : IFocusable
         // Built only when there is an anchor: normalising the state walks the text, which a
         // focused area with no selection has no reason to pay for every frame.
         TextAreaState? selection = HasFocus && SelectionAnchor is not null
-            ? new TextAreaState(Lines, CursorRow, CursorCol, MaxLines, SelectionAnchor)
+            ? new TextAreaState(Lines, SelectionEnd?.Row ?? CursorRow, SelectionEnd?.Col ?? CursorCol, MaxLines, SelectionAnchor)
             : null;
         bool selecting = selection is { HasSelection: true };
         var clipped = scroll > 0 || selecting ? new SubRenderContext(ctx, region) : ctx;

@@ -721,10 +721,10 @@ No named registers, macros or marks yet (see `WISHLIST.md`).
 var (vim, cmd, ex) = Vim.HandleKey(key);      // next state, a clipboard Cmd, an ex command
 // ex: VimExKind.Write for :w, Quit for :q (Force for :q!), WriteQuit for :wq and :x,
 // Unknown for anything else, with Name and Args as typed: the app decides what they do.
-new TextArea(vim.DisplayText) { CursorShape = vim.CursorShape };   // block in Normal, bar in Insert
+new TextArea(vim.DisplayText, vim.ScrollRow) { CursorShape = vim.CursorShape, SelectionEnd = vim.HighlightEnd };   // block in Normal, bar in Insert
 // vim.Label "NORMAL", vim.PendingKeys "d2", vim.Prompt + vim.CommandLine ":wq" for a status line
-// paging needs the height of the keyed TextArea: vim.WithViewport(r.Region.Height) on RegionChangedMsg,
-// and draw new TextArea(vim.DisplayText, vim.ScrollRow): the state owns the scroll position
+// paging needs the height of the keyed TextArea: vim.WithViewport(r.Region.Height) on RegionChangedMsg;
+// the state owns the scroll position, and HighlightEnd is the far end of the Visual highlight
 ```
 
 See [docs/state-reducers.md](docs/state-reducers.md#vim-editing) for the wiring, what is in and

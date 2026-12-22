@@ -168,7 +168,7 @@ sealed record TextAreaComponent(
     public TextArea Editor(bool hasFocus)
     {
         var area = Vim is { } vim
-            ? new TextArea(vim.DisplayText, vim.ScrollRow) { CursorShape = vim.CursorShape }
+            ? new TextArea(vim.DisplayText, vim.ScrollRow) { CursorShape = vim.CursorShape, SelectionEnd = vim.HighlightEnd }
             : new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow);
         return area with { HasFocus = hasFocus, FocusKey = TextAreaKey, StyledLines = Highlighted };
     }
