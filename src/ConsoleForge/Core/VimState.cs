@@ -656,6 +656,9 @@ public sealed record VimState
             Motion? motion;
             string? msg = null;
 
+            // cw on an empty line has no word to change; it just starts typing, as Vim's does.
+            if (p.Op == 'c' && p.Keys is "w" or "W" && line.Length == 0) return new(this with { Mode = VimMode.Insert });
+
             // cw is ce, as in Vim: it changes the word, not the white space after it.
             if (p.Op == 'c' && p.Keys is "w" or "W" && !VimMotion.IsBlank(line, col) && col < line.Length)
             {
