@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.11.0]
+
 ### Added
 
 - Vim-style highlights: a background that leaves each character's own foreground alone, instead of
@@ -25,18 +27,20 @@ marked **Breaking**.
 
 ### Changed
 
-- **Visual, not breaking in the API:** the selection (`TextArea`, `TextInput`, the palette's query) and
+- **Breaking (look only):** the selection (`TextArea`, `TextInput`, the palette's query) and
   the selected row of `List`, `Table`, `Tree` and `CommandPalette` are theme backgrounds, not reverse
   video, so the default look under a built-in theme changes. A row is dimmer
   (`SelectedRowInactiveStyle`) when the widget has a `FocusKey` and no focus, and a keyless widget is
   drawn as focused; a table's cell cursor is a brighter background, not an unreversed bold cell. A
   `Tree` selected row now keeps the node's, guides' and detail's own colours. Under 256 colours
   (`ColorProfile.Ansi`, `NoColor`) these fall back to reverse video, so they stay visible.
-- `List.SelectedItemStyle`, `Tree.SelectedItemStyle`, `Table.SelectedRowStyle`, `Table.SelectedCellStyle`
+- **Breaking:** `List.SelectedItemStyle`, `Tree.SelectedItemStyle`, `Table.SelectedRowStyle`, `Table.SelectedCellStyle`
   and `CommandPalette.SelectedStyle` now default to `Style.Default` (unset: use the theme) rather than
   reverse video. Code that sets them is unchanged and gets exactly the look it asked for; only code
   that reads the default value sees a difference. A table keyed but unfocused no longer draws as a
   keyless one.
+- **Breaking (binary only):** the `Theme` constructor gained optional parameters for the seven highlight
+  styles. Source that calls it compiles unchanged; a library compiled against 0.10.x must be rebuilt.
 
 ## [0.10.0]
 
