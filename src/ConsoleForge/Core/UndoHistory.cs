@@ -49,7 +49,7 @@ internal sealed class UndoHistory<TChange> where TChange : class
         internal int Count { get; } = (next?.Count ?? 0) + 1;
     }
 
-    internal static readonly UndoHistory<TChange> Empty = new(null, null, EditKind.Other);
+    internal static readonly UndoHistory<TChange> Empty = new(null, null, EditKind.Other, 0);
 
     private readonly Node? _undo;
     private readonly Node? _redo;
@@ -57,7 +57,16 @@ internal sealed class UndoHistory<TChange> where TChange : class
     /// <summary>The kind of the newest undo step while it is still open to the next edit; <see cref="EditKind.Other"/> once closed.</summary>
     internal EditKind Open { get; }
 
-    private UndoHistory(Node? undo, Node? redo, EditKind open) => (_undo, _redo, Open) = (undo, redo, open);
+    /// <summary>
+    /// The undo depth as if nothing were ever trimmed: +1 for a pushed step, -1 for an undo, +1
+    /// for a redo. The difference between two readings is how many steps a span of edits added,
+    /// which is what grouping them into one needs; <see cref="UndoDepth"/> cannot say that once
+    /// <c>MaxUndo</c> has dropped the oldest.
+    /// </summary>
+    internal int Logical { get; }
+
+    private UndoHistory(Node? undo, Node? redo, EditKind open, int logical) =>
+        (_undo, _redo, Open, Logical) = (undo, redo, open, logical);
 
     internal int UndoDepth => _undo?.Count ?? 0;
     internal int RedoDepth => _redo?.Count ?? 0;
@@ -66,20 +75,32 @@ internal sealed class UndoHistory<TChange> where TChange : class
 
     /// <summary>Record a new step. Anything that could be redone is gone: the future it belonged to no longer exists.</summary>
     internal UndoHistory<TChange> Push(TChange change, EditKind kind, int max) =>
-        new(Trim(new Node(change, _undo), max), null, kind);
+        new(Trim(new Node(change, _undo), max), null, kind, Logical + 1);
 
     /// <summary>Swap the newest step for <paramref name="merged"/>: the next edit joined it.</summary>
     internal UndoHistory<TChange> Replace(TChange merged, EditKind kind) =>
-        new(new Node(merged, _undo!.Next), _redo, kind);
+        new(new Node(merged, _undo!.Next), _redo, kind, Logical);
 
     /// <summary>The same history with the newest step closed, so the next edit starts a new one.</summary>
-    internal UndoHistory<TChange> Closed() => Open == EditKind.Other ? this : new(_undo, _redo, EditKind.Other);
+    internal UndoHistory<TChange> Closed() => Open == EditKind.Other ? this : new(_undo, _redo, EditKind.Other, Logical);
 
     /// <summary>Move the newest undo step onto the redo stack.</summary>
-    internal UndoHistory<TChange> Undone() => new(_undo!.Next, new Node(_undo.Change, _redo), EditKind.Other);
+    internal UndoHistory<TChange> Undone() => new(_undo!.Next, new Node(_undo.Change, _redo), EditKind.Other, Logical - 1);
 
     /// <summary>Move the newest redo step back onto the undo stack.</summary>
-    internal UndoHistory<TChange> Redone() => new(new Node(_redo!.Change, _undo), _redo.Next, EditKind.Other);
+    internal UndoHistory<TChange> Redone() => new(new Node(_redo!.Change, _undo), _redo.Next, EditKind.Other, Logical + 1);
+
+    /// <summary>
+    /// Replace the newest <paramref name="count"/> steps with <paramref name="merged"/>, or with
+    /// nothing when it is null (they cancelled out). The run is closed, so the next edit starts a step.
+    /// </summary>
+    internal UndoHistory<TChange> Collapse(int count, TChange? merged)
+    {
+        var below = _undo;
+        for (int i = 0; i < count; i++) below = below!.Next;
+        return new(merged is null ? below : new Node(merged, below), _redo, EditKind.Other,
+            Logical - count + (merged is null ? 0 : 1));
+    }
 
     /// <summary>Keep at most <paramref name="max"/> steps on each stack, dropping the oldest; null when nothing is left.</summary>
     internal UndoHistory<TChange>? Limit(int max)
@@ -87,7 +108,7 @@ internal sealed class UndoHistory<TChange> where TChange : class
         if (max <= 0) return null;
         var undo = Trim(_undo, max);
         var redo = Trim(_redo, max);
-        return ReferenceEquals(undo, _undo) && ReferenceEquals(redo, _redo) ? this : new(undo, redo, Open);
+        return ReferenceEquals(undo, _undo) && ReferenceEquals(redo, _redo) ? this : new(undo, redo, Open, Logical);
     }
 
     private static Node? Trim(Node? top, int max)

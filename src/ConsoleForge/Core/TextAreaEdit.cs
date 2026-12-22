@@ -39,7 +39,9 @@ internal sealed record TextAreaEdit(
     {
         int minCount = Math.Min(a.Count, b.Count);
 
-        int row = 0, rowLimit = Math.Min(cap.Row, minCount);
+        // Stay on a row both documents have, so a pure append or truncation of whole lines still
+        // starts on the last shared row (as the group diff, which has no cap, needs).
+        int row = 0, rowLimit = Math.Min(cap.Row, minCount - 1);
         while (row < rowLimit && a[row] == b[row]) row++;
 
         int col = 0;

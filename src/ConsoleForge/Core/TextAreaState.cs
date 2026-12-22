@@ -524,6 +524,45 @@ public sealed record TextAreaState
     }
 
     /// <summary>
+    /// Start a group of edits that <see cref="EndUndoGroup"/> will turn into one undo step: end
+    /// any typing run, so the first edit of the group cannot be folded into an earlier step, and
+    /// return the state to keep. Edit the returned state as usual, then pass it to
+    /// <see cref="EndUndoGroup"/> together with the state you ended up with. This is how a
+    /// reducer built on this one makes a whole command, or a
+    /// whole stay in insert mode, undo as one.
+    /// </summary>
+    /// <returns>This instance when no run is open, as it is until the first edit.</returns>
+    public TextAreaState BeginUndoGroup() =>
+        _history is { Open: not EditKind.Other } h ? Attach(h.Closed(), _maxUndo) : this;
+
+    /// <summary>
+    /// Fold every step recorded since <paramref name="begun"/> (the state <see cref="BeginUndoGroup"/>
+    /// returned) into one: <see cref="Undo"/> takes back the whole group, restoring the text, cursor
+    /// and selection <paramref name="begun"/> had, and <see cref="Redo"/> brings it back. Edits that
+    /// cancel out leave no step. Returns this instance when nothing was recorded or history is off.
+    /// </summary>
+    /// <remarks>
+    /// The step costs what a single edit does, the changed span and not the document, though finding
+    /// that span compares every line by reference once. Undoing inside a group is allowed but only
+    /// the net number of steps added is merged, so undo and redo belong outside one.
+    /// </remarks>
+    /// <param name="begun">The value <see cref="BeginUndoGroup"/> returned, or a later state of the same document.</param>
+    public TextAreaState EndUndoGroup(TextAreaState? begun)
+    {
+        if (begun is null || _history is not { } h || _maxUndo == 0) return this;
+
+        int added = Math.Min(h.Logical - (begun._history?.Logical ?? 0), h.UndoDepth);
+        if (added <= 0) return this;
+
+        // No cap on where the diff starts: the group's own cursor and selection are explicit,
+        // so an ambiguous span only has to be a correct one.
+        var edit = TextAreaEdit.Diff(
+            begun._lines, _lines, (int.MaxValue, int.MaxValue), (begun._cursorRow, begun._cursorCol),
+            begun._anchor, (_cursorRow, _cursorCol), _anchor);
+        return Attach(h.Collapse(added, edit), _maxUndo);
+    }
+
+    /// <summary>
     /// Forget every undo and redo step, keeping the text. Call it after loading text that
     /// Ctrl+Z should not unwind. Returns this instance when there is no history.
     /// </summary>
