@@ -21,6 +21,19 @@ public class GalleryTests
 
     private static KeyMsg Key(ConsoleKey key, char? c = null) => new(key, c);
 
+    [Fact]
+    public void TheTextAreaPage_MarksEveryUseOfTheWordUnderTheCursor_AndTheCursorLine()
+    {
+        var lines = new[] { "select a from users", "where users.id = 1", "-- users" };
+        var (matches, current) = TextAreaComponent.WordMatches(lines, 1, 8); // inside "users" on row 1
+
+        Assert.Equal([new TextHighlight(0, 14, 19), new TextHighlight(1, 6, 11), new TextHighlight(2, 3, 8)], matches);
+        Assert.Equal(1, current);
+        Assert.Empty(TextAreaComponent.WordMatches(lines, 0, 0).Matches.Skip(1)); // "select" occurs once
+        Assert.Equal(([], -1), (TextAreaComponent.WordMatches(["a b"], 0, 0).Matches, TextAreaComponent.WordMatches(["a b"], 0, 0).Current));
+        Assert.True(TextAreaComponent.Initial.Editor(true).HighlightCursorLine);
+    }
+
     // ── Help ──────────────────────────────────────────────────────────────────
 
     [Fact]

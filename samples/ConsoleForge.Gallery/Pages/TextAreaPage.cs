@@ -232,7 +232,40 @@ sealed record TextAreaComponent(
         var area = Vim is { } vim
             ? new TextArea(vim.DisplayText, vim.ScrollRow) { CursorShape = vim.CursorShape, SelectionEnd = vim.HighlightEnd }
             : new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow);
-        return area with { HasFocus = hasFocus, FocusKey = TextAreaKey, StyledLines = Highlighted };
+        var (found, current) = WordMatches(area.Lines, area.CursorRow, area.CursorCol);
+        // The cursor line, and every other use of the word under the cursor, as a search would
+        // mark them: backgrounds from the theme, so the highlighter's colours show through.
+        return area with
+        {
+            HasFocus = hasFocus, FocusKey = TextAreaKey, StyledLines = Highlighted,
+            HighlightCursorLine = true, Highlights = found, CurrentHighlight = current,
+        };
+    }
+
+    /// <summary>
+    /// Every occurrence of the word under the cursor (two letters or more), in order, and the
+    /// index of the one the cursor is in: the model's job, since the widget never searches.
+    /// </summary>
+    internal static (IReadOnlyList<TextHighlight> Matches, int Current) WordMatches(IReadOnlyList<string> lines, int row, int col)
+    {
+        var line = lines[row];
+        col = Math.Clamp(col, 0, line.Length);
+        int start = col, end = col;
+        while (start > 0 && char.IsLetterOrDigit(line[start - 1])) start--;
+        while (end < line.Length && char.IsLetterOrDigit(line[end])) end++;
+        if (end - start < 2) return ([], -1);
+
+        var word = line[start..end];
+        var found = new List<TextHighlight>();
+        int current = -1;
+        for (int r = 0; r < lines.Count; r++)
+            for (int at = lines[r].IndexOf(word, StringComparison.OrdinalIgnoreCase); at >= 0;
+                 at = lines[r].IndexOf(word, at + word.Length, StringComparison.OrdinalIgnoreCase))
+            {
+                if (r == row && at == start) current = found.Count;
+                found.Add(new TextHighlight(r, at, at + word.Length));
+            }
+        return (found, current);
     }
 
     /// <summary>
@@ -261,7 +294,7 @@ sealed record TextAreaComponent(
     public IWidget View() =>
         new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow)
             {
-                HasFocus = true, FocusKey = TextAreaKey,
+                HasFocus = true, FocusKey = TextAreaKey, HighlightCursorLine = true,
                 // Line numbers, and an arrow in the gutter beside the cursor's line.
                 LineNumbers = true,
                 GutterMarkers = new Dictionary<int, StyledText>
