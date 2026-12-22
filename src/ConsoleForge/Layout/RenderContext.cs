@@ -103,6 +103,9 @@ public sealed class RenderContext : IRenderContext
     {
         public IWidget Widget;
         public int SeqStart, RawStart;
+        // Set when a Dim ran inside this render: its cells then depend on what was beneath,
+        // which the cache does not see change. Registered as never served.
+        public bool ReadsBeneath;
     }
 
     // Widget render cache: flat arrays for widget→entry map from previous frame.
@@ -259,6 +262,12 @@ public sealed class RenderContext : IRenderContext
         // One stamp for the whole pass, as for a write: the cache must see these cells as
         // drawn over, so a widget beneath is not served from a buffer that lost the dim.
         int stamp = ++_seq;
+
+        // What is drawn here now depends on what was beneath, so a widget that is part way
+        // through rendering cannot be replayed from its cells: they would keep the dim of
+        // content that has since changed. Everything open around this call is marked.
+        for (int i = 0; i < _pendingCount; i++) _pending![i].ReadsBeneath = true;
+
         for (int row = r.Row; row < r.Row + r.Height; row++)
         {
             int rowStart = (row - Region.Row) * Region.Width - Region.Col;
@@ -532,6 +541,7 @@ public sealed class RenderContext : IRenderContext
         // Find the miss that opened this render. Normally it is on top; a render that
         // missed without registering (a custom container) is discarded on the way down.
         int seqStart = -1, rawStart = 0;
+        bool readsBeneath = false;
         if (_pending is not null)
         {
             for (int i = _pendingCount - 1; i >= 0; i--)
@@ -539,6 +549,7 @@ public sealed class RenderContext : IRenderContext
                 if (!ReferenceEquals(_pending[i].Widget, widget)) continue;
                 seqStart = _pending[i].SeqStart;
                 rawStart = _pending[i].RawStart;
+                readsBeneath = _pending[i].ReadsBeneath;
                 _pending[i] = default;
                 _pendingCount = i;
                 break;
@@ -551,11 +562,11 @@ public sealed class RenderContext : IRenderContext
             Widget   = widget,
             Region   = region,
             Visible  = region.Intersect(clip).Intersect(Region),
-            SeqStart = seqStart,
+            SeqStart = readsBeneath ? -1 : seqStart,
             SeqEnd   = seqEnd,
             RawStart = rawStart,
             RawEnd   = _rawRegions?.Count ?? 0,
-            Cursor   = seqStart >= 0 && _cursorStamp > seqStart && _cursorStamp <= seqEnd ? Cursor : null,
+            Cursor   = seqStart >= 0 && !readsBeneath && _cursorStamp > seqStart && _cursorStamp <= seqEnd ? Cursor : null,
         });
     }
 
