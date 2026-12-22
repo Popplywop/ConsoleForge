@@ -26,6 +26,19 @@ marked **Breaking**.
   region through `FocusKey` like `List`. The visible rows are built without entering a closed node and
   kept in the state: a steady frame of 10,100 open rows allocates nothing, a key press 88 bytes
   (`TreeAllocationTests`). The Gallery has a Tree page over a fake file system that lists on a delay.
+- `BorderBox` edge text, found redesigning Kiln around it: `TitleRight`, `Footer` and
+  `FooterRight` beside `Title`, each with a `Styled` twin taking `StyledText`; `TitleStyle`, laid
+  over the border style for all of them (a bold title on a dim border); and `TitlePadding`, blanks
+  on each side of each piece. All off by default and byte-identical when off. When an edge is too
+  short the left text is cut to fit and the right text gets what is left, or is dropped; `Measure`
+  counts both pieces on both edges. `Modal` draws its frame without building a `BorderBox` per
+  frame (280 bytes less a frame).
+- `Modal.Backdrop = ModalBackdrop.Dim` makes what is behind a dialog faint instead of blanking it as
+  `ShowBackdrop` does. It restyles cells the layers below already drew, through an internal path of
+  the framework's render context, so `IRenderContext` is unchanged; a widget that renders around a
+  dim is never served from the render cache, since its cells depend on what was beneath.
+- `Center`, a single-body widget that centres its child at a given or asked-for size, clamped to
+  the region. `Modal` shares its placement rule.
 - Undo and redo in `TextInputState` and `TextAreaState`. `HandleKey` binds Ctrl+Z to `Undo()` and
   Ctrl+Y and Ctrl+Shift+Z (where the terminal reports the modifiers, as with the Kitty protocol) to
   `Redo()`; `CanUndo`, `CanRedo`, `UndoDepth`, `RedoDepth` and `ClearHistory()` are there for the

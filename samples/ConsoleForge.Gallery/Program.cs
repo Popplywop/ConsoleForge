@@ -642,8 +642,16 @@ record GalleryModel(
 
             var titleDemo = Section("Titled border",
                 new BorderBox("My Title Here",
-                    body: new TextBlock("Titles render in the top edge of the border."),
-                    style: Style.Default.Border(Borders.Rounded).BorderForeground(Color.FromHex("#00D7FF"))));
+                    body: new TextBlock("Titles render in the top edge of the border; TitleRight, Footer and\n" +
+                        "FooterRight use the other three corners, TitleStyle sets them apart."),
+                    style: Style.Default.Border(Borders.Rounded).BorderForeground(Color.FromHex("#00D7FF")))
+                {
+                    TitleRight = "50 rows",
+                    Footer = "SELECT 1",
+                    FooterRight = "Ln 3, Col 5",
+                    TitlePadding = 1,
+                    TitleStyle = Style.Default.Bold(),
+                });
 
             var nestedDemo = Section("Nested borders",
                 new BorderBox("Outer",
@@ -1300,8 +1308,8 @@ record GalleryModel(
                 new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [hint]),
                 new Container(Axis.Vertical, height: SizeConstraint.Fixed(1), children: [choiceLabel]),
                 new Container(Axis.Vertical, children: [new TextBlock(
-                    "This text remains visible when the modal is open (no backdrop).\n" +
-                    "The modal box renders on top without dimming the content behind it.",
+                    "This text stays visible, dimmed, while the modal is open\n" +
+                    "(Modal.Backdrop = ModalBackdrop.Dim).",
                     style: Secondary)]),
             ]),
             style: PageBorder);
@@ -1323,7 +1331,7 @@ record GalleryModel(
             dialogWidth: 48,
             dialogHeight: 10,
             showBackdrop: false,
-            style: FocusedBorder);
+            style: FocusedBorder) { Backdrop = ModalBackdrop.Dim };
 
         return new ZStack([background, modal]);
     }

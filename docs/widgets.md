@@ -24,10 +24,11 @@ All sixteen ship in `ConsoleForge.Widgets`, except the state reducers, which liv
 | `Spinner` | Work is happening, length unknown. | yes |
 | `HelpBar` | The keys that do something right now. | yes |
 | `CommandPalette` | A query and the matching key bindings, from a `CommandPaletteState`. | yes |
-| `BorderBox` | A titled frame around one child. | yes |
+| `BorderBox` | A frame around one child, with text in its top and bottom edges. | yes |
 | `Container` | Children stacked along an axis. | yes |
 | `ZStack` | Children stacked front to back. | yes |
-| `Modal` | A centred dialog over a backdrop. | |
+| `Modal` | A centred dialog, over an optional dimmed or blanked backdrop. | |
+| `Center` | One child centred at a size you give or the one it asks for. | |
 | `ImageWidget` | A PNG, drawn inline where the terminal allows. | |
 | `HorizontalShelf` | A paged strip of cover art. | yes |
 
@@ -245,6 +246,64 @@ new Container(Axis.Vertical, [
 `BorderBox` frames a single child and draws a title into the top edge. `ZStack` layers
 children front to back, the last one on top. `Modal` is the dialog case of that — a centred
 `DialogWidth` × `DialogHeight` panel over an optional backdrop.
+
+### Text in the border
+
+A `BorderBox` can carry text in all four places an edge has room for it: `Title` and
+`TitleRight` on the top edge, `Footer` and `FooterRight` on the bottom one. Each has a `Styled`
+twin taking a `StyledText`, which wins when it is not empty:
+
+```csharp
+new BorderBox("Results", body)
+{
+    TitleRight = "50 rows",
+    FooterRight = "Ln 3, Col 5",
+    TitleStyle = Style.Default.Bold(),     // bold title on whatever the border looks like
+    TitlePadding = 1,                      // " Results " rather than "Results"
+}
+```
+
+- `TitleStyle` is laid over the border style for every piece of edge text: what it leaves unset,
+  usually the colours, is the border's. Null (the default) draws the text exactly as the title
+  has always been drawn. Spans of a styled title inherit from it in turn.
+- `TitlePadding` is the number of blank cells on each side of each piece, drawn in the title
+  style so a background makes a chip. It defaults to 0 — the text sits against the border — so
+  a title that already carries its own spaces looks as before.
+- Text goes between the corners with one border cell kept on either side. When the edge is
+  too short the **left text wins**: it is cut to fit, and the right text gets what is left after
+  it (and one border cell between them), cut or dropped when nothing useful remains. There is
+  no ellipsis — the framework has none — so cut text simply ends. Wide characters are
+  measured in columns and never split.
+- An `Auto`-sized box is at least wide enough for both pieces on either edge, with their
+  padding, so it never clips its own text.
+
+### Dimming behind a modal
+
+`Modal.ShowBackdrop` blanks everything in the modal's region. `Backdrop = ModalBackdrop.Dim`
+is the gentler option: it keeps what the layers beneath drew and makes it faint.
+
+```csharp
+new ZStack([screen, new Modal("Confirm", body) { Backdrop = ModalBackdrop.Dim }])
+```
+
+It restyles cells already drawn, so it works under the framework's own render context and does
+nothing under a custom `IRenderContext` that is not one. It does not block clicks from
+reaching the layers below (only `ShowBackdrop` does); route input to the modal in your model.
+When both are set, the blanking wins.
+
+### Centring
+
+`Center` places one body in the middle of the region it is given, using the same rule as
+`Modal`'s dialog box:
+
+```csharp
+new Center(new TextBlock("Nothing here yet"), childWidth: 20, childHeight: 1)
+```
+
+Leave a size out and the body's own size is used (a fixed or `Auto` size, or the whole region
+for a flex one). A size larger than the region is clamped to it, and an odd leftover puts the
+extra cell on the right or bottom. Layout, focus and hit-testing see the body where it is
+drawn.
 
 `Container` also does scrolling: set `Scrollable` and drive `ScrollOffset` from your model.
 
