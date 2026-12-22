@@ -960,6 +960,42 @@ public sealed record VimState
                 return new Motion(pos, keys is "e" or "E" ? Kind.Inclusive : Kind.Exclusive);
             }
 
+            case "%":
+            {
+                if (hasCount)
+                {
+                    // N% is the line N percent of the way down the file, not a bracket.
+                    if (n > 100) return null;
+                    int to = Math.Clamp((n * lines.Count + 99) / 100 - 1, 0, last);
+                    return new Motion((to, VimMotion.FirstNonBlank(lines[to])), Kind.Linewise);
+                }
+                return VimTextObject.MatchBracket(lines, here) is { } m ? new Motion(m, Kind.Inclusive) : null;
+            }
+
+            case "}":
+            {
+                int r = row;
+                for (int i = 0; i < n; i++)
+                {
+                    // Out of the blank lines it is on, then on to the next one.
+                    while (r < last && lines[r].Length == 0) r++;
+                    while (r < last && lines[r].Length != 0) r++;
+                }
+                Pos to = lines[r].Length == 0 ? (r, 0) : (r, forOp ? lines[r].Length : VimMotion.Last(lines[r]));
+                return to == here ? null : new Motion(to, Kind.Exclusive);
+            }
+
+            case "{":
+            {
+                int r = row;
+                for (int i = 0; i < n; i++)
+                {
+                    while (r > 0 && lines[r].Length == 0) r--;
+                    while (r > 0 && lines[r].Length != 0) r--;
+                }
+                return (r, 0) == here ? null : new Motion((r, 0), Kind.Exclusive);
+            }
+
             case ";":
             case ",":
             {

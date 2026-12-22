@@ -147,7 +147,7 @@ internal static class VimTextObject
     // ── Brackets ──────────────────────────────────────────────────────────────
 
     /// <summary>The unmatched <paramref name="open"/> strictly before <paramref name="from"/>, scanning backwards through the lines in place.</summary>
-    private static Pos? OpenBefore(IReadOnlyList<string> lines, Pos from, char open, char close)
+    internal static Pos? OpenBefore(IReadOnlyList<string> lines, Pos from, char open, char close)
     {
         int depth = 0;
         for (int r = from.Row; r >= 0; r--)
@@ -214,6 +214,24 @@ internal static class VimTextObject
             if (start.CompareTo(end) > 0) return new(end, end, false);
         }
         return new(start, end, false);
+    }
+
+    /// <summary>
+    /// <c>%</c>: the bracket that matches the first of <c>( ) [ ] { }</c> at or after the cursor on its
+    /// line, across lines. Only brackets of the same kind are counted, and strings and comments are not
+    /// looked at. Null when the line has none after the cursor, or the bracket has no partner.
+    /// </summary>
+    internal static Pos? MatchBracket(IReadOnlyList<string> lines, Pos at)
+    {
+        string line = lines[at.Row];
+        for (int c = at.Col; c < line.Length; c++)
+        {
+            int k = "()[]{}".IndexOf(line[c]);
+            if (k < 0) continue;
+            char open = "([{"[k / 2], close = ")]}"[k / 2];
+            return k % 2 == 0 ? CloseAfter(lines, (at.Row, c), open, close) : OpenBefore(lines, (at.Row, c), open, close);
+        }
+        return null;
     }
 
     // ── Quotes ────────────────────────────────────────────────────────────────

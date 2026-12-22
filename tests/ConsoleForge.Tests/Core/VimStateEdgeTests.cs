@@ -155,7 +155,7 @@ public class VimStateEdgeTests
     [
         "h", "j", "k", "l", "w", "b", "e", "W", "B", "E", "0", "^", "$", "gg", "G", "2h", "3j", "2k", "4l", "2w", "3b", "2e",
         "5G", "2gg", "fx", "Fx", "tx", "Tx", "f,", "t.", ";", ",", "n", "N", "2;", "3n", "<Left>", "<Right>", "<Up>", "<Down>",
-        "<Home>", "<End>", "10l", "10j", "v", "V", "<Esc>vo", "<Esc>", "9w", "9b", "/foo<CR>", "?x<CR>", "/e<CR>",
+        "<Home>", "<End>", "10l", "10j", "v", "V", "<Esc>vo", "<Esc>", "9w", "9b", "%", "{", "}", "2}", "3{", "50%", "v%", "v}", "/foo<CR>", "?x<CR>", "/e<CR>",
     ];
 
     private static bool OnBoundary(string line, int col)
@@ -215,7 +215,7 @@ public class VimStateEdgeTests
         "yy", "yw", "y$", "p", "P", "3p", "yyp", "yyP", "ddp", "J", "3J", "rz", "2rq", ">>", "<<", ">j", "<G", "2>>",
         "diw", "daw", "ciwq<Esc>", "yiw", "diW", "d2aw", "di(", "da(", "ci(x<Esc>", "d2i(", "di{", "da{", "ci{z<Esc>", "di[", "di<",
         "di'", "da\"", "ci\"y<Esc>", "d2i'", "yi`", "dip", "dap", "d2ip", ">ip", "vi(d", "va{y", "viwiwd", "vipd", "vapy", "vi\"c!<Esc>",
-        "vld", "vjy", "Vd", "Vj>", "VjJ", "vwc!<Esc>", "vhd", "Vkd", "vjp<Esc>",
+        "d%", "y%", "c%q<Esc>", "d}", "d{", "y}", ">}", "<{", "vld", "vjy", "Vd", "Vj>", "VjJ", "vwc!<Esc>", "vhd", "Vkd", "vjp<Esc>",
         "w", "b", "j", "k", "l", "h", "$", "0", "G", "gg", "/x<CR>", "n", ":w<CR>", ":2<CR>", "v<Esc>",
     ];
 

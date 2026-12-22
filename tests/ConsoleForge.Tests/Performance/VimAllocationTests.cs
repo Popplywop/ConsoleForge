@@ -120,6 +120,40 @@ public class VimAllocationTests
         Assert.True(onBig <= onSmall + 300, $"'{keys}' costs {onBig} bytes on 3000 lines but {onSmall} on 100: it scales with the document.");
     }
 
+    // One block from the first line to the last, so % and } have to walk the whole document to find their end.
+    private static VimState Spanning(int lines)
+    {
+        var text = new string[lines];
+        for (int i = 0; i < lines; i++) text[i] = $"  SELECT column_{i}, other_column FROM some_table WHERE id = {i};";
+        text[0] = "(";
+        text[^1] = ")";
+        return new VimState(new TextAreaState(text, 0, 0));
+    }
+
+    [Theory]
+    [InlineData("%")]
+    [InlineData("}")]
+    [InlineData("d%")]
+    [InlineData("y}")]
+    public void AWholeDocumentScan_DoesNotCopyTheLinesOrBuildStrings(string keys)
+    {
+        var big = Spanning(3000);
+        var small = Spanning(100);
+        var script = VimKit.Keys(keys).ToArray();
+
+        long onBig = AllocatedPerCall(() => Press(big, script), warmup: 5, iterations: 20);
+        long onSmall = AllocatedPerCall(() => Press(small, script), warmup: 5, iterations: 20);
+
+        // The scan reads every line in place. "d%" and "y}" take the lines they cross into a register, which is
+        // the text and nothing else, so only the pure jumps are held to the cost of a cursor move.
+        if (keys is "%" or "}")
+        {
+            Assert.True(onBig <= 1_200, $"'{keys}' allocated {onBig} bytes walking 3000 lines; budget 1200.");
+            Assert.True(onBig <= onSmall + 300, $"'{keys}' costs {onBig} bytes on 3000 lines but {onSmall} on 100.");
+        }
+        else Assert.True(onBig <= 1_000_000, $"'{keys}' allocated {onBig} bytes on 3000 lines.");
+    }
+
     private static object? Press(VimState s, KeyMsg[] keys)
     {
         foreach (var k in keys) s = s.HandleKey(k).State;
