@@ -133,6 +133,11 @@ await App.Run(model, theme: Theme.Dracula);
 | `Theme.Monokai` | `#272822` | Green | Yellow |
 | `Theme.TokyoNight` | `#1A1B26` | Blue | Orange |
 
+A theme also carries Vim-style highlight backgrounds, `SelectionStyle`, `SearchMatchStyle`,
+`CurrentSearchMatchStyle`, `CursorLineStyle`, `SelectedRowStyle`, `SelectedRowInactiveStyle` and
+`SelectedCellStyle`, which keep each character's own colour; under 256 colours they fall back to
+reverse video. See [Widgets](docs/widgets.md#selection-matches-and-the-cursor-line).
+
 `Theme.Adaptive` follows the terminal instead of painting a background; see [Light and dark terminals](#light-and-dark-terminals).
 
 Switch at runtime:
@@ -311,8 +316,9 @@ mid-word.
 `TextArea.StyledLines` does the same for an editor, for syntax highlighting. The widget never
 tokenizes: the model does that in `Update` over the whole text, so a block comment or a string
 across lines is seen whole, and keeps the result. `StyledText.Lines` cuts spans given as
-offsets into the text into one `StyledText` per line; the selection still draws in reverse
-video over the colours. A line whose styled text differs from `Lines[i]` (a list not yet
+offsets into the text into one `StyledText` per line; the selection, search matches
+(`TextArea.Highlights`) and cursor line (`HighlightCursorLine`) draw over the colours as theme
+backgrounds that keep each span's foreground. A line whose styled text differs from `Lines[i]` (a list not yet
 refreshed after an edit) is drawn plain.
 
 ```csharp
