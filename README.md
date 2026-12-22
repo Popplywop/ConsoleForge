@@ -1037,7 +1037,7 @@ src/ConsoleForge/
   Terminal/   ITerminal, AnsiTerminal, AnsiTerminalOptions, InputDecoder, StdinReader,
               TerminalCapabilities, TerminalProbe, KittyProtocol, Termios (Unix),
               WindowsConsole
-  Widgets/    TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs,
+  Widgets/    TextBlock, TextInput, TextArea, List, Table, Tree, Checkbox, Button, Tabs,
               ProgressBar, Spinner, BorderBox, Container, Modal, ZStack,
               ImageWidget, HorizontalShelf, HelpBar, CommandPalette
 
