@@ -48,7 +48,7 @@ sealed record HelloModel(int Count = 0) : Model
 ## Features
 
 - **Elm loop** — `Init` → `Update` → `View`. Your model is an immutable record. `Update` returns a new copy — on a `Model` record, just `this with { … }`. `View` is pure.
-- **18 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar, CommandPalette
+- **19 built-in widgets** — TextBlock, TextInput, TextArea, List, Table, Tree, Checkbox, Button, Tabs, ProgressBar, Spinner, BorderBox, Container, Modal, ZStack, ImageWidget, HorizontalShelf, HelpBar, CommandPalette
 - **Inline mode** — `Viewport.Inline()` draws a few rows under the shell prompt instead of taking the screen, sized to content, and `Cmd.Println` prints permanent lines above them.
 - **6 named themes** — Dark, Light, Dracula, Nord, Monokai, Tokyo Night. Switch at runtime with one message.
 - **Mouse support** — SGR 1006 extended mouse tracking. Click-to-focus, scroll wheel, button/motion events.
@@ -57,11 +57,11 @@ sealed record HelloModel(int Count = 0) : Model
 - **Inline images** — `ImageWidget` draws PNGs through the Kitty graphics protocol where the terminal supports it, and falls back to half-block cells with 24-bit colour everywhere else.
 - **Composable sub-programs** — `IComponent` / `IComponent<TResult>` for self-contained pages with own state, keymaps, and lifecycle.
 - **Declarative keybindings** — `KeyMap` + `KeyPattern` replace giant switch statements. Composable, context-aware, and layout-independent for printable keys via `KeyPattern.OfChar`.
-- **Virtualized scrolling** — List and Table render only visible rows. 1,000 items costs the same as 20.
+- **Virtualized scrolling** — List, Table and Tree render only visible rows. 1,000 items costs the same as 20.
 - **Double-buffered renderer** — Cell-level diff with per-widget dirty tracking. Only changed cells hit the terminal.
 - **Margin & padding** — `Style.Padding(1)` and `Style.Margin(1)` enforced by the layout engine.
 - **Content-aware layout** — `SizeConstraint.Auto` sizes to content through `IMeasurable`; `Fixed`, `Flex`, `Percent` and `Ratio` cover the rest.
-- **Pure state reducers** — `TextInputState`, `TextAreaState`, `VimState`, `ListState`, `TableState`, `FocusState`: editing (Vim keys included), cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
+- **Pure state reducers** — `TextInputState`, `TextAreaState`, `VimState`, `ListState`, `TableState`, `TreeState`, `FocusState`: editing (Vim keys included), cursor movement, selection and focus as values in your model, not stateful sub-widgets. The widgets delegate to them, so the two cannot drift.
 - **Spring animation** — `Spring` is a damped spring as a pure value: `Step(dt)` solves it exactly, so any frame time is stable, and a `Sub.Interval` runs only while it is not settled.
 - **Async commands** — `Cmd.Run`, `Cmd.Batch`, `Cmd.Sequence`, `Cmd.Tick`, and `Cmd.Debounce` / `Cmd.Throttle`, which rate-limit by key so a cmd built fresh in `Update` still coalesces.
 - **Subscriptions** — `Sub.Interval`, `Sub.FromAsyncEnumerable`, `Sub.FromObservable` for continuous data streams.
@@ -92,6 +92,7 @@ the same terminal; the app draws its frame again a second later to cover it, or 
 | `TextArea` | Multi-line editor with cursor navigation, line splitting, and scroll. Delegates to `TextAreaState`. `LineNumbers` and `GutterMarkers` add a gutter. |
 | `List` | Scrollable list with selection highlight. Virtualized — only visible rows render. Delegates to `ListState`. |
 | `Table` | Columnar data with headers, selection, separators. Virtualized scrolling, sideways too: a cell cursor and columns sized to content. Built from a `TableState`. |
+| `Tree` | Expandable nodes with indent guides, icons and a right-aligned detail column. Children can load lazily. Built from a `TreeState`. |
 | `Checkbox` | Toggle `[✓] Label` / `[ ] Label`. Customizable indicator characters. |
 | `Button` | `[ Label ]` carrying the message it sends. Enter or Space returns it as a command. |
 | `Tabs` | Tab bar + body content. Left/Right arrows, number keys 1–9. |
@@ -644,7 +645,7 @@ if (next.IsCompleted())
     return (this with { Picker = null, ChosenFile = next.Result }, cmd);
 ```
 
-## State Reducers — `TextInputState`, `TextAreaState`, `VimState`, `ListState`, `TableState`, `FocusState`
+## State Reducers — `TextInputState`, `TextAreaState`, `VimState`, `ListState`, `TableState`, `TreeState`, `FocusState`
 
 Editing and selection rules as pure values, so a model owns its state and never needs a
 stateful sub-program to manage it. Each widget delegates to its reducer, so storing the
@@ -835,6 +836,41 @@ key is named once in the view. `Handle` takes Tab, Shift+Tab, `FocusRequestedMsg
 click, and `FocusOrderMsg`.
 `new FocusState()` focuses the first key drawn; `new FocusState("email")` picks one. If the
 focused widget leaves the view, focus moves to the key now in its place.
+
+
+### `TreeState` — nodes that open, with lazy children
+
+`Tree` shows nodes that open and close — a file system, or a database server's databases,
+schemas and tables. The model keeps the nodes and a `TreeState` (which ids are open, which one
+is selected, the scroll); the state is addressed by `TreeNode.Id`, so a reload keeps both:
+
+```csharp
+sealed record Model(IReadOnlyList<TreeNode> Roots, TreeState Nav) : IModel
+{
+    public Step Update(IMsg msg) => msg switch
+    {
+        RegionChangedMsg { FocusKey: "explorer" } r =>
+            (this with { Nav = Nav.WithViewport(r.Region.Height, Roots) }, null),
+
+        KeyMsg k => Nav.HandleKey(k, Roots) is var (nav, load)
+            ? (this with { Nav = nav }, load is null ? null : Fetch(load))
+            : (this, null),
+
+        // The server answered: put the children in, and stop showing "loading…".
+        ChildrenMsg m => TreeNode.WithChildren(Roots, m.Id, m.Children) is var roots
+            ? (this with { Roots = roots, Nav = Nav.Loaded(m.Id, roots) }, null)
+            : (this, null),
+        _ => (this, null),
+    };
+
+    public IWidget View() => new Tree(Roots, Nav) { FocusKey = "explorer" };
+}
+```
+
+A node with `HasChildren = true` and `Children = null` is a lazy one: opening it returns its id
+as `load`, draws a "loading…" row under it, and waits for you to deliver the children.
+Right opens a node, then enters it; Left closes it, then goes to the parent; Enter and Space
+toggle. See [State reducers](docs/state-reducers.md#treestate).
 
 ## Commands
 
