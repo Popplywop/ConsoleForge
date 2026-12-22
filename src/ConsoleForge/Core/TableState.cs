@@ -18,11 +18,12 @@ namespace ConsoleForge.Core;
 /// {
 ///     public Step Update(IMsg msg) => msg switch
 ///     {
-///         WindowResizeMsg r => (this with { Grid = Grid.WithViewport(r.Height - Chrome, r.Width) }, null),
-///         KeyMsg k          => (this with { Grid = Grid.HandleKey(k) }, null),
-///         _                 => (this, null),
+///         // Give the table a FocusKey and its region arrives here, header row included.
+///         RegionChangedMsg { FocusKey: "grid" } r => (this with { Grid = Grid.WithViewport(r.Region.Height - 1, r.Region.Width) }, null),
+///         KeyMsg k                                 => (this with { Grid = Grid.HandleKey(k) }, null),
+///         _                                        => (this, null),
 ///     };
-///     // View: new Table(Columns, Rows, Grid)
+///     // View: new Table(Columns, Rows, Grid) { FocusKey = "grid" }
 /// }
 /// </code>
 /// <para>

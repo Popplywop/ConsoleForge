@@ -219,4 +219,41 @@ public class FocusManagerTests
 
         Assert.Equal<string>(["a", "b", "c"], FocusManager.CollectFocusKeys(root));
     }
+
+    // ── FindFocusableAt ───────────────────────────────────────────────────────
+
+    [Fact]
+    public void FindFocusableAt_KeylessFocusableAbove_DoesNotShadowTheKeyedOneBeneath()
+    {
+        // A keyless focusable is no focus target (App ignores a hit without a key), so it
+        // must not take the click away from the keyed widget it covers.
+        var beneath = new TextInput { FocusKey = "beneath" };
+        var above = new List(["a", "b"]);
+        var root = new ZStack([beneath, above]);
+        var layout = LayoutEngine.Resolve(root, 20, 5);
+
+        Assert.Same(beneath, FocusManager.FindFocusableAt(root, layout, col: 3, row: 1));
+    }
+
+    [Fact]
+    public void FindFocusableAt_OnlyKeylessFocusables_FindsNothing()
+    {
+        var root = new Container(Axis.Vertical, [new List(["a"])]);
+        var layout = LayoutEngine.Resolve(root, 20, 5);
+
+        Assert.Null(FocusManager.FindFocusableAt(root, layout, col: 1, row: 0));
+    }
+
+    [Fact]
+    public void FindFocusableAt_KeylessFocusableInOpaqueModal_StillBlocksWhatIsBeneath()
+    {
+        // Skipping a keyless hit must not weaken the modal: the click is still the modal's.
+        var under = new TextInput { FocusKey = "under", Height = SizeConstraint.Flex(1) };
+        var modal = new Modal("M", new Container(Axis.Vertical, [new List(["x"]) { Height = SizeConstraint.Fixed(1) }]),
+            dialogWidth: 10, dialogHeight: 5, showBackdrop: false);
+        var root = new ZStack([new Container(Axis.Vertical, [under]), modal]);
+        var layout = LayoutEngine.Resolve(root, 20, 9);
+
+        Assert.Null(FocusManager.FindFocusableAt(root, layout, col: 8, row: 3));
+    }
 }

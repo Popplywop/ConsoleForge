@@ -224,4 +224,152 @@ public class TableTests
         Assert.Contains("r2", sim.Lines[1]);
         Assert.Contains("r3", sim.Lines[2]);
     }
+
+    // ── Focus: opt-in through FocusKey ───────────────────────────────────────
+
+    private static Table Grid(int selected = 1, int column = -1) => new(
+        [new TableColumn("A", 6), new TableColumn("B", 6), new TableColumn("C", 6)],
+        MakeRows(["a0", "b0", "c0"], ["a1", "b1", "c1"], ["a2", "b2", "c2"]), selected)
+    { SelectedColumn = column };
+
+    // The frame as the terminal receives it, under a theme whose FocusedStyle is not empty.
+    private static string Writes(Table table)
+    {
+        var layout = LayoutEngine.Resolve(table, 20, 6);
+        var ctx = new RenderContext(new Region(0, 0, 20, 6), Theme.Dark, ColorProfile.TrueColor, layout);
+        table.Render(ctx);
+        return ctx.ToAnsiFrame();
+    }
+
+    private static KeyMsg Key(ConsoleKey key, bool ctrl = false) => new(key, null, Ctrl: ctrl);
+
+    [Fact]
+    public void KeylessTable_IsNotACollectedFocusTarget()
+    {
+        var table = Grid();
+        Assert.Empty(FocusManager.CollectFocusKeys(table));
+        Assert.Null(table.FocusKey);
+        Assert.False(table.HasFocus);
+    }
+
+    [Fact]
+    public void KeyedTable_JoinsTheFocusOrder()
+    {
+        var root = new Container(Axis.Vertical,
+            [new TextInput { FocusKey = "q", Height = SizeConstraint.Fixed(1) }, Grid() with { FocusKey = "grid" }]);
+        Assert.Equal<string>(["q", "grid"], FocusManager.CollectFocusKeys(root));
+    }
+
+    [Fact]
+    public void Render_Keyless_IgnoresHasFocus_DrawingAsItAlwaysDid()
+    {
+        // HasFocus without a key can only be a hand-built value; it must not change a frame.
+        Assert.Equal(Writes(Grid()), Writes(Grid() with { HasFocus = true }));
+    }
+
+    [Fact]
+    public void Render_KeyedButUnfocused_DrawsAsAKeylessTableDoes()
+    {
+        Assert.Equal(Writes(Grid()), Writes(Grid() with { FocusKey = "grid" }));
+    }
+
+    [Fact]
+    public void Render_KeyedAndFocused_DrawsTheSelectedRowInTheFocusedStyle()
+    {
+        var plain = Writes(Grid() with { FocusKey = "grid" });
+        var focused = Writes(Grid() with { FocusKey = "grid", HasFocus = true });
+
+        Assert.NotEqual(plain, focused);
+        // Same text, only styled differently.
+        Assert.Equal(TestHelpers.StripAnsi(plain), TestHelpers.StripAnsi(focused));
+    }
+
+    [Fact]
+    public void WithFocus_SetsBoth_AndReturnsTheSameInstanceWhenUnchanged()
+    {
+        var table = Grid();
+        var bound = Assert.IsType<Table>(table.WithFocus("grid", true));
+        Assert.Equal(("grid", true), (bound.FocusKey, bound.HasFocus));
+        Assert.Equal(table with { FocusKey = "grid", HasFocus = true }, bound);
+        Assert.Same(bound, bound.WithFocus("grid", true));
+    }
+
+    // ── Update: delegates to TableState ──────────────────────────────────────
+
+    [Theory]
+    [InlineData(ConsoleKey.DownArrow, 2, 1)]
+    [InlineData(ConsoleKey.UpArrow, 0, 1)]
+    public void Update_VerticalKeys_MoveTheSelectedRow(ConsoleKey key, int row, int column)
+    {
+        var (next, cmd) = Grid(selected: 1, column: column).Update(Key(key));
+
+        var table = Assert.IsType<Table>(next);
+        Assert.Equal(row, table.SelectedIndex);
+        Assert.Equal(column, table.SelectedColumn);
+        Assert.Null(cmd);
+    }
+
+    [Fact]
+    public void Update_AgreesWithTableState_ForEveryNavigationKey()
+    {
+        ConsoleKey[] keys = [ConsoleKey.UpArrow, ConsoleKey.DownArrow, ConsoleKey.LeftArrow, ConsoleKey.RightArrow,
+                             ConsoleKey.Home, ConsoleKey.End];
+        foreach (var key in keys)
+            foreach (var ctrl in new[] { false, true })
+            {
+                var table = Grid(selected: 1, column: 1);
+                var expected = new TableState(3, 3, 1, 1).HandleKey(Key(key, ctrl));
+
+                var (next, _) = table.Update(Key(key, ctrl));
+
+                var after = Assert.IsType<Table>(next);
+                Assert.Equal((expected.SelectedIndex, expected.SelectedColumn, expected.ScrollOffset, expected.ColumnOffset),
+                    (after.SelectedIndex, after.SelectedColumn, after.ScrollOffset, after.ColumnOffset));
+            }
+    }
+
+    [Fact]
+    public void Update_RightArrow_MovesTheCellCursor()
+    {
+        var (next, _) = Grid(column: 0).Update(Key(ConsoleKey.RightArrow));
+        Assert.Equal(1, ((Table)next).SelectedColumn);
+    }
+
+    [Fact]
+    public void Update_KeyThatMovesNothing_ReturnsTheSameInstance()
+    {
+        var table = Grid(selected: 0, column: 0);
+        Assert.Same(table, table.Update(Key(ConsoleKey.UpArrow)).Next);
+        Assert.Same(table, table.Update(Key(ConsoleKey.Tab)).Next);
+        Assert.Same(table, table.Update(Key(ConsoleKey.Enter)).Next);
+        Assert.Same(table, table.Update(Key(ConsoleKey.PageDown)).Next); // no viewport known
+    }
+
+    [Fact]
+    public void Update_WithoutACellCursor_LeavesColumnsAlone()
+    {
+        // SelectedColumn -1 means "draw no cursor cell"; moving sideways must not turn one on.
+        var table = Grid(selected: 1, column: -1);
+        Assert.Same(table, table.Update(Key(ConsoleKey.RightArrow)).Next);
+        Assert.Same(table, table.Update(Key(ConsoleKey.End)).Next);
+
+        var down = (Table)table.Update(Key(ConsoleKey.DownArrow)).Next;
+        Assert.Equal((2, -1), (down.SelectedIndex, down.SelectedColumn));
+    }
+
+    [Fact]
+    public void Update_WithNothingSelected_FirstVerticalKeySelectsTheFirstRow()
+    {
+        var none = Grid(selected: -1);
+        Assert.Equal(0, ((Table)none.Update(Key(ConsoleKey.DownArrow)).Next).SelectedIndex);
+        Assert.Equal(0, ((Table)none.Update(Key(ConsoleKey.UpArrow)).Next).SelectedIndex);
+    }
+
+    [Fact]
+    public void Update_EmptyTable_ReturnsTheSameInstance()
+    {
+        var table = new Table([new TableColumn("A", 4)], []);
+        Assert.Same(table, table.Update(Key(ConsoleKey.DownArrow)).Next);
+        Assert.Same(table, table.Update(Key(ConsoleKey.RightArrow)).Next);
+    }
 }

@@ -272,4 +272,45 @@ public class RegionReporterTests
         terminal.EnqueueKey(new KeyMsg(ConsoleKey.Q, 'q'));
         await run;
     }
+
+    // ── Table: opt-in, like List ──────────────────────────────────────────────
+
+    private static IWidget WithTable(string? key) =>
+        new Container(Axis.Vertical,
+        [
+            new TextBlock("title") { Height = SizeConstraint.Fixed(2) },
+            new Table([new TableColumn("A", 6)], [["x"], ["y"]]) { FocusKey = key },
+        ]);
+
+    [Fact]
+    public void KeyedTable_ReportsItsRegion_HeaderRowIncluded()
+    {
+        var posted = Report(new RegionReporter(), WithTable("grid"), width: 30, height: 10);
+
+        // The grid's visible rows are Height - 1, which an app feeds to TableState.WithViewport.
+        var grid = Assert.Single(posted);
+        Assert.Equal(new RegionChangedMsg("grid", new Region(0, 2, 30, 8)), grid);
+    }
+
+    [Fact]
+    public void KeylessTable_ReportsNothing_AndIsNotInTheFocusOrder()
+    {
+        var reporter = new RegionReporter();
+        var root = WithTable(null);
+        var posted = new List<IMsg>();
+        reporter.Report(root, LayoutEngine.Resolve(root, 30, 10), posted.Add);
+
+        Assert.Empty(posted.OfType<RegionChangedMsg>());
+        Assert.DoesNotContain(posted.OfType<FocusOrderMsg>(), m => m.Keys.Count > 0);
+    }
+
+    [Fact]
+    public void KeyedTable_RegionFeedsTableState()
+    {
+        var grid = Assert.Single(Report(new RegionReporter(), WithTable("grid"), width: 30, height: 10));
+        var state = new TableState(rowCount: 50, columnCount: 3).WithViewport(grid.Region.Height - 1, grid.Region.Width);
+
+        Assert.Equal(7, state.ViewportHeight);
+        Assert.Equal(30, state.ViewportWidth);
+    }
 }

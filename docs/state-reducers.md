@@ -183,14 +183,19 @@ sealed record Model(TableState Grid, TableColumn[] Columns, string[][] Rows) : I
 {
     public Step Update(IMsg msg) => msg switch
     {
-        WindowResizeMsg r => (this with { Grid = Grid.WithViewport(r.Height - Chrome, r.Width) }, null),
-        KeyMsg k          => (this with { Grid = Grid.HandleKey(k) }, null),
-        _                 => (this, null),
+        // The header row is part of the region, so the rows on screen are one fewer.
+        RegionChangedMsg { FocusKey: "grid" } r => (this with { Grid = Grid.WithViewport(r.Region.Height - 1, r.Region.Width) }, null),
+        KeyMsg k                                 => (this with { Grid = Grid.HandleKey(k) }, null),
+        _                                        => (this, null),
     };
 
-    public IWidget View() => new Table(Columns, Rows, Grid);
+    public IWidget View() => new Table(Columns, Rows, Grid) { FocusKey = "grid" };
 }
 ```
+
+The `FocusKey` is what makes the framework send the table's `RegionChangedMsg`, so the
+viewport comes from layout rather than from the window size less whatever chrome surrounds the
+grid. Without a key the table is not a focus target and behaves as before.
 
 Up, Down, PageUp and PageDown move the row; Left and Right move the column; Home and End
 jump to the first and last column, Ctrl+Home and Ctrl+End to the first and last row. Tab is

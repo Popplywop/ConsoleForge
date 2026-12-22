@@ -84,7 +84,8 @@ internal static class RenderPrograms
                    from scroll in Gen.Choose(0, 3)
                    from separator in OneIn(3)
                    from look in Look()
-                   select (Node)new Grid([.. widths], [.. cells], selected, selectedColumn, offset, scroll, separator, look);
+                   from focused in OneIn(3)
+                   select (Node)new Grid([.. widths], [.. cells], selected, selectedColumn, offset, scroll, separator, look, focused);
         var input = from value in TextOf(8)
                     from cursor in Gen.Choose(0, 12)
                     from selects in OneIn(2)
@@ -238,6 +239,7 @@ internal static class RenderPrograms
                        .. Lower(g.ColumnOffset).Select(x => g with { ColumnOffset = x }),
                        .. Lower(g.Scroll).Select(x => g with { Scroll = x }),
                        .. (g.Separator ? [g with { Separator = false }] : Array.Empty<Node>()),
+                       .. (g.Focused ? [g with { Focused = false }] : Array.Empty<Node>()),
                        .. Lower(g.Look).Select(l => g with { Look = l })],
             Press b => [.. Shorter(b.Label).Select(l => b with { Label = l }),
                          .. Lower(b.Look).Select(l => b with { Look = l }),

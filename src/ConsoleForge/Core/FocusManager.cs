@@ -115,7 +115,9 @@ public static class FocusManager
     /// When multiple widgets overlap (e.g. inside a ZStack), the last one
     /// in depth-first order wins (topmost layer) — unless a layer above covers the
     /// point, as a <see cref="Widgets.Modal"/> covers its dialog box (and with a backdrop,
-    /// everything): then nothing beneath it can be hit.
+    /// everything): then nothing beneath it can be hit. A focusable whose
+    /// <see cref="IFocusable.FocusKey"/> is null is never returned — it is not a focus
+    /// target, and the search carries on beneath it.
     /// </summary>
     public static IFocusable? FindFocusableAt(
         IWidget root, ResolvedLayout layout, int col, int row)
@@ -153,7 +155,10 @@ public static class FocusManager
             if (hit is not null) return hit;
         }
 
-        if (widget is IFocusable f && Contains(layout.GetVisibleRegion(f), col, row))
+        // A keyless focusable is no focus target (see CollectFocusKeys): returning it would
+        // end the search, and App ignores a hit without a key, so it would swallow the click
+        // meant for a keyed widget beneath it.
+        if (widget is IFocusable { FocusKey: not null } f && Contains(layout.GetVisibleRegion(f), col, row))
             return f;
 
         if (widget is IPointerOpaque opaque && layout.GetVisibleRegion(widget) is { } region

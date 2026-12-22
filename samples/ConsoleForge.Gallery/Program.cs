@@ -391,11 +391,10 @@ record GalleryModel(
                     return (next is { } n ? this with { TextAreaPage = n } : this, cmd);
                 }
 
-            // The wide table's room: the window less the sidebar and the page's border. A column
-            // of slack is harmless — Table.Render shows the selected column in full whatever
-            // the state believes.
-            case WindowResizeMsg r:
-                return (this with { WideGrid = Grid.WithViewport(WideViewportRows, r.Width - WideChrome) }, null);
+            // The wide table's room, from layout: its region less the header row. It is keyed,
+            // so the framework reports where it ended up — no sum of window size and chrome.
+            case RegionChangedMsg { FocusKey: WideTableKey } r:
+                return (this with { WideGrid = Grid.WithViewport(r.Region.Height - 1, r.Region.Width) }, null);
 
             // ── Tick ──────────────────────────────────────────────────────
             case SpinnerTickMsg { Key: "spinner" }:
@@ -1034,6 +1033,8 @@ record GalleryModel(
             var wide = new Table(WideColumns, WideRows, Grid, headerStyle: Heading)
             {
                 Separator = '│',
+                FocusKey = WideTableKey,
+                HasFocus = FocusIndex == 1,
             };
             var (wideRow, wideCol) = Grid.SelectedCell;
             var tableWide = Section(
@@ -1302,9 +1303,9 @@ record GalleryModel(
     ];
 
     // The wide table: 20 columns of 10, 30 rows. The state is told the widths and the rows
-    // in view; the width of the region it learns from WindowResizeMsg.
+    // in view at first; the size of the region it learns from the table's RegionChangedMsg.
     private const int WideViewportRows = 6;
-    private const int WideChrome = 22 + 2; // sidebar, the page's two border columns
+    private const string WideTableKey = "wide-table";
     private static readonly IReadOnlyList<TableColumn> WideColumns =
         [.. Enumerable.Range(0, 20).Select(c => new TableColumn($"Col {c}", 10))];
     private static readonly IReadOnlyList<IReadOnlyList<string>> WideRows =
