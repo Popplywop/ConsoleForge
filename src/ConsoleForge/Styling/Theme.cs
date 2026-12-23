@@ -38,7 +38,7 @@ public sealed record Theme
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FF9E3B")).Foreground(Color.FromHex("#1C1C1C")).Bold(true),
         cursorLineStyle:        Style.Default.Background(Color.FromHex("#262626")),
         selectedRowStyle:       Style.Default.Background(Color.FromHex("#2E3B52")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#2A2A2A")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#2F2F2F")),
         selectedCellStyle:      Style.Default.Background(Color.FromHex("#455B80")).Bold(true));
 
     /// <summary>
@@ -60,13 +60,13 @@ public sealed record Theme
             ["error"]     = Style.Default.Foreground(Color.FromHex("#CC0000")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#999999")),
         },
-        selectionStyle:         Style.Default.Background(Color.FromHex("#C0D4F2")),
+        selectionStyle:         Style.Default.Background(Color.FromHex("#B2CAEF")),
         searchMatchStyle:       Style.Default.Background(Color.FromHex("#FFE680")).Foreground(Color.FromHex("#1C1C1C")),
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FFB347")).Foreground(Color.FromHex("#1C1C1C")).Bold(true),
         cursorLineStyle:        Style.Default.Background(Color.FromHex("#E4E4E4")),
-        selectedRowStyle:       Style.Default.Background(Color.FromHex("#D5E2F5")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#E2E2E2")),
-        selectedCellStyle:      Style.Default.Background(Color.FromHex("#B8D0F0")).Bold(true));
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#C1D4F0")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#DBDBDB")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#A7C5EC")).Bold(true));
 
     /// <summary>
     /// Follows the terminal: the <see cref="Dark"/> palette's colours on a dark background and
@@ -93,13 +93,13 @@ public sealed record Theme
             ["error"]     = Style.Default.Foreground(AdaptiveHex("#CC0000", "#FF6B6B")),
             ["muted"]     = Style.Default.Foreground(AdaptiveHex("#999999", "#6B6B6B")),
         },
-        selectionStyle:         Style.Default.Background(AdaptiveHex("#C0D4F2", "#3A4D70")),
+        selectionStyle:         Style.Default.Background(AdaptiveHex("#B2CAEF", "#3A4D70")),
         searchMatchStyle:       Style.Default.Background(AdaptiveHex("#FFE680", "#E5C07B")).Foreground(AdaptiveHex("#1C1C1C", "#1C1C1C")),
         currentSearchMatchStyle:Style.Default.Background(AdaptiveHex("#FFB347", "#FF9E3B")).Foreground(AdaptiveHex("#1C1C1C", "#1C1C1C")).Bold(true),
         cursorLineStyle:        Style.Default.Background(AdaptiveHex("#E4E4E4", "#262626")),
-        selectedRowStyle:       Style.Default.Background(AdaptiveHex("#D5E2F5", "#2E3B52")),
-        selectedRowInactiveStyle:Style.Default.Background(AdaptiveHex("#E2E2E2", "#2A2A2A")),
-        selectedCellStyle:      Style.Default.Background(AdaptiveHex("#B8D0F0", "#455B80")).Bold(true));
+        selectedRowStyle:       Style.Default.Background(AdaptiveHex("#C1D4F0", "#2E3B52")),
+        selectedRowInactiveStyle:Style.Default.Background(AdaptiveHex("#DBDBDB", "#2F2F2F")),
+        selectedCellStyle:      Style.Default.Background(AdaptiveHex("#A7C5EC", "#455B80")).Bold(true));
 
     private static IColor AdaptiveHex(string light, string dark) =>
         Color.Adaptive(Color.FromHex(light), Color.FromHex(dark));
@@ -128,7 +128,7 @@ public sealed record Theme
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FFB86C")).Foreground(Color.FromHex("#282A36")).Bold(true),
         cursorLineStyle:        Style.Default.Background(Color.FromHex("#2F3142")),
         selectedRowStyle:       Style.Default.Background(Color.FromHex("#3B3E52")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#303242")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#36384A")),
         selectedCellStyle:      Style.Default.Background(Color.FromHex("#565A78")).Bold(true));
 
     /// <summary>
@@ -153,9 +153,9 @@ public sealed record Theme
         selectionStyle:         Style.Default.Background(Color.FromHex("#434C5E")),
         searchMatchStyle:       Style.Default.Background(Color.FromHex("#EBCB8B")).Foreground(Color.FromHex("#2E3440")),
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#D08770")).Foreground(Color.FromHex("#2E3440")).Bold(true),
-        cursorLineStyle:        Style.Default.Background(Color.FromHex("#343B49")),
-        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3B4252")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#353C4A")),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#323947")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3E4657")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#373F4D")),
         selectedCellStyle:      Style.Default.Background(Color.FromHex("#4C566A")).Bold(true));
 
     /// <summary>
@@ -180,9 +180,9 @@ public sealed record Theme
         selectionStyle:         Style.Default.Background(Color.FromHex("#54533F")),
         searchMatchStyle:       Style.Default.Background(Color.FromHex("#E6DB74")).Foreground(Color.FromHex("#272822")),
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FD971F")).Foreground(Color.FromHex("#272822")).Bold(true),
-        cursorLineStyle:        Style.Default.Background(Color.FromHex("#323329")),
-        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3E3D32")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#313228")),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#2F3027")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#414034")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#37382D")),
         selectedCellStyle:      Style.Default.Background(Color.FromHex("#66654F")).Bold(true));
 
     /// <summary>
@@ -204,13 +204,13 @@ public sealed record Theme
             ["error"]     = Style.Default.Foreground(Color.FromHex("#F7768E")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#565F89")),
         },
-        selectionStyle:         Style.Default.Background(Color.FromHex("#283457")),
+        selectionStyle:         Style.Default.Background(Color.FromHex("#2E3C64")),
         searchMatchStyle:       Style.Default.Background(Color.FromHex("#E0AF68")).Foreground(Color.FromHex("#1A1B26")),
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FF9E64")).Foreground(Color.FromHex("#1A1B26")).Bold(true),
         cursorLineStyle:        Style.Default.Background(Color.FromHex("#1F2335")),
-        selectedRowStyle:       Style.Default.Background(Color.FromHex("#292E42")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#1F2335")),
-        selectedCellStyle:      Style.Default.Background(Color.FromHex("#364A82")).Bold(true));
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#2F344B")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#262B3F")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#304273")).Bold(true));
 
     /// <summary>
     /// All built-in themes in declaration order. Useful for cycling.

@@ -97,6 +97,12 @@ background and leaves each character's own foreground alone.
 | `SelectedRowInactiveStyle` | the same, when the widget has a `FocusKey` and no focus | an inactive window |
 | `SelectedCellStyle` | a `Table`'s cell cursor, a step brighter than the row | `Visual` |
 
+In the built-in themes the row backgrounds form a ladder, each a visible step further from the
+page: the cursor line, an unfocused widget's row, a focused one's, a table's cell; the selection
+stands apart from a focused row, and the text keeps a 4.5:1 contrast on all of them. A test holds
+every built-in theme to that, so a theme of your own can borrow its floors (`ThemeTests` in the
+repository).
+
 Search matches are plain data the model passes in; the area never searches:
 
 ```csharp

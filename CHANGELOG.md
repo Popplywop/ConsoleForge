@@ -38,6 +38,15 @@ marked **Breaking**.
   The first Down, Up or Home from -1 marks row 0, Enter on a list with no row does nothing, and
   moving up past the top still stops on row 0. `CommandPaletteState.Selected` is null with no row.
   `List.ComputeScrollOffset` and `TextArea.ComputeScrollRow` leave the offset alone for -1.
+- The built-in themes' row backgrounds are retuned into a ladder (look only): cursor line, an unfocused
+  widget's row, a focused one's, a table's cell, each a visible step further from the page, and the
+  selection apart from the focused row. In 0.11.0 Dark's inactive row (`#2A2A2A`) was all but the cursor
+  line (`#262626`), Tokyo Night's was identical to it, Monokai's was fainter, and Light's three rows were
+  within a hair of each other. Changed: Dark and Adaptive (dark) inactive row; Light and Adaptive
+  (light) inactive row, row, cell and selection; Dracula inactive row; Nord cursor line, inactive row and
+  row; Monokai cursor line, inactive row and row; Tokyo Night inactive row, row, cell and selection. A
+  test holds every built-in theme, both sides of Adaptive, to minimum contrast steps and the text to
+  4.5:1 on each, so a new theme cannot regress.
 
 ## [0.11.0]
 
