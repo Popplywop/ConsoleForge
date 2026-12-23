@@ -12,6 +12,7 @@ public class TextAreaStyledBenchmarks
     private TextArea _styled = null!;
     private TextArea _styledSelected = null!;
     private TextArea _highlighted = null!;
+    private TextArea _marked = null!;
     private readonly Renderer _renderer = new();
 
     [GlobalSetup]
@@ -38,6 +39,17 @@ public class TextAreaStyledBenchmarks
         // Every "col" a match, the first of them current, over a selection and the cursor line.
         var matches = Enumerable.Range(0, lines.Length).Select(i => new TextHighlight(i, 11, 15 + i.ToString().Length)).ToArray();
         _highlighted = _styledSelected with { Highlights = matches, CurrentHighlight = 4, HighlightCursorLine = true };
+
+        // The same, with a mark under part of every line and one to the edge on every other, as a
+        // debugger's statement and a diagnostic would draw.
+        var stopped = Style.Default.Background(Color.FromHex("#3D3410"));
+        var marks = new List<TextMark>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            marks.Add(new TextMark(i, 4, 10, stopped));
+            if (i % 2 == 1) marks.Add(new TextMark(i, 20, TextMark.ToEnd, stopped));
+        }
+        _marked = _highlighted with { Marks = marks };
     }
 
     private string Cold(IWidget root, Theme? theme = null)
@@ -65,4 +77,8 @@ public class TextAreaStyledBenchmarks
     /// <summary>Selection, a match on every line (one current) and the cursor line, under a theme.</summary>
     [Benchmark]
     public string SelectedWithMatchesAndCursorLine_Dark_Cold() => Cold(_highlighted, Theme.Dark);
+
+    /// <summary>As above, with marks under the matches on every line.</summary>
+    [Benchmark]
+    public string SelectedWithMatchesMarksAndCursorLine_Dark_Cold() => Cold(_marked, Theme.Dark);
 }
