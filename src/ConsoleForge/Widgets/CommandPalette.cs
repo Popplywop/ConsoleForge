@@ -136,7 +136,7 @@ public sealed record CommandPalette : IWidget, IMeasurable
             int keyWidth = entry.Key.Length > 0 ? TextUtils.VisualWidth(entry.Key) : 0;
             // The key keeps its column; a description too long for the rest is cut.
             int keyCol = region.Col + region.Width - keyWidth - 1;
-            int descWidth = Math.Max(0, (keyWidth > 0 ? keyCol - 2 : region.Width - 1) - (region.Col + 1));
+            int descWidth = Math.Max(0, (keyWidth > 0 ? keyCol - 2 : region.Col + region.Width - 1) - (region.Col + 1));
             ctx.Write(region.Col + 1, row, TextUtils.TruncateToWidth(entry.Description, descWidth), style);
             if (keyWidth > 0 && keyCol > region.Col + 1)
                 ctx.Write(keyCol, row, entry.Key, index == State.Selection.SelectedIndex ? style : dimStyle);
