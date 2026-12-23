@@ -193,8 +193,8 @@ public class TreeTests
         var focused = Draw(new Tree(Sample, state) { FocusKey = "t", HasFocus = true }, 14, 3);
         var keyless = Draw(new Tree(Sample, state), 14, 3); // no focus to lack: full strength
 
-        var inactive = CellColor.FromRgb(0x2A, 0x2A, 0x2A);
-        var active = CellColor.FromRgb(0x2E, 0x3B, 0x52);
+        var inactive = HighlightTestKit.RowInactive;
+        var active = HighlightTestKit.Row;
         Assert.NotEqual(inactive, plain[0, 5].Style.Background);
         Assert.False(plain[1, 5].Style.Attributes.HasFlag(CellAttributes.Inverse));
         Assert.Equal(inactive, plain[1, 5].Style.Background);

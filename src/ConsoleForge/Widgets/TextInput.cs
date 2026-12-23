@@ -181,7 +181,7 @@ public sealed record TextInput : IFocusable
             int x = textCol - scroll;
             var text = shown;
             if (start > 0) clip.Write(x, region.Row, text[..start], effectiveStyle);
-            clip.Write(x + before, region.Row, text[start..end], StyledWriter.Lay(HighlightStyles.Selection(ctx), effectiveStyle));
+            clip.Write(x + before, region.Row, text[start..end], StyledWriter.Lay(ctx.Theme.ResolveSelection(ctx.ColorProfile), effectiveStyle));
             if (end < text.Length) clip.Write(x + before + inside, region.Row, text[end..], effectiveStyle);
         }
         else if (scroll == 0)

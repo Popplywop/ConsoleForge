@@ -9,6 +9,45 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `Style` reads back its attributes: `IsBold`, `IsFaint`, `IsItalic`, `IsUnderline`, `UnderlineKind`,
+  `IsStrikethrough`, `IsBlink` and `IsReverse`, beside the existing `Fg` and `Bg`, so a test can check a
+  highlight without parsing SGR codes (found building Kiln, a SQL IDE, whose tests did).
+- `Theme.ResolveSelection`, `ResolveSearchMatch`, `ResolveCurrentSearchMatch`, `ResolveCursorLine`,
+  `ResolveSelectedRow(active, profile)` and `ResolveSelectedCell(active, profile)`: a highlight style as
+  a widget draws it at a `ColorProfile`, with the fallback below 256 colours, for an app that draws its
+  own rows. The built-in widgets call them, replacing the internal helper, so there is one copy of the
+  rule. `IRenderContext.Theme` and `ColorProfile` are the arguments.
+- `TextArea.Marks`: ranges drawn in a style the model chooses (`TextMark(Row, StartCol, EndCol, Style)`,
+  with `TextMark.ToEnd` and `TextMark.Line(row, style)` to fill to the right edge), Vim's `matchaddpos`
+  with a group, for a debugger's current statement over several lines (found building Kiln, a SQL
+  IDE). Ordered and found by binary search as `Highlights` are; drawn under the matches and the
+  selection and over the cursor line, with or without focus. `Theme.ResolveMark` is how a mark is drawn
+  below 256 colours: a background with no foreground becomes reverse video. A frame with a mark on each
+  of three visible rows out of 100,000 reads 47 marks and allocates 216 bytes (`AllocationBudgetTests`).
+- `ListState.HasSelection`: a row is selected (the list is not empty and `SelectedIndex` is not -1).
+
+### Changed
+
+- **Breaking:** `SelectedIndex = -1` means "no row marked" in `List`, `ListState` and `TableState`,
+  as it already did in `Table`. Now that an unset `List.SelectedItemStyle` means the theme's row there
+  was no other way to show a list with nothing chosen (found building Kiln, a SQL IDE). A negative
+  index used to clamp to 0 in `new List(items, selectedIndex)`, `new ListState(count, selectedIndex)`
+  and `TableState`, so code that passed -1 and got row 0 now gets no row; pass 0 for the old look.
+  The first Down, Up or Home from -1 marks row 0, Enter on a list with no row does nothing, and
+  moving up past the top still stops on row 0. `CommandPaletteState.Selected` is null with no row.
+  `List.ComputeScrollOffset` and `TextArea.ComputeScrollRow` leave the offset alone for -1.
+- The built-in themes' row backgrounds are retuned into a ladder (look only): cursor line, an unfocused
+  widget's row, a focused one's, a table's cell, each a visible step further from the page, and the
+  selection apart from the focused row. In 0.11.0 Dark's inactive row (`#2A2A2A`) was all but the cursor
+  line (`#262626`), Tokyo Night's was identical to it, Monokai's was fainter, and Light's three rows were
+  within a hair of each other. Changed: Dark and Adaptive (dark) inactive row; Light and Adaptive
+  (light) inactive row, row, cell and selection; Dracula inactive row; Nord cursor line, inactive row and
+  row; Monokai cursor line, inactive row and row; Tokyo Night inactive row, row, cell and selection. A
+  test holds every built-in theme, both sides of Adaptive, to minimum contrast steps and the text to
+  4.5:1 on each, so a new theme cannot regress.
+
 ## [0.11.0]
 
 ### Added

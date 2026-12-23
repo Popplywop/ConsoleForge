@@ -154,7 +154,7 @@ public sealed record Tree : IFocusable
         // taken as before, as the whole look of the row.
         bool themed = SelectedItemStyle.IsEmpty;
         var selectedStyle = themed
-            ? HighlightStyles.Row(ctx, HasFocus || FocusKey is null).Inherit(baseStyle)
+            ? ctx.Theme.ResolveSelectedRow(HasFocus || FocusKey is null, ctx.ColorProfile).Inherit(baseStyle)
             : HasFocus
                 ? SelectedItemStyle.Inherit(ctx.Theme.FocusedStyle)
                 : SelectedItemStyle.Inherit(ctx.Theme.BaseStyle);

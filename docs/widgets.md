@@ -97,6 +97,12 @@ background and leaves each character's own foreground alone.
 | `SelectedRowInactiveStyle` | the same, when the widget has a `FocusKey` and no focus | an inactive window |
 | `SelectedCellStyle` | a `Table`'s cell cursor, a step brighter than the row | `Visual` |
 
+In the built-in themes the row backgrounds form a ladder, each a visible step further from the
+page: the cursor line, an unfocused widget's row, a focused one's, a table's cell; the selection
+stands apart from a focused row, and the text keeps a 4.5:1 contrast on all of them. A test holds
+every built-in theme to that, so a theme of your own can borrow its floors (`ThemeTests` in the
+repository).
+
 Search matches are plain data the model passes in; the area never searches:
 
 ```csharp
@@ -109,7 +115,7 @@ new TextArea(state) {
 
 `Highlights` must be ordered by row and then column and must not overlap, as a search leaves
 them: the area binary-searches for the visible ones. Order of precedence, highest first: the
-selection, the current match, a match, the cursor line, the syntax colours. A match sets a
+selection, the current match, a match, a mark (below), the cursor line, the syntax colours. A match sets a
 foreground as well as a background (dark on yellow in the built-in themes), because syntax
 colours are often yellow and a match that cannot be read is worse than one that loses its colour;
 the selection keeps the foreground. A match shows whether or not the area has focus; the selection
@@ -123,6 +129,47 @@ reversed. A theme that sets none of these members (`Theme.Default`, a theme of y
 the reverse video the widgets always drew. `List.SelectedItemStyle`, `Table.SelectedRowStyle` and
 `SelectedCellStyle`, `Tree.SelectedItemStyle` and `CommandPalette.SelectedStyle` default to unset;
 left unset they use the theme, set they are used as given.
+
+### Marks
+
+`TextArea.Marks` draws ranges in a style the model chooses, as Vim's `matchaddpos` does with a
+highlight group: a debugger's current statement, a diagnostic, a changed hunk. A `TextMark` is
+`(Row, StartCol, EndCol, Style)`, half open like a selection; `TextMark.ToEnd` as the end (or
+`TextMark.Line(row, style)` for a whole line) runs on past the text to the right edge, as the
+cursor line does. A statement over several lines is a mark per line:
+
+```csharp
+new TextArea(state) {
+    Marks = [
+        new TextMark(4, 8, TextMark.ToEnd, stopped),   // from column 8 of line 4
+        TextMark.Line(5, stopped),
+        new TextMark(6, 0, 12, stopped),               // to column 12 of line 6
+    ],
+}
+```
+
+The contract is the one `Highlights` has: ordered by row then column, not overlapping one
+another, found by binary search, and clipped to the line. Marks may overlap the matches and the
+selection, which draw over them, and they draw with or without focus. The style is laid over the
+text's, so a mark that sets only a background keeps the syntax colours. Under 256 colours a
+background alone may not show (a subtle one quantises to the page's black), so a mark with a
+background and no foreground is drawn reverse video there, as the selection is, keeping its other
+attributes; a mark that sets a foreground too keeps both under 16 colours, and with no colour at all
+any background becomes reverse video. `Theme.ResolveMark(style, profile)` is that rule.
+
+### Highlights in your own rows
+
+An app that draws its own rows gets the same styles, fallback included, from the theme: the
+widgets call these methods too, so the two cannot drift. `IRenderContext` carries both arguments:
+
+```csharp
+public void Render(IRenderContext ctx)
+{
+    var row = ctx.Theme.ResolveSelectedRow(active: HasFocus, ctx.ColorProfile).Inherit(ctx.Theme.BaseStyle);
+    // also ResolveSelection, ResolveSearchMatch, ResolveCurrentSearchMatch, ResolveCursorLine,
+    // ResolveSelectedCell(active, profile)
+}
+```
 
 ### Password fields
 
@@ -192,6 +239,11 @@ thousand items cost what twenty cost:
 ```csharp
 new List(Items, selectedIndex: Rows.SelectedIndex, scrollOffset: Rows.ScrollOffset)
 ```
+
+A `SelectedIndex` of `-1` marks no row: every row draws in the list's `Style`, Enter does nothing,
+and the first Down (or Up, Home, a click) marks the first row. Since an unset `SelectedItemStyle`
+means the theme's row, this is how a list shows nothing chosen yet. `Table` has always taken `-1`
+the same way, and a `Tree`'s `SelectedId` takes `null`.
 
 > [!NOTE]
 > `ConsoleForge.Widgets.List` collides with `System.Collections.Generic.List<T>`, which
@@ -517,6 +569,11 @@ underline: `UnsetUnderline` clears both, and `Inherit` copies both. Styles other
 sent as `SGR 4:n` at `ColorProfile.Ansi256` and `TrueColor`, and as a plain underline below that.
 A terminal without support for them may draw a plain underline or none, or ignore the whole
 sequence, which also carries the text's colours and other attributes such as bold.
+
+A style reads back what it draws, so a test can check a highlight without parsing escape codes:
+`Fg` and `Bg` (null when unset), and `IsBold`, `IsFaint`, `IsItalic`, `IsUnderline` (with
+`UnderlineKind`), `IsStrikethrough`, `IsBlink` and `IsReverse`. Each attribute reads false both
+when unset and when switched off (`Bold(false)`), since the two draw alike.
 
 ### Light and dark terminals
 

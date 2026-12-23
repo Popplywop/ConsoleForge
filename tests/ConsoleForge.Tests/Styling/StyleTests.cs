@@ -299,4 +299,56 @@ public class StyleTests
         Assert.Contains("255;0;0", red);
         Assert.Contains("0;0;255", blue);
     }
+
+    // ── Attribute read-backs ──────────────────────────────────────────────────
+
+    [Fact]
+    public void Default_ReadsNoAttributes()
+    {
+        var s = Style.Default;
+        Assert.False(s.IsBold || s.IsFaint || s.IsItalic || s.IsUnderline || s.IsStrikethrough || s.IsBlink || s.IsReverse);
+        Assert.Null(s.UnderlineKind);
+    }
+
+    [Fact]
+    public void EachAttribute_ReadsBackWhatWasSet_AndNothingElse()
+    {
+        Assert.True(Style.Default.Bold().IsBold);
+        Assert.True(Style.Default.Faint().IsFaint);
+        Assert.True(Style.Default.Italic().IsItalic);
+        Assert.True(Style.Default.Underline().IsUnderline);
+        Assert.True(Style.Default.Strikethrough().IsStrikethrough);
+        Assert.True(Style.Default.Blink().IsBlink);
+        Assert.True(Style.Default.Reverse().IsReverse);
+
+        var reverse = Style.Default.Reverse();
+        Assert.False(reverse.IsBold || reverse.IsFaint || reverse.IsItalic || reverse.IsUnderline || reverse.IsStrikethrough || reverse.IsBlink);
+    }
+
+    [Fact]
+    public void SwitchedOff_ReadsFalse_LikeUnset()
+    {
+        Assert.False(Style.Default.Bold().Bold(false).IsBold);
+        Assert.False(Style.Default.Reverse(false).IsReverse);
+        Assert.False(Style.Default.Underline(UnderlineStyle.Curly).Underline(false).IsUnderline);
+        Assert.False(Style.Default.Bold().UnsetBold().IsBold);
+    }
+
+    [Fact]
+    public void UnderlineKind_ReadsTheKind()
+    {
+        Assert.Equal(UnderlineStyle.Single, Style.Default.Underline().UnderlineKind);
+        Assert.Equal(UnderlineStyle.Curly, Style.Default.Underline(UnderlineStyle.Curly).UnderlineKind);
+        Assert.Equal(UnderlineStyle.Double, Style.Default.Underline(UnderlineStyle.Double).UnderlineKind);
+        Assert.Null(Style.Default.Underline(UnderlineStyle.Dashed).UnsetUnderline().UnderlineKind);
+    }
+
+    [Fact]
+    public void Attributes_ReadBackThroughInherit()
+    {
+        var child = Style.Default.Foreground(Color.Red).Inherit(Style.Default.Bold().Reverse());
+        Assert.True(child.IsBold);
+        Assert.True(child.IsReverse);
+        Assert.False(Style.Default.Bold(false).Inherit(Style.Default.Bold()).IsBold);
+    }
 }

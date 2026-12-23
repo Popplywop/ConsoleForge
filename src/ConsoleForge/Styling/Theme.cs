@@ -38,7 +38,7 @@ public sealed record Theme
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FF9E3B")).Foreground(Color.FromHex("#1C1C1C")).Bold(true),
         cursorLineStyle:        Style.Default.Background(Color.FromHex("#262626")),
         selectedRowStyle:       Style.Default.Background(Color.FromHex("#2E3B52")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#2A2A2A")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#2F2F2F")),
         selectedCellStyle:      Style.Default.Background(Color.FromHex("#455B80")).Bold(true));
 
     /// <summary>
@@ -60,13 +60,13 @@ public sealed record Theme
             ["error"]     = Style.Default.Foreground(Color.FromHex("#CC0000")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#999999")),
         },
-        selectionStyle:         Style.Default.Background(Color.FromHex("#C0D4F2")),
+        selectionStyle:         Style.Default.Background(Color.FromHex("#B2CAEF")),
         searchMatchStyle:       Style.Default.Background(Color.FromHex("#FFE680")).Foreground(Color.FromHex("#1C1C1C")),
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FFB347")).Foreground(Color.FromHex("#1C1C1C")).Bold(true),
         cursorLineStyle:        Style.Default.Background(Color.FromHex("#E4E4E4")),
-        selectedRowStyle:       Style.Default.Background(Color.FromHex("#D5E2F5")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#E2E2E2")),
-        selectedCellStyle:      Style.Default.Background(Color.FromHex("#B8D0F0")).Bold(true));
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#C1D4F0")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#DBDBDB")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#A7C5EC")).Bold(true));
 
     /// <summary>
     /// Follows the terminal: the <see cref="Dark"/> palette's colours on a dark background and
@@ -93,13 +93,13 @@ public sealed record Theme
             ["error"]     = Style.Default.Foreground(AdaptiveHex("#CC0000", "#FF6B6B")),
             ["muted"]     = Style.Default.Foreground(AdaptiveHex("#999999", "#6B6B6B")),
         },
-        selectionStyle:         Style.Default.Background(AdaptiveHex("#C0D4F2", "#3A4D70")),
+        selectionStyle:         Style.Default.Background(AdaptiveHex("#B2CAEF", "#3A4D70")),
         searchMatchStyle:       Style.Default.Background(AdaptiveHex("#FFE680", "#E5C07B")).Foreground(AdaptiveHex("#1C1C1C", "#1C1C1C")),
         currentSearchMatchStyle:Style.Default.Background(AdaptiveHex("#FFB347", "#FF9E3B")).Foreground(AdaptiveHex("#1C1C1C", "#1C1C1C")).Bold(true),
         cursorLineStyle:        Style.Default.Background(AdaptiveHex("#E4E4E4", "#262626")),
-        selectedRowStyle:       Style.Default.Background(AdaptiveHex("#D5E2F5", "#2E3B52")),
-        selectedRowInactiveStyle:Style.Default.Background(AdaptiveHex("#E2E2E2", "#2A2A2A")),
-        selectedCellStyle:      Style.Default.Background(AdaptiveHex("#B8D0F0", "#455B80")).Bold(true));
+        selectedRowStyle:       Style.Default.Background(AdaptiveHex("#C1D4F0", "#2E3B52")),
+        selectedRowInactiveStyle:Style.Default.Background(AdaptiveHex("#DBDBDB", "#2F2F2F")),
+        selectedCellStyle:      Style.Default.Background(AdaptiveHex("#A7C5EC", "#455B80")).Bold(true));
 
     private static IColor AdaptiveHex(string light, string dark) =>
         Color.Adaptive(Color.FromHex(light), Color.FromHex(dark));
@@ -128,7 +128,7 @@ public sealed record Theme
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FFB86C")).Foreground(Color.FromHex("#282A36")).Bold(true),
         cursorLineStyle:        Style.Default.Background(Color.FromHex("#2F3142")),
         selectedRowStyle:       Style.Default.Background(Color.FromHex("#3B3E52")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#303242")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#36384A")),
         selectedCellStyle:      Style.Default.Background(Color.FromHex("#565A78")).Bold(true));
 
     /// <summary>
@@ -153,9 +153,9 @@ public sealed record Theme
         selectionStyle:         Style.Default.Background(Color.FromHex("#434C5E")),
         searchMatchStyle:       Style.Default.Background(Color.FromHex("#EBCB8B")).Foreground(Color.FromHex("#2E3440")),
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#D08770")).Foreground(Color.FromHex("#2E3440")).Bold(true),
-        cursorLineStyle:        Style.Default.Background(Color.FromHex("#343B49")),
-        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3B4252")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#353C4A")),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#323947")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3E4657")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#373F4D")),
         selectedCellStyle:      Style.Default.Background(Color.FromHex("#4C566A")).Bold(true));
 
     /// <summary>
@@ -180,9 +180,9 @@ public sealed record Theme
         selectionStyle:         Style.Default.Background(Color.FromHex("#54533F")),
         searchMatchStyle:       Style.Default.Background(Color.FromHex("#E6DB74")).Foreground(Color.FromHex("#272822")),
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FD971F")).Foreground(Color.FromHex("#272822")).Bold(true),
-        cursorLineStyle:        Style.Default.Background(Color.FromHex("#323329")),
-        selectedRowStyle:       Style.Default.Background(Color.FromHex("#3E3D32")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#313228")),
+        cursorLineStyle:        Style.Default.Background(Color.FromHex("#2F3027")),
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#414034")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#37382D")),
         selectedCellStyle:      Style.Default.Background(Color.FromHex("#66654F")).Bold(true));
 
     /// <summary>
@@ -204,13 +204,13 @@ public sealed record Theme
             ["error"]     = Style.Default.Foreground(Color.FromHex("#F7768E")),
             ["muted"]     = Style.Default.Foreground(Color.FromHex("#565F89")),
         },
-        selectionStyle:         Style.Default.Background(Color.FromHex("#283457")),
+        selectionStyle:         Style.Default.Background(Color.FromHex("#2E3C64")),
         searchMatchStyle:       Style.Default.Background(Color.FromHex("#E0AF68")).Foreground(Color.FromHex("#1A1B26")),
         currentSearchMatchStyle:Style.Default.Background(Color.FromHex("#FF9E64")).Foreground(Color.FromHex("#1A1B26")).Bold(true),
         cursorLineStyle:        Style.Default.Background(Color.FromHex("#1F2335")),
-        selectedRowStyle:       Style.Default.Background(Color.FromHex("#292E42")),
-        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#1F2335")),
-        selectedCellStyle:      Style.Default.Background(Color.FromHex("#364A82")).Bold(true));
+        selectedRowStyle:       Style.Default.Background(Color.FromHex("#2F344B")),
+        selectedRowInactiveStyle:Style.Default.Background(Color.FromHex("#262B3F")),
+        selectedCellStyle:      Style.Default.Background(Color.FromHex("#304273")).Bold(true));
 
     /// <summary>
     /// All built-in themes in declaration order. Useful for cycling.
@@ -336,6 +336,103 @@ public sealed record Theme
     /// that.
     /// </summary>
     public Style SelectedCellStyle { get; init; } = Style.Default.Reverse(false).Bold();
+
+    // ── Highlights as drawn ──────────────────────────────────────────────────────
+    //
+    // The members above are what the theme asks for; these are what a widget draws at a
+    // given colour profile. A subtle background (a muted grey-blue) quantised to the 16
+    // ANSI colours comes out as black, the colour of the page, or as a bright grey that
+    // hides the text; from 256 colours up the cube holds a close neighbour. So below 256
+    // colours each falls back to an attribute that stays visible. The built-in widgets
+    // call these, so an app drawing its own rows gets exactly what a List or TextArea does.
+
+    private static bool HasSubtleColors(ColorProfile profile) => profile >= ColorProfile.Ansi256;
+
+    private static Style Reverse => Style.Default.Reverse();
+
+    /// <summary>
+    /// The selection as drawn at <paramref name="profile"/>: <see cref="SelectionStyle"/>
+    /// from 256 colours up, reverse video below.
+    /// </summary>
+    /// <param name="profile">The terminal's colour profile, as <c>IRenderContext.ColorProfile</c> gives it.</param>
+    public Style ResolveSelection(ColorProfile profile) =>
+        HasSubtleColors(profile) ? SelectionStyle : Reverse;
+
+    /// <summary>
+    /// A search match as drawn at <paramref name="profile"/>: <see cref="SearchMatchStyle"/>
+    /// unless there is no colour at all, where it is underlined. The 16 ANSI colours hold a
+    /// yellow and a dark foreground that read well, so a match keeps its colours there.
+    /// </summary>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveSearchMatch(ColorProfile profile) =>
+        profile == ColorProfile.NoColor ? Style.Default.Underline() : SearchMatchStyle;
+
+    /// <summary>
+    /// The current search match as drawn at <paramref name="profile"/>:
+    /// <see cref="CurrentSearchMatchStyle"/> unless there is no colour at all, where it is
+    /// reverse video and bold.
+    /// </summary>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveCurrentSearchMatch(ColorProfile profile) =>
+        profile == ColorProfile.NoColor ? Reverse.Bold() : CurrentSearchMatchStyle;
+
+    /// <summary>
+    /// The cursor line as drawn at <paramref name="profile"/>: <see cref="CursorLineStyle"/>
+    /// from 256 colours up, underlined below (a whole reversed row would hide the text).
+    /// </summary>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveCursorLine(ColorProfile profile) =>
+        HasSubtleColors(profile) ? CursorLineStyle : Style.Default.Underline();
+
+    /// <summary>
+    /// The selected row of a list, table or tree as drawn at <paramref name="profile"/>:
+    /// <see cref="SelectedRowStyle"/> when <paramref name="active"/>,
+    /// <see cref="SelectedRowInactiveStyle"/> when not, and reverse video either way below
+    /// 256 colours.
+    /// </summary>
+    /// <param name="active">
+    /// Whether the widget has the focus. The built-in widgets pass true for a widget with no
+    /// focus key, since nothing else could have the focus.
+    /// </param>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveSelectedRow(bool active, ColorProfile profile) =>
+        !HasSubtleColors(profile) ? Reverse
+        : active ? SelectedRowStyle
+        : SelectedRowInactiveStyle;
+
+    /// <summary>
+    /// The current cell of a table, on a row drawn with <see cref="ResolveSelectedRow"/>, as
+    /// drawn at <paramref name="profile"/>: <see cref="SelectedCellStyle"/> when
+    /// <paramref name="active"/>. An inactive table's row is dim, so its cell takes the
+    /// active row's background instead: still a step above the row it sits on, but quieter
+    /// than a focused table's cell. Below 256 colours the row is reverse video, so the cell
+    /// switches that off and is bold.
+    /// </summary>
+    /// <param name="active">Whether the table has the focus.</param>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveSelectedCell(bool active, ColorProfile profile)
+    {
+        if (!HasSubtleColors(profile)) return Style.Default.Reverse(false).Bold();
+        return !active && SelectedRowStyle.Bg is { } bg ? SelectedCellStyle.Background(bg) : SelectedCellStyle;
+    }
+
+    /// <summary>
+    /// A style an app chose for a range, such as a <see cref="Widgets.TextMark"/>, as drawn at
+    /// <paramref name="profile"/>. From 256 colours up it is <paramref name="mark"/>
+    /// unchanged. Below, a style whose colours would not show — a background with no
+    /// foreground under the 16 ANSI colours, or any background with no colour at all — has
+    /// its background replaced by reverse video, as the selection's is; its other
+    /// attributes stay. A mark that sets a foreground with its background keeps both under
+    /// 16 colours, since the app chose a pair that reads.
+    /// </summary>
+    /// <param name="mark">The style to draw.</param>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public static Style ResolveMark(Style mark, ColorProfile profile)
+    {
+        if (HasSubtleColors(profile) || mark.Bg is null) return mark;
+        if (mark.Fg is not null && profile != ColorProfile.NoColor) return mark;
+        return mark.UnsetBackground().Reverse();
+    }
 
     /// <summary>
     /// Named style slots for custom or third-party widget types.

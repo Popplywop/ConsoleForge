@@ -37,6 +37,27 @@ public class RowHighlightTests
     }
 
     [Fact]
+    public void List_WithNoRow_DrawsNoHighlight_FocusedOrNot()
+    {
+        foreach (var focused in new[] { true, false })
+        {
+            var screen = Draw(Items(focused) with { SelectedIndex = -1 }, 8, 2);
+            Assert.Equal(Page, Bg(screen, 0, 1));
+            Assert.Equal(Page, Bg(screen, 1, 1));
+            Assert.False(Inverse(screen, 0, 1));
+        }
+        Assert.False(Inverse(Draw(Items() with { SelectedIndex = -1 }, 8, 2, profile: ColorProfile.Ansi), 0, 1));
+    }
+
+    [Fact]
+    public void Table_WithNoRow_DrawsNoHighlight()
+    {
+        var table = new Table([new TableColumn("A")], [["x"], ["y"]], selectedIndex: -1) { FocusKey = "t", HasFocus = true };
+        var screen = Draw(table, 6, 4);
+        for (int r = 0; r < 4; r++) Assert.NotEqual(Row, Bg(screen, r, 1));
+    }
+
+    [Fact]
     public void List_WithoutFocus_DrawsTheDimmerRow()
     {
         Assert.Equal(RowInactive, Bg(Draw(Items(focused: false), 8, 2), 0, 1));

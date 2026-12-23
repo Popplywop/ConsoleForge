@@ -136,7 +136,9 @@ await App.Run(model, theme: Theme.Dracula);
 A theme also carries Vim-style highlight backgrounds, `SelectionStyle`, `SearchMatchStyle`,
 `CurrentSearchMatchStyle`, `CursorLineStyle`, `SelectedRowStyle`, `SelectedRowInactiveStyle` and
 `SelectedCellStyle`, which keep each character's own colour; under 256 colours they fall back to
-reverse video. See [Widgets](docs/widgets.md#selection-matches-and-the-cursor-line).
+reverse video. `theme.ResolveSelectedRow(active, profile)` and its siblings return what a widget
+draws at a colour profile, for rows an app draws itself. See
+[Widgets](docs/widgets.md#selection-matches-and-the-cursor-line).
 
 `Theme.Adaptive` follows the terminal instead of painting a background; see [Light and dark terminals](#light-and-dark-terminals).
 

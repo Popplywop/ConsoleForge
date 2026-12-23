@@ -311,8 +311,9 @@ internal sealed record Input(string Value, int Cursor, int? Anchor = null, bool 
 /// <param name="Matches">0 none; otherwise a two-character search match every <c>Matches + 3</c> characters of every line.</param>
 /// <param name="Current">Index of the current match; out of range, as the model may leave it, marks none.</param>
 /// <param name="CursorLine">Tint the cursor's row.</param>
+/// <param name="Marks">0 none; otherwise a three-character mark from column <c>Marks - 1</c> of every line, and on odd lines a second one from five further on to the right edge.</param>
 internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool Highlight = false, int Gutter = 0, int Scroll = 0, int? End = null,
-    int Matches = 0, int Current = -1, bool CursorLine = false) : Node
+    int Matches = 0, int Current = -1, bool CursorLine = false, int Marks = 0) : Node
 {
     public override IWidget Build(IReadOnlyList<IWidget> panels)
     {
@@ -338,6 +339,7 @@ internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool
             Highlights = Matches > 0 ? Found(lines) : null,
             CurrentHighlight = Current,
             HighlightCursorLine = CursorLine,
+            Marks = Marks > 0 ? Marked(lines) : null,
             // Flex: only fixed rows in too small a container are a LayoutConstraintException.
             Height = SizeConstraint.Flex(1),
             // A key for a popup to hang off; the focus manager is not in play here.
@@ -355,8 +357,20 @@ internal sealed record Editor(string Value, int Cursor, int? Anchor = null, bool
         return found;
     }
 
+    // Ordered and not overlapping one another; they overlap the matches freely.
+    private List<TextMark> Marked(string[] lines)
+    {
+        var marks = new List<TextMark>();
+        for (int row = 0; row < lines.Length; row++)
+        {
+            marks.Add(new TextMark(row, Marks - 1, Marks + 2, Looks[(row + 1) % Looks.Length].Background(Color.FromHex("#303018"))));
+            if (row % 2 == 1) marks.Add(new TextMark(row, Marks + 7, TextMark.ToEnd, Style.Default.Background(Color.Blue)));
+        }
+        return marks;
+    }
+
     public override string ToString() =>
-        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")}, {Gutter}, {Scroll}, {(End is { } e ? e.ToString() : "null")}, {Matches}, {Current}, {Code.Bool(CursorLine)})";
+        $"new Editor({Code.String(Value)}, {Cursor}, {(Anchor is { } a ? a.ToString() : "null")}, {(Highlight ? "true" : "false")}, {Gutter}, {Scroll}, {(End is { } e ? e.ToString() : "null")}, {Matches}, {Current}, {Code.Bool(CursorLine)}, {Marks})";
 }
 
 /// <summary>A button, focused or not, whose padding past the label takes the base style.</summary>

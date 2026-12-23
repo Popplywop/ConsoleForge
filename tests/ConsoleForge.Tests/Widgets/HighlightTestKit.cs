@@ -8,16 +8,21 @@ namespace ConsoleForge.Tests.Widgets;
 /// <summary>Draws a widget through the real renderer and exposes the colours the theme's highlight styles come out as.</summary>
 internal static class HighlightTestKit
 {
-    // The Dark theme's highlight colours, as the screen reads them back.
-    public static readonly CellColor Selection = CellColor.FromRgb(0x3A, 0x4D, 0x70);
-    public static readonly CellColor Match = CellColor.FromRgb(0xE5, 0xC0, 0x7B);
-    public static readonly CellColor CurrentMatch = CellColor.FromRgb(0xFF, 0x9E, 0x3B);
-    public static readonly CellColor MatchText = CellColor.FromRgb(0x1C, 0x1C, 0x1C);
-    public static readonly CellColor CursorLine = CellColor.FromRgb(0x26, 0x26, 0x26);
-    public static readonly CellColor Row = CellColor.FromRgb(0x2E, 0x3B, 0x52);
-    public static readonly CellColor RowInactive = CellColor.FromRgb(0x2A, 0x2A, 0x2A);
-    public static readonly CellColor Cell = CellColor.FromRgb(0x45, 0x5B, 0x80);
-    public static readonly CellColor Page = CellColor.FromRgb(0x1C, 0x1C, 0x1C);
+    // The Dark theme's highlight colours, as the screen reads them back. Read from the theme,
+    // so retuning a colour does not mean editing every test that checks where it lands.
+    public static readonly CellColor Selection = Rgb(Theme.Dark.SelectionStyle.Bg);
+    public static readonly CellColor Match = Rgb(Theme.Dark.SearchMatchStyle.Bg);
+    public static readonly CellColor CurrentMatch = Rgb(Theme.Dark.CurrentSearchMatchStyle.Bg);
+    public static readonly CellColor MatchText = Rgb(Theme.Dark.SearchMatchStyle.Fg);
+    public static readonly CellColor CursorLine = Rgb(Theme.Dark.CursorLineStyle.Bg);
+    public static readonly CellColor Row = Rgb(Theme.Dark.SelectedRowStyle.Bg);
+    public static readonly CellColor RowInactive = Rgb(Theme.Dark.SelectedRowInactiveStyle.Bg);
+    public static readonly CellColor Cell = Rgb(Theme.Dark.SelectedCellStyle.Bg);
+    public static readonly CellColor Page = Rgb(Theme.Dark.BaseStyle.Bg);
+
+    private static CellColor Rgb(IColor? color) => color is TrueColor t
+        ? CellColor.FromRgb(t.R, t.G, t.B)
+        : throw new InvalidOperationException($"Expected a true colour, got {color}");
 
     public static ScreenSnapshot Draw(
         IWidget widget, int width, int height, Theme? theme = null, ColorProfile profile = ColorProfile.TrueColor)

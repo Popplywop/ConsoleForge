@@ -73,9 +73,16 @@ public sealed record ListState
     }
 
     /// <summary>
-    /// Highlighted row, always within <c>[0, Count - 1]</c>. Reads 0 for an empty list;
-    /// check <see cref="IsEmpty"/> before using it to index.
+    /// Highlighted row, within <c>[0, Count - 1]</c>, or -1 for no row (see
+    /// <see cref="HasSelection"/>). Reads 0 for an empty list unless set to -1; check
+    /// <see cref="HasSelection"/> before using it to index.
     /// </summary>
+    /// <remarks>
+    /// -1 (any negative value is read as -1) marks nothing: a list showing rows with none
+    /// chosen yet. It survives a change of count or viewport, and leaves the scroll where it
+    /// is. The first move — Down, Up, Home, a click or the wheel — selects a row, starting
+    /// from just above the first, so Down lands on row 0.
+    /// </remarks>
     public int SelectedIndex
     {
         get => _selectedIndex;
@@ -122,7 +129,7 @@ public sealed record ListState
     /// others, so no combination produces a broken state.
     /// </summary>
     /// <param name="count">Number of items. Negative is treated as empty.</param>
-    /// <param name="selectedIndex">Highlighted row; clamped into range.</param>
+    /// <param name="selectedIndex">Highlighted row; clamped into range. Negative selects no row (-1).</param>
     /// <param name="scrollOffset">First visible row; clamped, then adjusted to show the selection.</param>
     /// <param name="viewportHeight">Visible rows; 0 when unknown.</param>
     public ListState(int count, int selectedIndex = 0, int scrollOffset = 0, int viewportHeight = 0)
@@ -133,6 +140,12 @@ public sealed record ListState
 
     /// <summary>True when there is nothing to select.</summary>
     public bool IsEmpty => _count == 0;
+
+    /// <summary>
+    /// True when a row is selected: the list is not empty and <see cref="SelectedIndex"/> is
+    /// not -1. The guard before indexing the caller's items with it.
+    /// </summary>
+    public bool HasSelection => _count > 0 && _selectedIndex >= 0;
 
     /// <summary>
     /// The slice a view should draw: where to start in the caller's items, and how many
@@ -237,11 +250,15 @@ public sealed record ListState
 
     /// <summary>
     /// Select <paramref name="index"/>, clamped into range, scrolling it into view when
-    /// the viewport is known.
+    /// the viewport is known. Always selects a row: a negative index is the first row, not
+    /// none (set <see cref="SelectedIndex"/> to -1 for that).
     /// </summary>
     public ListState MoveTo(int index)
     {
-        var n = Normalize(_count, index, _scrollOffset, _viewportHeight);
+        // An empty list has no row to move to, whatever it held. A move past the top stops
+        // on the first row; only an explicit -1 means no row.
+        if (_count == 0) return this;
+        var n = Normalize(_count, Math.Max(0, index), _scrollOffset, _viewportHeight);
         return n.Selected == _selectedIndex && n.Scroll == _scrollOffset
             ? this
             : new ListState(_count, n.Selected, n.Scroll, _viewportHeight);
@@ -282,9 +299,10 @@ public sealed record ListState
         count = Math.Max(0, count);
         viewport = Math.Max(0, viewport);
 
-        // An empty list has no selectable row. SelectedIndex reads 0 there rather than
-        // -1, so arithmetic on it stays safe; IsEmpty is the guard before indexing.
-        selected = count == 0 ? 0 : Math.Clamp(selected, 0, count - 1);
+        // -1 is "no row" and is kept as it is, whatever the count. Otherwise an empty list
+        // has no selectable row: SelectedIndex reads 0 there rather than -1, so arithmetic
+        // on it stays safe; HasSelection is the guard before indexing.
+        selected = selected < 0 ? -1 : count == 0 ? 0 : Math.Clamp(selected, 0, count - 1);
 
         // Scroll ceiling. With a viewport, the last useful offset is count - viewport:
         // going further only buys blank rows under the final item. Without one, all we
@@ -304,11 +322,11 @@ public sealed record ListState
     /// <summary>
     /// Slide <paramref name="scroll"/> the minimum distance that brings
     /// <paramref name="selected"/> inside the window. Only expressible with a viewport;
-    /// with none the caller's offset stands.
+    /// with none, or no row selected (-1), the caller's offset stands.
     /// </summary>
     internal static int EnsureVisible(int selected, int scroll, int viewport)
     {
-        if (viewport <= 0) return scroll;
+        if (viewport <= 0 || selected < 0) return scroll;
         if (selected < scroll) return selected;                      // window below it — pull up
         if (selected >= scroll + viewport) return selected - viewport + 1;  // window above it — pull down
         return scroll;

@@ -37,7 +37,12 @@ public sealed record List : IFocusable
     // The list on screen, whichever property holds it.
     private int ItemCount => StyledItems?.Count ?? Items.Count;
     private string ItemText(int index) => StyledItems is { } styled ? styled[index].PlainText : Items[index];
-    /// <summary>Zero-based index of the currently highlighted item.</summary>
+    /// <summary>
+    /// Zero-based index of the currently highlighted item, or -1 for none: the list draws
+    /// every row in <see cref="Style"/>, Enter does nothing, and Down (or Up, Home) marks the
+    /// first row. Since an unset <see cref="SelectedItemStyle"/> means the theme's row, -1
+    /// is how a list shows nothing chosen.
+    /// </summary>
     public int SelectedIndex { get; init; }
     /// <summary>Visual style for unselected rows. Inherits theme base style when no properties set.</summary>
     public Style Style { get; init; } = Style.Default;
@@ -77,7 +82,7 @@ public sealed record List : IFocusable
     /// Positional constructor for inline usage.
     /// </summary>
     /// <param name="items">Display strings to show.</param>
-    /// <param name="selectedIndex">Initially highlighted row index (clamped).</param>
+    /// <param name="selectedIndex">Initially highlighted row index (clamped), or -1 (any negative) for none.</param>
     /// <param name="style">Optional style for unselected rows.</param>
     /// <param name="selectedItemStyle">Optional style for the highlighted row.</param>
     /// <param name="paddingLeft">
@@ -100,7 +105,7 @@ public sealed record List : IFocusable
         int scrollOffset = 0)
     {
         Items = items;
-        SelectedIndex = Math.Clamp(selectedIndex, 0, Math.Max(0, items.Count - 1));
+        SelectedIndex = selectedIndex < 0 ? -1 : Math.Clamp(selectedIndex, 0, Math.Max(0, items.Count - 1));
         if (style is not null) Style = style.Value;
         if (selectedItemStyle is not null) SelectedItemStyle = selectedItemStyle.Value;
         PaddingLeft = paddingLeft;
@@ -149,7 +154,7 @@ public sealed record List : IFocusable
     public (IFocusable Next, ICmd? Cmd) Update(KeyMsg key)
     {
         if (key.Key == ConsoleKey.Enter)
-            return ItemCount > 0
+            return SelectedIndex >= 0 && SelectedIndex < ItemCount
                 ? (this, Cmd.Msg(new ListItemSelectedMsg(SelectedIndex, ItemText(SelectedIndex))))
                 : (this, null);
 
@@ -173,7 +178,7 @@ public sealed record List : IFocusable
 
         var baseStyle = Style.Inherit(ctx.Theme.BaseStyle);
         var selectedStyle = SelectedItemStyle.IsEmpty
-            ? HighlightStyles.Row(ctx, HasFocus || FocusKey is null).Inherit(baseStyle)
+            ? ctx.Theme.ResolveSelectedRow(HasFocus || FocusKey is null, ctx.ColorProfile).Inherit(baseStyle)
             : HasFocus
                 ? SelectedItemStyle.Inherit(ctx.Theme.FocusedStyle)
                 : SelectedItemStyle.Inherit(ctx.Theme.BaseStyle);

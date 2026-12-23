@@ -540,6 +540,44 @@ public readonly struct Style : IEquatable<Style>
     /// <summary>Border foreground colour set on this style, or <see langword="null"/> if not set.</summary>
     public IColor? BorderColor => (_props & BorderFgBit) != 0 ? _borderFg : null;
 
+    // ── Public attribute read-backs ───────────────────────────────────────────
+    // What the style draws, for a test or an app that checks a highlight without parsing
+    // SGR codes. Each reads false both when the attribute is unset and when it is switched
+    // off (Bold(false)): the two draw the same, and differ only in what Inherit takes from
+    // a parent.
+
+    /// <summary>True when the style draws bold text (<see cref="Bold"/>).</summary>
+    public bool IsBold => (_props & BoldValueBit) != 0;
+
+    /// <summary>True when the style draws faint (dim) text (<see cref="Faint"/>).</summary>
+    public bool IsFaint => (_props & FaintValueBit) != 0;
+
+    /// <summary>True when the style draws italic text (<see cref="Italic"/>).</summary>
+    public bool IsItalic => (_props & ItalicValueBit) != 0;
+
+    /// <summary>
+    /// True when the style draws an underline of any kind (<see cref="Underline(bool)"/>,
+    /// <see cref="Underline(UnderlineStyle)"/>); <see cref="UnderlineKind"/> says which.
+    /// </summary>
+    public bool IsUnderline => (_props & UnderlineValueBit) != 0;
+
+    /// <summary>
+    /// The kind of underline the style draws, or <see langword="null"/> when it draws none.
+    /// A plain <see cref="Underline(bool)"/> reads <see cref="UnderlineStyle.Single"/>.
+    /// </summary>
+    public UnderlineStyle? UnderlineKind => IsUnderline
+        ? (UnderlineStyle)((_props & UnderlineStyleMask) >> UnderlineStyleShift)
+        : null;
+
+    /// <summary>True when the style draws struck-through text (<see cref="Strikethrough"/>).</summary>
+    public bool IsStrikethrough => (_props & StrikeValueBit) != 0;
+
+    /// <summary>True when the style draws blinking text (<see cref="Blink"/>).</summary>
+    public bool IsBlink => (_props & BlinkValueBit) != 0;
+
+    /// <summary>True when the style draws reverse video (<see cref="Reverse"/>).</summary>
+    public bool IsReverse => (_props & ReverseValueBit) != 0;
+
     // ── IEquatable ───────────────────────────────────────────────────
     /// <summary>Returns true if this style is value-equal to <paramref name="other"/>.</summary>
     public bool Equals(Style other) => _props == other._props &&

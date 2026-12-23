@@ -8,7 +8,8 @@ namespace ConsoleForge.Gallery;
 [DispatchUpdate, Component]
 public sealed partial class ListPageComponent : IComponent<string>
 {
-    public int SelectedIndex { get; init; } = 0;
+    /// <summary>The marked row; -1, as the page opens, marks none until the first Down.</summary>
+    public int SelectedIndex { get; init; } = -1;
     public int ScrollOffset { get; init; } = 0;
     public string LastPicked { get; init; } = "";
     public string? Result { get; init; } = null;
@@ -32,7 +33,7 @@ public sealed partial class ListPageComponent : IComponent<string>
 
     public (IModel Model, ICmd? Cmd) OnNavDown() => (Select(Math.Min(Items.Length - 1, SelectedIndex + 1)), null);
 
-    public (IModel Model, ICmd? Cmd) OnNavSelect() => (new ListPageComponent() { SelectedIndex = SelectedIndex, ScrollOffset = ScrollOffset, ViewportHeight = ViewportHeight, LastPicked = Items[SelectedIndex], Result = Items[SelectedIndex] }, null);
+    public (IModel Model, ICmd? Cmd) OnNavSelect() => SelectedIndex < 0 ? (this, null) : (new ListPageComponent() { SelectedIndex = SelectedIndex, ScrollOffset = ScrollOffset, ViewportHeight = ViewportHeight, LastPicked = Items[SelectedIndex], Result = Items[SelectedIndex] }, null);
 
     /// <summary>The list was laid out: keep the selection in view at its real height.</summary>
     public (IModel Model, ICmd? Cmd) OnRegionChanged(RegionChangedMsg msg)
@@ -60,7 +61,7 @@ public sealed partial class ListPageComponent : IComponent<string>
     public IWidget View()
     {
         var pickedText = string.IsNullOrEmpty(LastPicked)
-            ? "Press Enter to select an item"
+            ? SelectedIndex < 0 ? "Nothing marked yet: press Down" : "Press Enter to select an item"
             : $"Last selected: \"{LastPicked}\"";
         return new Container(Axis.Vertical, [
             new Container(Axis.Vertical, height: SizeConstraint.Fixed(Items.Length + 1), children: [

@@ -313,6 +313,47 @@ public class AllocationBudgetTests
     }
 
     [Fact]
+    public void TextArea_Marks_AreFoundByBinarySearch_AndAllocateOnlyTheRunsTheyDraw()
+    {
+        // Marks are looked up as matches are: a binary search to the first visible row, then a
+        // walk of the visible ones. 100,000 marks with three rows on screen must read a
+        // handful of entries, not all of them, and cost the run strings of the rows drawn.
+        var lines = Enumerable.Range(0, 100_000).Select(i => $"select a, b from t{i} where x = {i}").ToArray();
+        var style = Style.Default.Background(Color.FromHex("#3D2E00"));
+        var marks = new CountingList<TextMark>(
+            [.. Enumerable.Range(0, lines.Length).Select(i => i % 2 == 0 ? TextMark.Line(i, style) : new TextMark(i, 7, 8, style))]);
+        var plain = new TextArea(lines, 60_000, 3) { HasFocus = true, ScrollRow = 60_000 };
+        var area = plain with { Marks = marks };
+
+        var ctx = Primed(area, 40, 3);
+        marks.Reads = 0;
+        ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+        area.Render(ctx);
+        // log2(100,000) is 17 probes, then each of three rows reads its marks and the next:
+        // 47 reads measured. A linear scan reads 60,000 before reaching the viewport.
+        Assert.True(marks.Reads <= 64, $"{marks.Reads} reads of {marks.Count} marks for three visible rows");
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            area.Render(ctx);
+        });
+        // A mark per row: a run string or two each, plus the clip the overlays need. 216 bytes
+        // measured; the edge fill is a cached blank and the resolved style a struct.
+        Assert.True(perFrame <= 400, $"{perFrame} bytes a frame with a mark on every visible row");
+    }
+
+    /// <summary>A list that counts reads of its indexer, to prove what a lookup touches.</summary>
+    private sealed class CountingList<T>(T[] items) : IReadOnlyList<T>
+    {
+        public int Reads;
+        public T this[int index] { get { Reads++; return items[index]; } }
+        public int Count => items.Length;
+        public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)items).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => items.GetEnumerator();
+    }
+
+    [Fact]
     public void TextArea_SelectionOverStyledLines_StaysWithinBudget()
     {
         // The selection overlays a span's style instead of switching the base to reverse: one

@@ -10,7 +10,57 @@ public class ListStateTests
     public void Selection_ClampsIntoRange()
     {
         Assert.Equal(4, new ListState(5, selectedIndex: 99).SelectedIndex);
-        Assert.Equal(0, new ListState(5, selectedIndex: -3).SelectedIndex);
+        // Negative is "no row", not row 0 (it clamped to 0 before 0.12).
+        Assert.Equal(-1, new ListState(5, selectedIndex: -3).SelectedIndex);
+    }
+
+    // ── No row (-1) ───────────────────────────────────────────────────────────
+
+    [Fact]
+    public void NoRow_SurvivesCountAndViewportChanges_AndLeavesScrollAlone()
+    {
+        var s = new ListState(100, selectedIndex: -1, scrollOffset: 30, viewportHeight: 10);
+        Assert.Equal(-1, s.SelectedIndex);
+        Assert.False(s.HasSelection);
+        Assert.Equal(30, s.ScrollOffset);
+
+        s = s.WithCount(50).WithViewport(20);
+        Assert.Equal(-1, s.SelectedIndex);
+        Assert.Equal(30, s.ScrollOffset);
+        Assert.Equal(-1, (s with { Count = 0 }).SelectedIndex);
+    }
+
+    [Fact]
+    public void NoRow_DownSelectsTheFirstRow()
+    {
+        var s = new ListState(10, selectedIndex: -1, viewportHeight: 5);
+        var down = s.HandleKey(new KeyMsg(ConsoleKey.DownArrow, null));
+        Assert.Equal(0, down.SelectedIndex);
+        Assert.True(down.HasSelection);
+    }
+
+    [Fact]
+    public void NoRow_UpAndHomeAlsoSelectTheFirstRow_EndTheLast()
+    {
+        var s = new ListState(10, selectedIndex: -1);
+        Assert.Equal(0, s.HandleKey(new KeyMsg(ConsoleKey.UpArrow, null)).SelectedIndex);
+        Assert.Equal(0, s.HandleKey(new KeyMsg(ConsoleKey.Home, null)).SelectedIndex);
+        Assert.Equal(9, s.HandleKey(new KeyMsg(ConsoleKey.End, null)).SelectedIndex);
+    }
+
+    [Fact]
+    public void MovingUpPastTheTop_StopsOnTheFirstRow_NotOnNone()
+    {
+        var s = new ListState(10, selectedIndex: 0);
+        Assert.Same(s, s.MoveUp());
+        Assert.Equal(0, new ListState(10, selectedIndex: 3).MoveTo(-1).SelectedIndex);
+    }
+
+    [Fact]
+    public void HasSelection_IsFalseForAnEmptyList()
+    {
+        Assert.False(new ListState().HasSelection);
+        Assert.True(new ListState(1).HasSelection);
     }
 
     [Fact]
