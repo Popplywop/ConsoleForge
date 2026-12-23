@@ -436,6 +436,25 @@ public sealed record TextAreaState
     }
 
     /// <summary>
+    /// What Backspace does in an editor whose Tab key types <paramref name="indentUnit"/>: with a whole
+    /// unit right before the cursor, delete all of it, so Backspace takes back what Tab typed. Anywhere
+    /// else, and with text selected, this is Backspace as <see cref="HandleKey"/> does it. Like that key,
+    /// presses in a row are one undo step.
+    /// </summary>
+    /// <param name="indentUnit">What Tab types, such as four spaces. Null, empty or anything but white space deletes no more than Backspace.</param>
+    public TextAreaState Backspace(string indentUnit)
+    {
+        if (HasSelection || string.IsNullOrEmpty(indentUnit) || !string.IsNullOrWhiteSpace(indentUnit)
+            || !CurrentLine.AsSpan(0, _cursorCol).EndsWith(indentUnit, StringComparison.Ordinal))
+            return HandleKey(new KeyMsg(ConsoleKey.Backspace, null));
+
+        int start = _cursorCol - indentUnit.Length;
+        return Track(
+            new TextAreaState(ReplaceLine(_cursorRow, CurrentLine.Remove(start, indentUnit.Length)), _cursorRow, start, MaxLines),
+            EditKind.Backspace);
+    }
+
+    /// <summary>
     /// Replace whole lines <paramref name="first"/> to <paramref name="last"/> (inclusive) with
     /// <paramref name="replacement"/>, as one edit and one undo step, with the cursor at the start
     /// of the first replaced line and nothing selected. This is the bulk form of the line edits above:

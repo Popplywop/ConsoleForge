@@ -212,6 +212,7 @@ public sealed record VimState
     /// <summary>
     /// What the Tab key types in Insert mode: when true (the default) one <see cref="IndentUnit"/>,
     /// when false a tab character. Vim's <c>expandtab</c>, with <see cref="IndentUnit"/> as the width.
+    /// When true, Backspace in Insert mode takes back a whole <see cref="IndentUnit"/> right before the cursor.
     /// </summary>
     public bool ExpandTab { get; init; } = true;
 
@@ -397,6 +398,9 @@ public sealed record VimState
 
         if (key is { Key: ConsoleKey.Tab, Ctrl: false, Alt: false, Shift: false })
             return this with { Text = Text.Insert(ExpandTab ? IndentUnit : "\t"), Want = null };
+
+        if (ExpandTab && key is { Key: ConsoleKey.Backspace, Ctrl: false, Alt: false })
+            return this with { Text = Text.Backspace(IndentUnit), Want = null };
 
         if (AutoIndent && key is { Key: ConsoleKey.Enter, Ctrl: false, Alt: false })
         {
