@@ -124,6 +124,18 @@ the reverse video the widgets always drew. `List.SelectedItemStyle`, `Table.Sele
 `SelectedCellStyle`, `Tree.SelectedItemStyle` and `CommandPalette.SelectedStyle` default to unset;
 left unset they use the theme, set they are used as given.
 
+An app that draws its own rows gets the same styles, fallback included, from the theme: the
+widgets call these methods too, so the two cannot drift. `IRenderContext` carries both arguments:
+
+```csharp
+public void Render(IRenderContext ctx)
+{
+    var row = ctx.Theme.ResolveSelectedRow(active: HasFocus, ctx.ColorProfile).Inherit(ctx.Theme.BaseStyle);
+    // also ResolveSelection, ResolveSearchMatch, ResolveCurrentSearchMatch, ResolveCursorLine,
+    // ResolveSelectedCell(active, profile)
+}
+```
+
 ### Password fields
 
 `TextInput.MaskChar` draws one mask character per grapheme instead of the text. `Value` still

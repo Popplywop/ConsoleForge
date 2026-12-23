@@ -506,7 +506,7 @@ public sealed record TextArea : IFocusable, ITextLocator
             // CursorLineNr does; the tint's underline (the colourless fallback) stays off it.
             var rowStyle = style;
             if (HasFocus && HighlightCursorLine && lineIdx == CursorRow)
-                rowStyle = HighlightStyles.CursorLine(ctx).UnsetUnderline().Faint(false).Inherit(style);
+                rowStyle = ctx.Theme.ResolveCursorLine(ctx.ColorProfile).UnsetUnderline().Faint(false).Inherit(style);
             ctx.Write(region.Col, absRow, blank, rowStyle);
             if (lineIdx < 0 || lineIdx >= Lines.Count) continue;
 
@@ -543,15 +543,15 @@ public sealed record TextArea : IFocusable, ITextLocator
         // Theme lookups and the first visible match, once per frame rather than per line.
         Style selectionStyle = default, matchStyle = default, currentStyle = default, tint = default;
         int nextMatch = 0;
-        if (selecting) selectionStyle = HighlightStyles.Selection(ctx);
+        if (selecting) selectionStyle = ctx.Theme.ResolveSelection(ctx.ColorProfile);
         if (matches is not null)
         {
-            matchStyle = HighlightStyles.Match(ctx, current: false);
-            currentStyle = HighlightStyles.Match(ctx, current: true);
+            matchStyle = ctx.Theme.ResolveSearchMatch(ctx.ColorProfile);
+            currentStyle = ctx.Theme.ResolveCurrentSearchMatch(ctx.ColorProfile);
             nextMatch = FirstHighlightAtOrAfter(matches, ScrollRow);
         }
         bool tintCursorLine = HasFocus && HighlightCursorLine;
-        if (tintCursorLine) tint = HighlightStyles.CursorLine(ctx);
+        if (tintCursorLine) tint = ctx.Theme.ResolveCursorLine(ctx.ColorProfile);
         bool overlays = selecting || matches is not null;
         var clipped = scroll > 0 || overlays ? new SubRenderContext(ctx, region) : ctx;
 

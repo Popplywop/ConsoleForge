@@ -318,11 +318,11 @@ public sealed record Table : IFocusable
         // look: it draws as it did before it could be focused.
         bool active = FocusKey is null || HasFocus;
         var effectiveSelected = SelectedRowStyle.IsEmpty
-            ? HighlightStyles.Row(ctx, active).Inherit(effectiveRow)
+            ? ctx.Theme.ResolveSelectedRow(active, ctx.ColorProfile).Inherit(effectiveRow)
             : SelectedRowStyle.Inherit(
                 FocusKey is not null && HasFocus ? ctx.Theme.FocusedStyle : ctx.Theme.BaseStyle);
         var cellBase = !SelectedCellStyle.IsEmpty ? SelectedCellStyle
-            : SelectedRowStyle.IsEmpty ? HighlightStyles.Cell(ctx, active)
+            : SelectedRowStyle.IsEmpty ? ctx.Theme.ResolveSelectedCell(active, ctx.ColorProfile)
             : Style.Default.Reverse(false).Bold(true);
         var effectiveCell     = cellBase.Inherit(effectiveSelected);
 

@@ -173,7 +173,7 @@ public sealed record List : IFocusable
 
         var baseStyle = Style.Inherit(ctx.Theme.BaseStyle);
         var selectedStyle = SelectedItemStyle.IsEmpty
-            ? HighlightStyles.Row(ctx, HasFocus || FocusKey is null).Inherit(baseStyle)
+            ? ctx.Theme.ResolveSelectedRow(HasFocus || FocusKey is null, ctx.ColorProfile).Inherit(baseStyle)
             : HasFocus
                 ? SelectedItemStyle.Inherit(ctx.Theme.FocusedStyle)
                 : SelectedItemStyle.Inherit(ctx.Theme.BaseStyle);

@@ -92,7 +92,7 @@ public sealed record CommandPalette : IWidget, IMeasurable
         if (region.Width <= 0 || region.Height <= 0) return;
 
         var baseStyle = Style.Inherit(ctx.Theme.BaseStyle);
-        var selectedStyle = (SelectedStyle.IsEmpty ? HighlightStyles.Row(ctx, active: true) : SelectedStyle).Inherit(baseStyle);
+        var selectedStyle = (SelectedStyle.IsEmpty ? ctx.Theme.ResolveSelectedRow(active: true, ctx.ColorProfile) : SelectedStyle).Inherit(baseStyle);
         var dimStyle = ctx.Theme.DisabledStyle.Inherit(baseStyle);
         var fill = TextUtils.Spaces(region.Width);
 
@@ -116,7 +116,7 @@ public sealed record CommandPalette : IWidget, IMeasurable
             {
                 int start = State.Query.SelectionStart, end = State.Query.SelectionEnd;
                 int before = TextUtils.VisualWidth(query.AsSpan(0, start));
-                clip.Write(textRegion.Col - scroll + before, region.Row, query[start..end], StyledWriter.Lay(HighlightStyles.Selection(ctx), baseStyle));
+                clip.Write(textRegion.Col - scroll + before, region.Row, query[start..end], StyledWriter.Lay(ctx.Theme.ResolveSelection(ctx.ColorProfile), baseStyle));
             }
             ctx.SetCursorDescriptor(new(true, textRegion.Col + cursorCol - scroll, region.Row));
         }

@@ -337,6 +337,85 @@ public sealed record Theme
     /// </summary>
     public Style SelectedCellStyle { get; init; } = Style.Default.Reverse(false).Bold();
 
+    // ── Highlights as drawn ──────────────────────────────────────────────────────
+    //
+    // The members above are what the theme asks for; these are what a widget draws at a
+    // given colour profile. A subtle background (a muted grey-blue) quantised to the 16
+    // ANSI colours comes out as black, the colour of the page, or as a bright grey that
+    // hides the text; from 256 colours up the cube holds a close neighbour. So below 256
+    // colours each falls back to an attribute that stays visible. The built-in widgets
+    // call these, so an app drawing its own rows gets exactly what a List or TextArea does.
+
+    private static bool HasSubtleColors(ColorProfile profile) => profile >= ColorProfile.Ansi256;
+
+    private static Style Reverse => Style.Default.Reverse();
+
+    /// <summary>
+    /// The selection as drawn at <paramref name="profile"/>: <see cref="SelectionStyle"/>
+    /// from 256 colours up, reverse video below.
+    /// </summary>
+    /// <param name="profile">The terminal's colour profile, as <c>IRenderContext.ColorProfile</c> gives it.</param>
+    public Style ResolveSelection(ColorProfile profile) =>
+        HasSubtleColors(profile) ? SelectionStyle : Reverse;
+
+    /// <summary>
+    /// A search match as drawn at <paramref name="profile"/>: <see cref="SearchMatchStyle"/>
+    /// unless there is no colour at all, where it is underlined. The 16 ANSI colours hold a
+    /// yellow and a dark foreground that read well, so a match keeps its colours there.
+    /// </summary>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveSearchMatch(ColorProfile profile) =>
+        profile == ColorProfile.NoColor ? Style.Default.Underline() : SearchMatchStyle;
+
+    /// <summary>
+    /// The current search match as drawn at <paramref name="profile"/>:
+    /// <see cref="CurrentSearchMatchStyle"/> unless there is no colour at all, where it is
+    /// reverse video and bold.
+    /// </summary>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveCurrentSearchMatch(ColorProfile profile) =>
+        profile == ColorProfile.NoColor ? Reverse.Bold() : CurrentSearchMatchStyle;
+
+    /// <summary>
+    /// The cursor line as drawn at <paramref name="profile"/>: <see cref="CursorLineStyle"/>
+    /// from 256 colours up, underlined below (a whole reversed row would hide the text).
+    /// </summary>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveCursorLine(ColorProfile profile) =>
+        HasSubtleColors(profile) ? CursorLineStyle : Style.Default.Underline();
+
+    /// <summary>
+    /// The selected row of a list, table or tree as drawn at <paramref name="profile"/>:
+    /// <see cref="SelectedRowStyle"/> when <paramref name="active"/>,
+    /// <see cref="SelectedRowInactiveStyle"/> when not, and reverse video either way below
+    /// 256 colours.
+    /// </summary>
+    /// <param name="active">
+    /// Whether the widget has the focus. The built-in widgets pass true for a widget with no
+    /// focus key, since nothing else could have the focus.
+    /// </param>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveSelectedRow(bool active, ColorProfile profile) =>
+        !HasSubtleColors(profile) ? Reverse
+        : active ? SelectedRowStyle
+        : SelectedRowInactiveStyle;
+
+    /// <summary>
+    /// The current cell of a table, on a row drawn with <see cref="ResolveSelectedRow"/>, as
+    /// drawn at <paramref name="profile"/>: <see cref="SelectedCellStyle"/> when
+    /// <paramref name="active"/>. An inactive table's row is dim, so its cell takes the
+    /// active row's background instead: still a step above the row it sits on, but quieter
+    /// than a focused table's cell. Below 256 colours the row is reverse video, so the cell
+    /// switches that off and is bold.
+    /// </summary>
+    /// <param name="active">Whether the table has the focus.</param>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public Style ResolveSelectedCell(bool active, ColorProfile profile)
+    {
+        if (!HasSubtleColors(profile)) return Style.Default.Reverse(false).Bold();
+        return !active && SelectedRowStyle.Bg is { } bg ? SelectedCellStyle.Background(bg) : SelectedCellStyle;
+    }
+
     /// <summary>
     /// Named style slots for custom or third-party widget types.
     /// Widgets look themselves up by a string key they define.

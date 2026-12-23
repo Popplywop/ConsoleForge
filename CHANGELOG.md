@@ -14,6 +14,11 @@ marked **Breaking**.
 - `Style` reads back its attributes: `IsBold`, `IsFaint`, `IsItalic`, `IsUnderline`, `UnderlineKind`,
   `IsStrikethrough`, `IsBlink` and `IsReverse`, beside the existing `Fg` and `Bg`, so a test can check a
   highlight without parsing SGR codes (found building Kiln, a SQL IDE, whose tests did).
+- `Theme.ResolveSelection`, `ResolveSearchMatch`, `ResolveCurrentSearchMatch`, `ResolveCursorLine`,
+  `ResolveSelectedRow(active, profile)` and `ResolveSelectedCell(active, profile)`: a highlight style as
+  a widget draws it at a `ColorProfile`, with the fallback below 256 colours, for an app that draws its
+  own rows. The built-in widgets call them, replacing the internal helper, so there is one copy of the
+  rule. `IRenderContext.Theme` and `ColorProfile` are the arguments.
 
 ## [0.11.0]
 
