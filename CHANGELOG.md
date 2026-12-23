@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.12.0]
+
 ### Added
 
 - `Style` reads back its attributes: `IsBold`, `IsFaint`, `IsItalic`, `IsUnderline`, `UnderlineKind`,
@@ -38,7 +40,7 @@ marked **Breaking**.
   The first Down, Up or Home from -1 marks row 0, Enter on a list with no row does nothing, and
   moving up past the top still stops on row 0. `CommandPaletteState.Selected` is null with no row.
   `List.ComputeScrollOffset` and `TextArea.ComputeScrollRow` leave the offset alone for -1.
-- The built-in themes' row backgrounds are retuned into a ladder (look only): cursor line, an unfocused
+- **Breaking (look only):** the built-in themes' row backgrounds are retuned into a ladder: cursor line, an unfocused
   widget's row, a focused one's, a table's cell, each a visible step further from the page, and the
   selection apart from the focused row. In 0.11.0 Dark's inactive row (`#2A2A2A`) was all but the cursor
   line (`#262626`), Tokyo Night's was identical to it, Monokai's was fainter, and Light's three rows were
