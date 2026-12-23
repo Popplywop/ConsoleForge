@@ -9,6 +9,12 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `Style` reads back its attributes: `IsBold`, `IsFaint`, `IsItalic`, `IsUnderline`, `UnderlineKind`,
+  `IsStrikethrough`, `IsBlink` and `IsReverse`, beside the existing `Fg` and `Bg`, so a test can check a
+  highlight without parsing SGR codes (found building Kiln, a SQL IDE, whose tests did).
+
 ## [0.11.0]
 
 ### Added

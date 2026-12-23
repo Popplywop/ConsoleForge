@@ -518,6 +518,11 @@ sent as `SGR 4:n` at `ColorProfile.Ansi256` and `TrueColor`, and as a plain unde
 A terminal without support for them may draw a plain underline or none, or ignore the whole
 sequence, which also carries the text's colours and other attributes such as bold.
 
+A style reads back what it draws, so a test can check a highlight without parsing escape codes:
+`Fg` and `Bg` (null when unset), and `IsBold`, `IsFaint`, `IsItalic`, `IsUnderline` (with
+`UnderlineKind`), `IsStrikethrough`, `IsBlink` and `IsReverse`. Each attribute reads false both
+when unset and when switched off (`Bold(false)`), since the two draw alike.
+
 ### Light and dark terminals
 
 `Color.Adaptive(light, dark)` is a colour the renderer settles when it draws, from the
