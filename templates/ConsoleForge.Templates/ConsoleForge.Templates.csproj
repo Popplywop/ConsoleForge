@@ -19,7 +19,7 @@
          generated app references ConsoleForge at exactly this version. The publish
          workflow overrides it with -p:Version=<tag>. -->
     <PackageId>ConsoleForge.Templates</PackageId>
-    <Version>0.11.0</Version>
+    <Version>0.12.0</Version>
     <Authors>Popplywop</Authors>
     <Description>dotnet new templates for ConsoleForge, the Elm-architecture TUI framework for .NET 10. "dotnet new consoleforge" makes a small working app; --inline makes one that draws under the shell prompt instead of on the alternate screen.</Description>
     <PackageTags>dotnet-new;templates;tui;terminal;console;elm;consoleforge</PackageTags>
