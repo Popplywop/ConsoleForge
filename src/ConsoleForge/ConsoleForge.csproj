@@ -14,7 +14,7 @@
 
     <!-- NuGet packaging -->
     <PackageId>ConsoleForge</PackageId>
-    <Version>0.12.0</Version>
+    <Version>0.12.1</Version>
     <Authors>Popplywop</Authors>
     <Description>Elm-architecture TUI framework for .NET 10. Immutable model → pure update → declarative view. 14 built-in widgets, 6 themes, mouse support, Unicode-aware layout, composable IComponent sub-programs, and a double-buffered ANSI renderer with per-widget dirty tracking.</Description>
     <PackageTags>tui;terminal;console;elm;ui;widgets;ansi;bubbletea;ncurses;dotnet</PackageTags>
@@ -24,7 +24,7 @@
     <Copyright>Copyright © 2026 Popplywop</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v0.12.0: Gaps found adopting 0.11's highlights in Kiln. New: TextArea.Marks (TextMark: a styled range, or a whole line to the edge, under search matches); Theme.ResolveSelection/SearchMatch/CurrentSearchMatch/CursorLine/SelectedRow/SelectedCell/ResolveMark, the profile-aware highlight styles the widgets use; Style.IsBold/IsFaint/IsItalic/IsUnderline/IsStrikethrough/IsBlink/IsReverse/UnderlineKind; ListState.HasSelection. BREAKING: SelectedIndex -1 means no row in List, ListState and TableState (it clamped to 0); built-in theme row and selection backgrounds retuned so the cursor line, unfocused row, focused row, cell and selection are distinct steps.</PackageReleaseNotes>
+    <PackageReleaseNotes>v0.12.1: Fixes CommandPalette, which cut the text of a command without a key short, by as many columns as the palette was from the left edge of the screen: blank in a dialog on a wide window.</PackageReleaseNotes>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <DebugType>embedded</DebugType>

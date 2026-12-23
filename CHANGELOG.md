@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.12.1]
+
 ### Fixed
 
 - `CommandPalette` cut the text of a command that has no key short by as many columns as the palette was from the
