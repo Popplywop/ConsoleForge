@@ -117,8 +117,9 @@ internal static class RenderPrograms
                      from matches in Gen.Choose(0, 4)
                      from current in Gen.Choose(-1, 6)
                      from cursorLine in OneIn(3)
+                     from marks in Gen.Frequency((2, Gen.Constant(0)), (1, Gen.Choose(1, 4)))
                      select (Node)new Editor(value, cursor, selects ? anchor : null, highlight, gutter, scroll, ends ? end : null,
-                         matches, current, cursorLine);
+                         matches, current, cursorLine, marks);
         var press = from label in TextOf(4)
                     from focused in OneIn(2)
                     from look in Look()

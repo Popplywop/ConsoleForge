@@ -32,6 +32,7 @@ public class GalleryTests
         Assert.Empty(TextAreaComponent.WordMatches(lines, 0, 0).Matches.Skip(1)); // "select" occurs once
         Assert.Equal(([], -1), (TextAreaComponent.WordMatches(["a b"], 0, 0).Matches, TextAreaComponent.WordMatches(["a b"], 0, 0).Current));
         Assert.True(TextAreaComponent.Initial.Editor(true).HighlightCursorLine);
+        Assert.Equal(TextAreaComponent.StoppedAt, TextAreaComponent.Initial.Editor(false).Marks);
     }
 
     // ── Help ──────────────────────────────────────────────────────────────────

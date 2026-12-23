@@ -417,6 +417,24 @@ public sealed record Theme
     }
 
     /// <summary>
+    /// A style an app chose for a range, such as a <see cref="Widgets.TextMark"/>, as drawn at
+    /// <paramref name="profile"/>. From 256 colours up it is <paramref name="mark"/>
+    /// unchanged. Below, a style whose colours would not show — a background with no
+    /// foreground under the 16 ANSI colours, or any background with no colour at all — has
+    /// its background replaced by reverse video, as the selection's is; its other
+    /// attributes stay. A mark that sets a foreground with its background keeps both under
+    /// 16 colours, since the app chose a pair that reads.
+    /// </summary>
+    /// <param name="mark">The style to draw.</param>
+    /// <param name="profile">The terminal's colour profile.</param>
+    public static Style ResolveMark(Style mark, ColorProfile profile)
+    {
+        if (HasSubtleColors(profile) || mark.Bg is null) return mark;
+        if (mark.Fg is not null && profile != ColorProfile.NoColor) return mark;
+        return mark.UnsetBackground().Reverse();
+    }
+
+    /// <summary>
     /// Named style slots for custom or third-party widget types.
     /// Widgets look themselves up by a string key they define.
     /// </summary>

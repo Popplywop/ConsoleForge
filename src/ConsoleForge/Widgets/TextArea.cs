@@ -104,6 +104,29 @@ public sealed record TextArea : IFocusable, ITextLocator
     public int CurrentHighlight { get; init; } = -1;
 
     /// <summary>
+    /// Ranges to draw in a style of the model's choosing: Vim's <c>matchaddpos</c> with a
+    /// group. Opt-in, null (the default) draws none. A debugger's current statement over
+    /// several lines is one <see cref="TextMark"/> per line, the middle ones
+    /// <see cref="TextMark.Line"/>. Drawn whether or not the area has focus.
+    /// </summary>
+    /// <remarks>
+    /// The same contract as <see cref="Highlights"/>: ordered by <see cref="TextMark.Row"/>
+    /// and then <see cref="TextMark.StartCol"/>, and not overlapping one another, so the area
+    /// finds the visible ones by binary search; out of order, marks may not draw. Marks may
+    /// overlap <see cref="Highlights"/> and the selection, which draw over them. A range is
+    /// clipped to its line unless its end is <see cref="TextMark.ToEnd"/>, which fills on to
+    /// the right edge; an empty range or a line that does not exist draws nothing.
+    /// <para>
+    /// Precedence, highest first: the selection, the current match, a match, a mark, the
+    /// cursor line, the syntax colours. A mark's style is laid over the text's as the
+    /// others are, so a mark that sets only a background keeps each span's foreground.
+    /// Below 256 colours it is drawn as <see cref="Theme.ResolveMark"/> says: a mark with a
+    /// background and no foreground is reverse video there.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<TextMark>? Marks { get; init; }
+
+    /// <summary>
     /// Tint the cursor's whole row, to the edge of the text area and past the end of its
     /// text, in <see cref="Theme.CursorLineStyle"/>: Vim's <c>cursorline</c>. Off by default,
     /// and drawn only while the area has focus. The gutter's number for that row is drawn
@@ -381,11 +404,12 @@ public sealed record TextArea : IFocusable, ITextLocator
     }
 
     /// <summary>
-    /// One line that a selection or a match touches, drawn in runs: where the selection
-    /// covers the line it is drawn, else where a match does, else plain. Each run's overlay
-    /// sets only a background (and a match's foreground), so a span keeps its colours. A
-    /// line the selection runs past the end of also gets one selected blank, so a selected
-    /// line break shows.
+    /// One line that a selection, a match or a mark touches, drawn in runs: where the
+    /// selection covers the line it is drawn, else where a match does, else where a mark
+    /// does, else plain. Each run's overlay sets only a background (and a match's
+    /// foreground, or whatever a mark sets), so a span keeps its colours. A line the
+    /// selection runs past the end of also gets one selected blank, so a selected line
+    /// break shows.
     /// </summary>
     /// <param name="clip">Where to write; cuts what runs past the box.</param>
     /// <param name="x">Cell of the line's first character (before any sideways scroll).</param>
@@ -403,17 +427,24 @@ public sealed record TextArea : IFocusable, ITextLocator
     /// <param name="selection">The selection overlay.</param>
     /// <param name="match">The match overlay.</param>
     /// <param name="currentMatch">The current match's overlay.</param>
+    /// <param name="marks">All marks, ordered; this line's are <c>[firstMark, lastMark)</c>.</param>
+    /// <param name="firstMark">First mark index of this line.</param>
+    /// <param name="lastMark">Index past this line's last mark.</param>
+    /// <param name="profile">The colour profile, which a mark's style is resolved for.</param>
     private static void WriteHighlightedLine(
         IRenderContext clip, int x, int row, string line, StyledText? styled, Style baseStyle,
         int selStart, int selEnd, bool breakSelected,
         IReadOnlyList<TextHighlight>? matches, int first, int last, int current,
-        Style selection, Style match, Style currentMatch)
+        Style selection, Style match, Style currentMatch,
+        IReadOnlyList<TextMark>? marks, int firstMark, int lastMark, ColorProfile profile)
     {
-        int pos = 0, cell = x, k = first;
+        int pos = 0, cell = x, k = first, m = firstMark;
         while (pos < line.Length)
         {
-            // Matches are ordered and do not overlap, so one that ended is never revisited.
+            // Matches are ordered and do not overlap, so one that ended is never revisited;
+            // nor is a mark.
             while (k < last && Math.Min(matches![k].EndCol, line.Length) <= pos) k++;
+            while (m < lastMark && Math.Min(marks![m].EndCol, line.Length) <= pos) m++;
 
             int next = line.Length;
             Style overlay = default;
@@ -425,10 +456,19 @@ public sealed record TextArea : IFocusable, ITextLocator
             else
             {
                 if (selStart < selEnd && selStart > pos) next = selStart;
+                bool inMatch = false;
                 if (k < last)
                 {
                     int ms = Math.Max(matches![k].StartCol, 0), me = Math.Min(matches[k].EndCol, line.Length);
-                    if (pos >= ms) { overlay = k == current ? currentMatch : match; next = Math.Min(next, me); }
+                    if (pos >= ms) { overlay = k == current ? currentMatch : match; next = Math.Min(next, me); inMatch = true; }
+                    else next = Math.Min(next, ms);
+                }
+                // A mark draws under a match: it only fills what no match covers, up to
+                // where the next match (bounded above) begins.
+                if (!inMatch && m < lastMark)
+                {
+                    int ms = Math.Max(marks![m].StartCol, 0), me = Math.Min(marks[m].EndCol, line.Length);
+                    if (pos >= ms) { overlay = Theme.ResolveMark(marks[m].Style, profile); next = Math.Min(next, me); }
                     else next = Math.Min(next, ms);
                 }
             }
@@ -463,6 +503,18 @@ public sealed record TextArea : IFocusable, ITextLocator
         {
             int mid = lo + ((hi - lo) >> 1);
             if (highlights[mid].Row < row) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+    }
+
+    /// <summary>Index of the first mark whose row is at least <paramref name="row"/>.</summary>
+    private static int FirstMarkAtOrAfter(IReadOnlyList<TextMark> marks, int row)
+    {
+        int lo = 0, hi = marks.Count;
+        while (lo < hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (marks[mid].Row < row) lo = mid + 1; else hi = mid;
         }
         return lo;
     }
@@ -550,9 +602,11 @@ public sealed record TextArea : IFocusable, ITextLocator
             currentStyle = ctx.Theme.ResolveCurrentSearchMatch(ctx.ColorProfile);
             nextMatch = FirstHighlightAtOrAfter(matches, ScrollRow);
         }
+        var marks = Marks is { Count: > 0 } ? Marks : null;
+        int nextMark = marks is null ? 0 : FirstMarkAtOrAfter(marks, ScrollRow);
         bool tintCursorLine = HasFocus && HighlightCursorLine;
         if (tintCursorLine) tint = ctx.Theme.ResolveCursorLine(ctx.ColorProfile);
-        bool overlays = selecting || matches is not null;
+        bool overlays = selecting || matches is not null || marks is not null;
         var clipped = scroll > 0 || overlays ? new SubRenderContext(ctx, region) : ctx;
 
         for (var rowOffset = 0; rowOffset < region.Height; rowOffset++)
@@ -580,9 +634,28 @@ public sealed record TextArea : IFocusable, ITextLocator
                 while (lastMatch < matches.Count && matches[lastMatch].Row == lineIdx) lastMatch++;
             }
 
+            // And its marks, the same way. A mark that runs to the edge fills the row from
+            // where it starts, past the text, before the text is drawn over it.
+            int firstMark = 0, lastMark = 0;
+            if (marks is not null)
+            {
+                while (nextMark < marks.Count && marks[nextMark].Row < lineIdx) nextMark++;
+                firstMark = lastMark = nextMark;
+                while (lastMark < marks.Count && marks[lastMark].Row == lineIdx) lastMark++;
+                if (lastMark > firstMark && marks[lastMark - 1] is { FillsToEdge: true } edge)
+                {
+                    int from = Math.Clamp(edge.StartCol, 0, line.Length);
+                    int start = Math.Max(region.Col, region.Col - scroll + TextUtils.VisualWidth(line.AsSpan(0, from)));
+                    int width = region.Col + region.Width - start;
+                    if (width > 0)
+                        ctx.Write(start, absRow, TextUtils.Spaces(width),
+                            StyledWriter.Lay(Theme.ResolveMark(edge.Style, ctx.ColorProfile), lineStyle));
+                }
+            }
+
             bool inSelection = selection is { HasSelection: true } sel0
                 && lineIdx >= sel0.SelectionStart.Row && lineIdx <= sel0.SelectionEnd.Row;
-            if (inSelection || lastMatch > firstMatch)
+            if (inSelection || lastMatch > firstMatch || lastMark > firstMark)
             {
                 int selStart = 0, selEnd = 0;
                 bool breakSelected = false;
@@ -595,7 +668,7 @@ public sealed record TextArea : IFocusable, ITextLocator
                 }
                 WriteHighlightedLine(clipped, region.Col - scroll, absRow, line, StyledFor(lineIdx, line), lineStyle,
                     selStart, selEnd, breakSelected, matches, firstMatch, lastMatch, CurrentHighlight,
-                    selectionStyle, matchStyle, currentStyle);
+                    selectionStyle, matchStyle, currentStyle, marks, firstMark, lastMark, ctx.ColorProfile);
             }
             else if (line.Length > 0)
             {

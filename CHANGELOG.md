@@ -19,6 +19,13 @@ marked **Breaking**.
   a widget draws it at a `ColorProfile`, with the fallback below 256 colours, for an app that draws its
   own rows. The built-in widgets call them, replacing the internal helper, so there is one copy of the
   rule. `IRenderContext.Theme` and `ColorProfile` are the arguments.
+- `TextArea.Marks`: ranges drawn in a style the model chooses (`TextMark(Row, StartCol, EndCol, Style)`,
+  with `TextMark.ToEnd` and `TextMark.Line(row, style)` to fill to the right edge), Vim's `matchaddpos`
+  with a group, for a debugger's current statement over several lines (found building Kiln, a SQL
+  IDE). Ordered and found by binary search as `Highlights` are; drawn under the matches and the
+  selection and over the cursor line, with or without focus. `Theme.ResolveMark` is how a mark is drawn
+  below 256 colours: a background with no foreground becomes reverse video. A frame with a mark on each
+  of three visible rows out of 100,000 reads 47 marks and allocates 216 bytes (`AllocationBudgetTests`).
 - `ListState.HasSelection`: a row is selected (the list is not empty and `SelectedIndex` is not -1).
 
 ### Changed

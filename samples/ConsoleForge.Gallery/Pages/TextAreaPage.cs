@@ -234,13 +234,26 @@ sealed record TextAreaComponent(
             : new TextArea(ActualLines, CursorRow, CursorCol, ScrollRow);
         var (found, current) = WordMatches(area.Lines, area.CursorRow, area.CursorCol);
         // The cursor line, and every other use of the word under the cursor, as a search would
-        // mark them: backgrounds from the theme, so the highlighter's colours show through.
+        // mark them: backgrounds from the theme, so the highlighter's colours show through. The
+        // statement on rows 2-3 is marked as a debugger marks the one it stopped at: under the
+        // matches, over the cursor line, focused or not.
         return area with
         {
             HasFocus = hasFocus, FocusKey = TextAreaKey, StyledLines = Highlighted,
             HighlightCursorLine = true, Highlights = found, CurrentHighlight = current,
+            Marks = StoppedAt,
         };
     }
+
+    /// <summary>A debugger's current statement: from the comment on row 2 to the <c>;</c> that ends row 3.</summary>
+    internal static readonly IReadOnlyList<TextMark> StoppedAt =
+    [
+        new TextMark(2, 0, TextMark.ToEnd, StoppedStyle),
+        new TextMark(3, 0, 31, StoppedStyle),
+    ];
+
+    private static Style StoppedStyle => Style.Default.Background(
+        Color.Adaptive(Color.FromHex("#FFF1C2"), Color.FromHex("#3D3410")));
 
     /// <summary>
     /// Every occurrence of the word under the cursor (two letters or more), in order, and the
