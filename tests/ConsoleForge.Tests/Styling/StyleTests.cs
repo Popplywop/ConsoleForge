@@ -272,24 +272,6 @@ public class StyleTests
         Assert.EndsWith("\x1b[0m", rendered);
     }
 
-    // ── Cache bounds ──────────────────────────────────────────────────────────
-
-    [Fact]
-    public void StyleCaches_StayBounded_UnderEndlesslyChangingColours()
-    {
-        // A gradient or a half-block image makes a new colour pair per cell; every one
-        // used to stay cached for the life of the process.
-        for (int i = 0; i < 100_000; i++)
-        {
-            var style = Style.Default.Foreground(Color.FromRgb((byte)i, (byte)(i >> 8), (byte)(i >> 16)));
-            style.RenderChar('x', ColorProfile.TrueColor);
-        }
-
-        var (ansi, chars) = Style.CacheCounts;
-        Assert.True(ansi <= 16_384, $"{ansi} ANSI entries cached");
-        Assert.True(chars <= 65_536, $"{chars} char entries cached");
-    }
-
     [Fact]
     public void StyleCache_DistinguishesColoursByValue()
     {
@@ -350,5 +332,31 @@ public class StyleTests
         Assert.True(child.IsBold);
         Assert.True(child.IsReverse);
         Assert.False(Style.Default.Bold(false).Inherit(Style.Default.Bold()).IsBold);
+    }
+}
+
+/// <summary>
+/// Fills the style caches every thread shares past their bound, which empties them. Run apart from the
+/// allocation budgets, which would otherwise pay to refill them in the middle of a measurement.
+/// </summary>
+[Collection(StyleCacheCollection.Name)]
+public class StyleCacheBoundTests
+{
+    // ── Cache bounds ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public void StyleCaches_StayBounded_UnderEndlesslyChangingColours()
+    {
+        // A gradient or a half-block image makes a new colour pair per cell; every one
+        // used to stay cached for the life of the process.
+        for (int i = 0; i < 100_000; i++)
+        {
+            var style = Style.Default.Foreground(Color.FromRgb((byte)i, (byte)(i >> 8), (byte)(i >> 16)));
+            style.RenderChar('x', ColorProfile.TrueColor);
+        }
+
+        var (ansi, chars) = Style.CacheCounts;
+        Assert.True(ansi <= 16_384, $"{ansi} ANSI entries cached");
+        Assert.True(chars <= 65_536, $"{chars} char entries cached");
     }
 }

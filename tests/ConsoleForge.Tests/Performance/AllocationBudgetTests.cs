@@ -22,6 +22,9 @@ namespace ConsoleForge.Tests.Performance;
 /// hundred bytes of drift. Tighten them only alongside a real improvement.
 /// </para>
 /// </remarks>
+// Renders through the style caches every thread shares; another test filling them past their bound
+// would empty them mid-measurement and bill the refill to this one. See StyleCacheCollection.
+[Collection(Styling.StyleCacheCollection.Name)]
 public class AllocationBudgetTests
 {
     /// <summary>

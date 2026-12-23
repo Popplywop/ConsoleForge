@@ -9,6 +9,9 @@ namespace ConsoleForge.Tests.Performance;
 /// Tier 1 ceilings for <see cref="Tree"/>: a frame costs the rows on screen, not the nodes in
 /// the tree, and the visible-rows projection costs the open rows, not the hidden ones.
 /// </summary>
+// Renders through the style caches every thread shares; another test filling them past their bound
+// would empty them mid-measurement and bill the refill to this one. See StyleCacheCollection.
+[Collection(Styling.StyleCacheCollection.Name)]
 public class TreeAllocationTests
 {
     private static long AllocatedPerCall(Action action, int warmup = 20, int iterations = 50)

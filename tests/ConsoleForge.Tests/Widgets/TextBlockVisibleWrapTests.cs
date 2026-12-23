@@ -8,6 +8,9 @@ namespace ConsoleForge.Tests.Widgets;
 /// <see cref="TextBlock"/> wraps only the rows its region can draw. What it draws must be
 /// exactly what wrapping the whole text and drawing the first rows would have drawn.
 /// </summary>
+// Renders through the style caches every thread shares; another test filling them past their bound
+// would empty them mid-measurement and bill the refill to this one. See StyleCacheCollection.
+[Collection(Styling.StyleCacheCollection.Name)]
 public class TextBlockVisibleWrapTests
 {
     private static readonly string[] Texts =

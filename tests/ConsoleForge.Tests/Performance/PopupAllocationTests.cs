@@ -9,6 +9,9 @@ namespace ConsoleForge.Tests.Performance;
 /// Tier 1 budgets for <see cref="Popup"/>: a frame with one open must cost about what the
 /// popup's own cells do, and laying one out must not allocate once the layout is reused.
 /// </summary>
+// Renders through the style caches every thread shares; another test filling them past their bound
+// would empty them mid-measurement and bill the refill to this one. See StyleCacheCollection.
+[Collection(Styling.StyleCacheCollection.Name)]
 public class PopupAllocationTests
 {
     private static IWidget Screen() => new ZStack([
