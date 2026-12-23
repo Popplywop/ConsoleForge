@@ -278,14 +278,6 @@ public sealed record Table : IFocusable
         // state clamps -1 to column 0, so its column moves are not carried across.
         bool cells = SelectedColumn >= 0;
 
-        // With no selection (-1) the state starts from row 0, so a Down would skip to row 1.
-        // The first vertical key selects the first row instead.
-        if (SelectedIndex < 0 && !before.IsEmpty
-            && key is { Key: ConsoleKey.UpArrow or ConsoleKey.DownArrow, Ctrl: false, Alt: false })
-        {
-            return (this with { SelectedIndex = 0, ScrollOffset = before.ScrollOffset }, null);
-        }
-
         var after = before.HandleKey(key);
         if (ReferenceEquals(after, before)) return (this, null);
 

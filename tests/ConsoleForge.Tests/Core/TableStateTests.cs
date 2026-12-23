@@ -11,6 +11,17 @@ public class TableStateTests
         new TableState(100, 5, selectedColumn: selectedColumn, columnOffset: offset, viewportHeight: 10, viewportWidth: 25)
             .WithColumnWidths([10, 10, 10, 10, 10], gap);
 
+    [Fact]
+    public void NoRow_IsKept_AndDownOrUpSelectsTheFirstRow()
+    {
+        var s = new TableState(10, 3, selectedIndex: -1, viewportHeight: 5);
+        Assert.Equal(-1, s.SelectedIndex);
+        Assert.Equal(-1, s.WithRowCount(20).SelectedIndex);
+        Assert.Equal(0, s.HandleKey(Key(ConsoleKey.DownArrow)).SelectedIndex);
+        Assert.Equal(0, s.HandleKey(Key(ConsoleKey.UpArrow)).SelectedIndex);
+        Assert.Equal(9, s.HandleKey(Key(ConsoleKey.End, ctrl: true)).SelectedIndex);
+    }
+
     // ── Invariants ────────────────────────────────────────────────────────────
 
     [Fact]
@@ -18,8 +29,9 @@ public class TableStateTests
     {
         var s = new TableState(5, 3, selectedIndex: 99, selectedColumn: 99);
         Assert.Equal((4, 2), s.SelectedCell);
+        // A negative row is "no row" (-1) since 0.12; a negative column still clamps.
         s = new TableState(5, 3, selectedIndex: -2, selectedColumn: -2);
-        Assert.Equal((0, 0), s.SelectedCell);
+        Assert.Equal((-1, 0), s.SelectedCell);
     }
 
     [Fact]

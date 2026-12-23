@@ -32,10 +32,29 @@ public class ListTests
     }
 
     [Fact]
-    public void Constructor_NegativeSelectedIndex_ClampedToZero()
+    public void Constructor_NegativeSelectedIndex_MarksNoRow()
+    {
+        Assert.Equal(-1, new List(["a", "b"], selectedIndex: -1).SelectedIndex);
+        Assert.Equal(-1, new List(["a", "b"], selectedIndex: -7).SelectedIndex);
+        Assert.Equal(-1, new List(["a", "b"], new ListState(2, -1)).SelectedIndex);
+    }
+
+    [Fact]
+    public void ComputeScrollOffset_WithNoRow_LeavesTheOffset()
+    {
+        Assert.Equal(3, List.ComputeScrollOffset(-1, 5, 3));
+    }
+
+    [Fact]
+    public void NoRow_EnterDoesNothing_AndDownMarksTheFirstRow()
     {
         var list = new List(["a", "b"], selectedIndex: -1);
-        Assert.Equal(0, list.SelectedIndex);
+        var (same, cmd) = list.Update(new KeyMsg(ConsoleKey.Enter, null));
+        Assert.Same(list, same);
+        Assert.Null(cmd);
+
+        var (next, _) = list.Update(new KeyMsg(ConsoleKey.DownArrow, null));
+        Assert.Equal(0, ((List)next).SelectedIndex);
     }
 
     [Fact]

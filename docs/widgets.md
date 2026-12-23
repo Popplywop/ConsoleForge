@@ -205,6 +205,11 @@ thousand items cost what twenty cost:
 new List(Items, selectedIndex: Rows.SelectedIndex, scrollOffset: Rows.ScrollOffset)
 ```
 
+A `SelectedIndex` of `-1` marks no row: every row draws in the list's `Style`, Enter does nothing,
+and the first Down (or Up, Home, a click) marks the first row. Since an unset `SelectedItemStyle`
+means the theme's row, this is how a list shows nothing chosen yet. `Table` has always taken `-1`
+the same way, and a `Tree`'s `SelectedId` takes `null`.
+
 > [!NOTE]
 > `ConsoleForge.Widgets.List` collides with `System.Collections.Generic.List<T>`, which
 > `ImplicitUsings` brings in. In a file that uses both, alias it:

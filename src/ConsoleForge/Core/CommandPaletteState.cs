@@ -79,13 +79,14 @@ public sealed record CommandPaletteState
 
     /// <summary>
     /// The highlighted match and the scroll over <see cref="Matches"/>. Its count is always
-    /// <c>Matches.Count</c>, so <see cref="ListState.SelectedIndex"/> is always in range.
+    /// <c>Matches.Count</c>, so <see cref="ListState.SelectedIndex"/> is always in range, or -1
+    /// when a caller built the state with no row marked.
     /// </summary>
     public ListState Selection { get; }
 
-    /// <summary>The highlighted match, or null when nothing matches.</summary>
+    /// <summary>The highlighted match, or null when nothing matches or no row is marked.</summary>
     public CommandPaletteEntry? Selected =>
-        Selection.IsEmpty ? null : Matches[Selection.SelectedIndex];
+        Selection.HasSelection ? Matches[Selection.SelectedIndex] : null;
 
     /// <summary>A palette over the actions of <paramref name="keys"/>, with an empty query.</summary>
     /// <param name="keys">The map whose described, enabled bindings to offer.</param>

@@ -69,7 +69,10 @@ public sealed record TableState
         init => _rows = _rows with { Count = value };
     }
 
-    /// <summary>Selected row, within <c>[0, RowCount - 1]</c>; 0 for an empty table (see <see cref="IsEmpty"/>).</summary>
+    /// <summary>
+    /// Selected row, within <c>[0, RowCount - 1]</c>; 0 for an empty table (see <see cref="IsEmpty"/>);
+    /// -1 for no row, as <see cref="ListState.SelectedIndex"/>, which Up or Down turns into the first.
+    /// </summary>
     public int SelectedIndex
     {
         get => _rows.SelectedIndex;
@@ -160,7 +163,7 @@ public sealed record TableState
     /// </summary>
     /// <param name="rowCount">Number of data rows. Negative is treated as empty.</param>
     /// <param name="columnCount">Number of columns. Negative is treated as none.</param>
-    /// <param name="selectedIndex">Selected row; clamped.</param>
+    /// <param name="selectedIndex">Selected row; clamped. Negative selects no row (-1).</param>
     /// <param name="selectedColumn">Selected column; clamped.</param>
     /// <param name="scrollOffset">First visible row; clamped, then adjusted to show the selection.</param>
     /// <param name="columnOffset">First visible column; clamped, then adjusted to show the selection.</param>
@@ -180,7 +183,7 @@ public sealed record TableState
 
     /// <summary>
     /// The selected cell as <c>(Row, Column)</c> indices into the caller's data, for reading
-    /// the value to copy. Check <see cref="IsEmpty"/> first.
+    /// the value to copy. Check <see cref="IsEmpty"/> first; the row is -1 when none is selected.
     /// </summary>
     public (int Row, int Column) SelectedCell => (_rows.SelectedIndex, _selectedColumn);
 

@@ -71,7 +71,7 @@ internal static class RenderPrograms
                     select (Node)new Stamp(value, col, row, look);
         var items = from count in Gen.Choose(0, 6)
                     from values in Gen.ListOf(TextOf(4), count)
-                    from selected in Gen.Choose(0, 6)
+                    from selected in Gen.Choose(-1, 6)
                     from scroll in Gen.Choose(0, 3)
                     from look in Look()
                     select (Node)new Items([.. values], selected, scroll, look);

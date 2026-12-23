@@ -328,6 +328,12 @@ list, not just the terminal, and nothing has to subtract the chrome by hand.
 Keep `Count` in step with the collection you are actually rendering. `WithCount` clamps the
 selection for you when the list shrinks.
 
+`SelectedIndex = -1` (any negative value is read as -1) is no row: a list shown before anything is
+chosen. It survives `WithCount` and `WithViewport` and leaves the scroll alone; the first move
+marks a row, starting just above the first, so Down lands on row 0, and a move past the top stops on
+row 0 rather than going back to none. `HasSelection` is the guard before indexing your items with
+`SelectedIndex`, and `IsEmpty` still says whether there is anything to select.
+
 ## TableState
 
 `TableState` is `ListState` with a second axis. It adds `SelectedColumn`, `ColumnOffset` (the

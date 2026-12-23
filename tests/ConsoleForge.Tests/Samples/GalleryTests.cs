@@ -189,8 +189,10 @@ public class GalleryTests
             new RegionChangedMsg(ListPageComponent.ListKey, new Region(0, 0, 40, 3)));
         Assert.Equal(3, model.ListPage.ViewportHeight);
 
+        // The page opens with no row marked (-1): the first Down marks row 0.
+        Assert.Equal(-1, model.ListPage.SelectedIndex);
         model = Send(model with { FocusIndex = 1 },
-            Key(ConsoleKey.DownArrow), Key(ConsoleKey.DownArrow), Key(ConsoleKey.DownArrow), Key(ConsoleKey.DownArrow));
+            Key(ConsoleKey.DownArrow), Key(ConsoleKey.DownArrow), Key(ConsoleKey.DownArrow), Key(ConsoleKey.DownArrow), Key(ConsoleKey.DownArrow));
 
         Assert.Equal(4, model.ListPage.SelectedIndex);
         Assert.Equal(2, model.ListPage.ScrollOffset);
