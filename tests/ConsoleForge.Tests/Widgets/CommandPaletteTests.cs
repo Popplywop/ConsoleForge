@@ -7,9 +7,10 @@ namespace ConsoleForge.Tests.Widgets;
 
 public class CommandPaletteTests
 {
-    private sealed class GridContext(int width, int height) : IRenderContext
+    // `left` puts the palette away from the screen's edge, as a dialog in the middle of a window is.
+    private sealed class GridContext(int width, int height, int left = 0) : IRenderContext
     {
-        public Region Region { get; } = new(0, 0, width, height);
+        public Region Region { get; } = new(left, 0, width, height);
         public Theme Theme => Theme.Default;
         public ColorProfile ColorProfile => ColorProfile.TrueColor;
         public ResolvedLayout Layout { get; } = new();
@@ -23,6 +24,7 @@ public class CommandPaletteTests
 
         public void Write(int col, int row, string text, Style style)
         {
+            col -= left;
             for (int i = 0; i < text.Length; i++)
             {
                 Assert.InRange(col + i, 0, width - 1);
@@ -55,6 +57,20 @@ public class CommandPaletteTests
         Assert.Equal(">", ctx.Row(0));
         Assert.Equal(" Save file             ctrl+s", ctx.Row(1));
         Assert.Equal(" Quit                       q", ctx.Row(2));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(25)]
+    [InlineData(200)]
+    public void A_command_without_a_key_is_drawn_whole_wherever_the_palette_is(int left)
+    {
+        var state = CommandPaletteState.From([new CommandPaletteEntry("", "switch database, the whole", Cmd.Quit()), new CommandPaletteEntry("F6", "switch pane", Cmd.Quit())]);
+        var ctx = new GridContext(28, 3, left);
+        new CommandPalette(state).Render(ctx);
+        Assert.Equal(" switch database, the whole", ctx.Row(1));
+        Assert.Equal(" switch pane             F6", ctx.Row(2));
     }
 
     [Fact]

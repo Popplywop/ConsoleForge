@@ -9,6 +9,12 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `CommandPalette` cut the text of a command that has no key short by as many columns as the palette was from the
+  left edge of the screen: a character or two in a dialog on a small window, all of it on a wide one, where the
+  command was a blank row (found building Kiln, a SQL IDE).
+
 ## [0.12.0]
 
 ### Added
