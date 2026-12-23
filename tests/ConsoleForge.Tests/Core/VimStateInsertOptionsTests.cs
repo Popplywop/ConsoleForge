@@ -82,4 +82,22 @@ public class VimStateInsertOptionsTests
         var s = From("|x").Run("i<Tab>a<Esc>u");
         Assert.Equal("x", s.Text.Text());
     }
+
+    [Theory]
+    [InlineData("|x", "i<Tab><BS>", "|x")]
+    [InlineData("a|", "a<Tab><BS>", "a|")]
+    [InlineData("|x", "i<Tab><Tab><BS>", "    |x")]
+    [InlineData("      |x", "i<BS>", "  |x")]
+    [InlineData("  |x", "i<BS>", " |x")]
+    [InlineData("a\n|b", "i<BS>", "a|b")]
+    public void Backspace_TakesBackAWholeIndentUnit(string before, string keys, string after) =>
+        Assert.Equal(after, Show(From(before).Run(keys)));
+
+    [Fact]
+    public void Backspace_WithExpandTabOff_TakesOneCharacter() =>
+        Assert.Equal("   |x", Show((From("    |x") with { ExpandTab = false }).Run("i<BS>")));
+
+    [Fact]
+    public void Backspace_OverAnIndent_IsRepeatedByDot() =>
+        Assert.Equal("a\n|b", Show(From("    |a\n    b").Run("i<BS><Esc>jllll.")));
 }

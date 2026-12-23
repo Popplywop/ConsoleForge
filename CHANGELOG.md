@@ -9,6 +9,16 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `TextAreaState.Backspace(indentUnit)`: Backspace for an editor whose Tab key types spaces. It deletes a whole
+  unit when one is right before the cursor, and is the plain Backspace otherwise.
+
+### Fixed
+
+- `VimState`: after Tab in Insert mode with `ExpandTab` on, Backspace took back one space of the indent. It takes
+  back the whole `IndentUnit` (found building Kiln, a SQL IDE).
+
 ## [0.12.1]
 
 ### Fixed
