@@ -1,0 +1,34 @@
+name: macOS
+
+# The full suite on a Mac, once a week and by hand before a release. Not on pull requests: GitHub is often so slow to
+# provide a macOS runner that the job was cancelled before it started, and it held up work that had nothing to do with it.
+# A run cancelled with no steps means no runner turned up, not that anything is broken.
+on:
+  schedule:
+    - cron: '23 9 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Build
+        run: dotnet build ConsoleForge.slnx -c Release
+
+      # The tests that need libghostty-vt skip here; Linux runs them on every pull request.
+      - name: Test
+        run: dotnet test ConsoleForge.slnx -c Release --no-build
