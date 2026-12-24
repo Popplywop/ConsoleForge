@@ -87,10 +87,11 @@ public class VimStateInsertOptionsTests
     [InlineData("|x", "i<Tab><BS>", "|x")]
     [InlineData("a|", "a<Tab><BS>", "a|")]
     [InlineData("|x", "i<Tab><Tab><BS>", "    |x")]
-    [InlineData("      |x", "i<BS>", "  |x")]
-    [InlineData("  |x", "i<BS>", " |x")]
+    [InlineData("      |x", "i<BS>", "    |x")]
+    [InlineData("  |x", "i<BS>", "|x")]
+    [InlineData("ab|", "a<Tab>", "ab  |")]
     [InlineData("a\n|b", "i<BS>", "a|b")]
-    public void Backspace_TakesBackAWholeIndentUnit(string before, string keys, string after) =>
+    public void TabAndBackspace_MoveByTabStops(string before, string keys, string after) =>
         Assert.Equal(after, Show(From(before).Run(keys)));
 
     [Fact]
