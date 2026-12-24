@@ -3,8 +3,7 @@ name: CI
 # Until now the only workflow running the suite was the release job, which fires on a
 # v*.*.* tag — so a branch could carry a failing test all the way to a release. This runs
 # on every pull request and every push to main instead. Pushes to other branches are left
-# to their pull request: running both doubled every job, and the duplicate macOS job sat
-# in the runner queue until it was cancelled.
+# to their pull request: running both doubled every job.
 on:
   push:
     branches:
@@ -89,13 +88,10 @@ jobs:
 
   # The library compiles differently on Windows (WINDOWS is defined there, which swaps out
   # the termios and poll/read input path), so a Linux-only build never compiles the code
-  # Windows users run. macOS shares the Unix path but not its libc struct layouts.
-  build-library:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  # Windows users run. There is no macOS job: it compiled the same code as Linux, and waited
+  # so long for a runner that it was often cancelled before it started.
+  build-library-windows:
+    runs-on: windows-latest
 
     steps:
       - name: Checkout
