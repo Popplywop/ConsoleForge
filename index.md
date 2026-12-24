@@ -4,10 +4,11 @@ _layout: landing
 
 # ConsoleForge
 
-An Elm-architecture TUI framework for .NET 10. Immutable model → pure update → declarative view.
+**Terminal apps in C#, the Elm way.** Your app is an immutable record, a pure `Update` and a pure `View`.
 
 ```bash
-dotnet add package ConsoleForge
+dotnet new install ConsoleForge.Templates
+dotnet new consoleforge -n MyApp
 ```
 
 <!-- doccheck: program -->
@@ -17,9 +18,9 @@ using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
 
-await App.Run(new HelloModel(), theme: Theme.Dark);
+await App.Run(new Counter(), theme: Theme.Dark);
 
-sealed record HelloModel(int Count = 0) : Model
+sealed record Counter(int Count = 0) : Model
 {
     public override Step Update(IMsg msg) => msg switch
     {
@@ -34,9 +35,11 @@ sealed record HelloModel(int Count = 0) : Model
 
 ## Where to go
 
-- **[Introduction](docs/introduction.md)** — the Elm loop, and why widgets hold no state of their own.
-- **[Getting Started](docs/getting-started.md)** — build and run your first app.
-- **[Widgets](docs/widgets.md)** — the sixteen built-ins and what each is for.
-- **[Source Generators](src/ConsoleForge.SourceGen/README.md)** — drop the `Update` switch with `[DispatchUpdate]`.
-- **[Changelog](CHANGELOG.md)** — what shipped in each release.
-- **[API Reference](api/ConsoleForge.Core.App.yml)** — every public type.
+| | |
+|---|---|
+| **[Getting started](docs/getting-started.md)** | Build and run your first app |
+| **[How it works](docs/introduction.md)** | The loop, in five minutes |
+| **[Widgets](docs/widgets.md)** | All 21, with examples |
+| **[API reference](api/ConsoleForge.Core.App.yml)** | Every public type |
+
+See it in a real app: [Kiln](https://github.com/Popplywop/kiln), a SQL Server IDE built on ConsoleForge.

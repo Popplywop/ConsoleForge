@@ -1,30 +1,6 @@
 # Layout
 
-Layout runs in two phases, and they are strictly separated. First `LayoutEngine` resolves
-every widget's `SizeConstraint` into a concrete `Region`. Only then does each widget write
-cells into the region it was given. Nothing measures during rendering, and rendering never
-changes a size.
-
-## Constraints
-
-A widget's `Width` and `Height` are each a <xref:ConsoleForge.Layout.SizeConstraint>. There
-are seven:
-
-| Constraint | Meaning |
-|---|---|
-| `SizeConstraint.Fixed(n)` | Exactly `n` columns or rows. |
-| `SizeConstraint.Flex(weight)` | A share of what is left over, in proportion to `weight`. |
-| `SizeConstraint.Percent(n)` | `n` percent (0 to 100) of the container's whole extent, rounded down. |
-| `SizeConstraint.Ratio(a, b)` | `a / b` of the container's whole extent, rounded down. |
-| `SizeConstraint.Auto` | As much as the content wants. |
-| `SizeConstraint.Min(n, inner)` | `inner`, but never below `n`. |
-| `SizeConstraint.Max(n, inner)` | `inner`, but never above `n`. |
-
-`Min` and `Max` wrap another constraint rather than replacing it, so they compose:
-`SizeConstraint.Max(40, SizeConstraint.Auto)` is a content size capped at 40 columns.
-
-Fixed sizes are taken out first, then what remains is divided among the flex weights. Two
-children at `Flex(1)` and `Flex(3)` split the leftover one quarter to three quarters.
+Stack children in a `Container`, and give each a `Width` and `Height`:
 
 ```csharp
 new Container(Axis.Horizontal, [
@@ -33,120 +9,88 @@ new Container(Axis.Horizontal, [
 ])
 ```
 
-`Percent` and `Ratio` take a share of the container's whole extent along the axis, not of
-what the fixed children leave over, and claim it in the same pass as `Fixed` children,
-before the flex children share the rest. `Min` and `Max` fold over them as over `Fixed`.
-`Percent(n)` is `Ratio(n, 100)`; `Percent` needs 0 to 100, `Ratio` a non-negative numerator
-no larger than a positive denominator, or `ArgumentOutOfRangeException` is thrown.
+## Sizes
 
-If the claims add up to more than the container and any child is a percent or ratio, space
-goes to the children in order until it runs out, as with measured children, and no
-`LayoutConstraintException` is raised. Later children are clipped whatever their constraint:
-`Percent(100)` before `Fixed(3)` leaves the fixed child 0. A direct child
-of a scrolling container takes its share of the viewport, as a flex child does. Inside an
-`Auto`-sized widget there is no whole to take a share of along the axis it is summing, or
-where the space is unlimited, so a share measures as 0 there, as a flex child does.
+| `SizeConstraint` | Means |
+|---|---|
+| `Fixed(24)` | Exactly 24 columns or rows |
+| `Flex(1)` | A share of what is left over |
+| `Percent(30)` | 30% of the whole container |
+| `Ratio(1, 3)` | A third of the whole container |
+| `Auto` | As big as the content |
+| `Min(10, inner)` | `inner`, but at least 10 |
+| `Max(40, inner)` | `inner`, but at most 40 |
 
-## Auto needs IMeasurable
+`Min` and `Max` wrap any other size: `Max(40, Auto)` is content capped at 40.
 
-`Auto` asks the widget how big it wants to be, which only works if the widget can answer.
-That is what <xref:ConsoleForge.Layout.IMeasurable> is for: one `Measure(availableWidth,
-availableHeight)` method returning the size the content wants.
+**The order:** fixed, percent, ratio and auto children are sized first. Flex children split the rest by weight, so `Flex(1)` beside `Flex(3)` gets a quarter of it.
 
-Widgets that implement it are marked in the [widget catalogue](widgets.md). **A widget that
-does not implement `IMeasurable` treats `Auto` as `Flex(1)`** — it is not an error, and it
-will not warn you, so if an `Auto` size behaves like a flex share, that is why.
+**When it doesn't fit:**
 
-### The flex-inside-auto trap
+- Fixed children that can't fit throw `LayoutConstraintException`.
+- With a percent or ratio child among them, space goes to children in order until it runs out, and later ones are cut.
 
-A flex child contributes nothing along the stacking axis. Flex means "fill what is left
-over", which is not a content size — so an `Auto` container whose children are all flex
-measures to **zero** along that axis and disappears:
+## Spacing
 
 ```csharp
-// Wrong: Auto height, but the child only knows how to fill.
+new Container(Axis.Vertical, [header, body, footer]) { Gap = 1 }
+new Container(Axis.Vertical, [body, help]) { Justify = Justify.SpaceBetween }
+
+Style.Default.Padding(1)           // inside, all sides
+Style.Default.Padding(0, 2)        // vertical, horizontal
+Style.Default.Margin(1, 2, 1, 2)   // outside: top, right, bottom, left
+```
+
+`Justify` places space nobody claimed:
+
+| `Justify` | Free space goes |
+|---|---|
+| `Start` | After the last child (the default) |
+| `End` | Before the first |
+| `Center` | Half on each side |
+| `SpaceBetween` | Between children |
+| `SpaceAround` | Around each child |
+
+It has no effect when there is a flex child, which takes all the free space, or in a scrollable container.
+
+## Scrolling
+
+```csharp
+new Container(Axis.Vertical, children, scrollable: true) { ScrollOffset = Offset }
+```
+
+Children keep their own size and may run past the edge. The offset is clamped for you, so the model can add to it without knowing how long the content is.
+
+Lists, tables, trees and text areas scroll by themselves. You don't need this for them.
+
+## Auto: sizing to content
+
+`Auto` asks the widget how big it wants to be. These can answer: `TextBlock`, `Button`, `Spinner`, `HelpBar`, `CommandPalette`, `BorderBox`, `Container`, `ZStack` and `HorizontalShelf`.
+
+> [!IMPORTANT]
+> Any other widget treats `Auto` as `Flex(1)`, without a warning. If an `Auto` size acts like a flex share, this is why.
+
+To support it in your own widget, implement `IMeasurable`:
+
+```csharp
+Size Measure(int availableWidth, int availableHeight);
+```
+
+Keep it pure and cheap, and never ask for more than was offered.
+
+### The empty box
+
+This draws nothing:
+
+```csharp
+// Wrong: the box asks its child for a height, and the child says "whatever is left".
 new Container(Axis.Vertical, height: SizeConstraint.Auto, children: [
     new Container(Axis.Vertical, height: SizeConstraint.Flex(1), children: [body]),
 ])
 ```
 
-Give the outer container a `Fixed` or `Flex` height instead, or give the child a size it can
-actually report. Across the stacking axis the rule reverses: a flex child does take the full
-width on offer, because that is what it will fill.
+A flex child has no size of its own, so an `Auto` parent collapses. The same happens to an `Auto` box around a `List` in a scrolling container. Give one of them a real size, such as `Fixed(5)` or `Min(5, Flex(1))`.
 
-A scrollable container has no end for a flex child to fill to, so along the axis that scrolls
-a flex child measures to nothing inside any `Auto` widget. An `Auto`-height `BorderBox` around
-a `List` is then just its border. Give the list a height, such as
-`SizeConstraint.Min(5, SizeConstraint.Flex(1))` or `SizeConstraint.Fixed(5)`.
+## Regions
 
-## Margin and padding
-
-Padding is space inside a widget's region; margin is space outside it. Both are enforced by
-the layout engine, not drawn by the widget:
-
-```csharp
-Style.Default.Padding(1)          // all four sides
-Style.Default.Padding(0, 2)       // vertical, horizontal
-Style.Default.Margin(1, 2, 1, 2)  // top, right, bottom, left
-```
-
-A `BorderBox` insets its body by its border and padding together, and measures to at least
-the width its title needs between the corners — so an `Auto` box never clips its own title.
-
-## Gaps
-
-`Container.Gap` leaves that many empty cells between each pair of neighbouring children
-along the container's direction, and none before the first or after the last:
-
-```csharp
-new Container(Axis.Vertical, [header, body, footer]) { Gap = 1 }
-```
-
-Gaps come off the space before children are sized, so flex children share what fixed sizes
-and gaps leave. `Percent` and `Ratio` stay a share of the container's whole extent. A child
-of size zero still counts as a child and still has a gap on each side. `Measure` includes
-the gaps, so an `Auto` container is as tall as its children and gaps together, and in a
-scrollable container the gaps are part of the content and scroll with it.
-
-When children and gaps together are longer than the container, they clip the way an
-over-full layout does: children keep their size in order until the space runs out. Fixed
-children that fit without the gaps but not with them throw `LayoutConstraintException`, as
-any fixed layout that does not fit. The gap itself is not drawn; it shows the container's
-own background. A negative `Gap` throws `ArgumentOutOfRangeException`.
-
-## Justification
-
-`Container.Justify` places the space its children leave unclaimed along the container's
-direction. It is `Start` by default, which puts it all after the last child:
-
-```csharp
-new Container(Axis.Vertical, [body, help]) { Justify = Justify.SpaceBetween }
-```
-
-| `Justify` | Unclaimed space goes |
-|---|---|
-| `Start` | after the last child |
-| `End` | before the first child |
-| `Center` | half before, half after; an odd cell goes after |
-| `SpaceBetween` | shared between neighbours; a single child stays at the start |
-| `SpaceAround` | an equal share around each child, so the ends get half a share |
-
-Only space nothing claims is placed. Flex children take what fixed sizes, measured sizes
-and gaps leave, so a container with a flex child has nothing to justify; gaps stay between
-neighbours and justification adds to them. Centring a fixed-size child is
-`new Container(axis, [child]) { Justify = Justify.Center }` rather than a flex spacer on each
-side. A scrollable container ignores `Justify`, since its content is not bound to its
-height.
-
-## Regions and rendering
-
-Once sizes resolve, each widget gets an `IRenderContext` scoped to its `Region` and writes
-cells into it. Two rules hold there:
-
-- **Render must be free of side effects.** No writing to stdout or stderr, no mutating the
-  model, no I/O. The renderer may skip a widget whose region and inputs have not changed.
-- **A widget cannot draw outside its region.** `SubRenderContext` clips children, which is
-  what makes `Container` scrolling and `Modal` layering work.
-
-The renderer double-buffers and diffs per cell, with per-widget dirty tracking, so a frame
-in which one character changed writes one character to the terminal.
+Once sizes are known, each widget draws into its own region and can't draw outside it. Give a widget a `FocusKey` and your model is told its region with `RegionChangedMsg` whenever it moves or resizes.

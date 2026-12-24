@@ -1,17 +1,13 @@
 # Commands and subscriptions
 
-`Update` is pure, so it cannot await anything or touch the outside world. Instead it
-*describes* the work and hands it back. Two kinds exist:
+`Update` can't wait or do I/O. It describes work instead, and the result comes back as a message.
 
-- A **command** (<xref:ConsoleForge.Core.ICmd>) runs once and produces one message.
-- A **subscription** (<xref:ConsoleForge.Core.ISub>) stays alive and produces many.
-
-Both run off the loop and feed their results back in as ordinary messages, so there is only
-ever one place where state changes.
+| Use a | When |
+|---|---|
+| **Command** | Something happens once: a request, a file, a process |
+| **Subscription** | Something keeps happening: a timer, a stream, a watcher |
 
 ## Commands
-
-Return one from `Update` alongside the next model:
 
 ```csharp
 KeyMsg { Key: ConsoleKey.R } => (
@@ -19,42 +15,28 @@ KeyMsg { Key: ConsoleKey.R } => (
     Cmd.Run(async ct => new DataLoadedMsg(await Fetch(ct)))),
 ```
 
-`Cmd.Run` hands you a `CancellationToken` — the app cancels in-flight work on shutdown, so
-pass it down to anything that accepts one.
+Pass the token on. It is cancelled when the app closes.
 
 | Command | Does |
 |---|---|
-| `Cmd.Run(fn)` | Runs `fn` on the thread pool; its returned message comes back to `Update`. |
-| `Cmd.Msg(msg)` | Delivers a message on the next turn of the loop. |
-| `Cmd.Quit()` | Ends the app. The terminal is restored on the way out. |
-| `Cmd.Batch(a, b, …)` | Runs several at once, in no particular order. |
-| `Cmd.Sequence(a, b, …)` | Runs several in order, each after the last finishes. |
-| `Cmd.Tick(interval, fn)` | Fires `fn` once, after `interval`. |
-| `Cmd.Debounce(key, interval, fn)` | Fires only after `interval` of quiet, per `key`. |
-| `Cmd.Throttle(key, interval, fn)` | Fires at most once per `interval`, per `key`. |
-| `Cmd.Preload(payload)` | Uploads an image to the terminal now, so its first frame only places it. Produces no message. |
+| `Cmd.Run(fn)` | Async work, then a message |
+| `Cmd.Msg(msg)` | Sends a message next |
+| `Cmd.Quit()` | Ends the app |
+| `Cmd.Batch(a, b)` | Both at once; nulls are skipped |
+| `Cmd.Sequence(a, b)` | One after the other |
+| `Cmd.Tick(time, fn)` | Once, after a delay |
+| `Cmd.Debounce(key, time, fn)` | After things go quiet |
+| `Cmd.Throttle(key, time, fn)` | At most once per interval |
+| `Cmd.SetClipboard(text)` | [Copies](#the-clipboard) |
+| `Cmd.RequestClipboard()` | [Asks for the clipboard](#the-clipboard) |
+| `Cmd.Exec(startInfo, fn)` | [Runs a program](#run-another-program) in the terminal |
+| `Cmd.Suspend()` | [Stops the app](#suspend-with-ctrlz), as Ctrl+Z does |
+| `Cmd.Println(text)` | A line above an [inline app](running.md#inline-under-the-prompt) |
+| `Cmd.Preload(payload)` | Uploads an [image](images.md#upload-before-you-show-it) early |
 
-`Cmd.None` is `null` — returning no command is just returning `null`.
+### Search as you type
 
-`Batch` and `Sequence` return `ICmd?`, and skip nulls, so you can build a list conditionally
-without filtering it first.
-
-### Repeating with Tick
-
-`Cmd.Tick` fires **once**. To keep something going, return a fresh one each time the tick
-arrives — which is how a spinner animates:
-
-```csharp
-private Step OnTick() => (
-    this with { Frame = Frame + 1 },
-    Cmd.Tick(TimeSpan.FromMilliseconds(80), _ => new TickMsg()));
-```
-
-### Debounce and throttle
-
-Both key off a string, so a command built fresh inside `Update` still coalesces with the one
-before it. That is what makes them usable from a pure function — you are not holding a timer,
-the dispatcher is:
+`Debounce` waits for a pause. Commands with the same key replace each other:
 
 ```csharp
 TextChangedMsg t => (
@@ -62,32 +44,29 @@ TextChangedMsg t => (
     Cmd.Debounce("search", TimeSpan.FromMilliseconds(250), _ => new SearchMsg(t.Value))),
 ```
 
-Use the same key for the same logical action. Different keys never coalesce with each other.
+### Loading data
 
-### Loading data with Loadable
+`Loadable<T>` keeps track of loading, the value and the error for you. An old, slow reply can't overwrite a newer one.
 
-`Loadable<T>` is data fetched asynchronously, as a pure value in the model: its `Status`
-(`Idle`, `Loading`, `Loaded`, `Failed`), the last `Value`, the last `Error`, and which
-`Request` is the latest. `Load` returns the next state and the command that fetches; the
-reply comes back as a `LoadResult<T>`, and `Handle` applies it only if it answers the latest
-request, so a slow reply to an earlier load cannot overwrite a newer one. An exception from
-the fetch becomes a failed result, not a `CmdErrorMsg` that cannot say which load it was.
-
+<!-- doccheck: snippet -->
 ```csharp
+static class Api
+{
+    public static Task<string[]> GetPostsAsync(CancellationToken ct) => Task.FromResult(new[] { "Hello" });
+}
+
 sealed record Feed(Loadable<string[]> Posts) : Model
 {
-    static Task<string[]> FetchPosts(CancellationToken ct) => Api.GetPostsAsync(ct);
-
-    // Loading at start: the first model is the request's state, Init sends its command.
+    // Loading from the start: this state goes with the command Init sends.
     public static Feed Initial() => new(new Loadable<string[]>("posts").Loading());
-    public override ICmd? Init() => Posts.Fetch(FetchPosts);
+    public override ICmd? Init() => Posts.Fetch(Api.GetPostsAsync);
 
     public override Step Update(IMsg msg)
     {
         if (Posts.Handles(msg)) return this with { Posts = Posts.Handle(msg) };
         if (msg is KeyMsg { Key: ConsoleKey.R })
         {
-            var (posts, cmd) = Posts.Load(FetchPosts);
+            var (posts, cmd) = Posts.Load(Api.GetPostsAsync);
             return (this with { Posts = posts }, cmd);
         }
         return this;
@@ -97,20 +76,45 @@ sealed record Feed(Loadable<string[]> Posts) : Model
     {
         LoadStatus.Loading => new TextBlock("Loading…"),
         LoadStatus.Failed  => new TextBlock($"Failed: {Posts.Error!.Message}. r to retry."),
-        _                  => new List(Posts.Value ?? []),
+        _                  => new ConsoleForge.Widgets.List(Posts.Value ?? []),
     };
 }
 ```
 
-The key names the loadable in its results, so two of the same type in one model take only
-their own. The last value is kept while a reload is out and after one fails, so the view can
-keep showing it.
+The last value stays available while reloading and after a failure, so you can keep showing it.
+
+### Run another program
+
+Hand the terminal over, for example to the user's editor:
+
+```csharp
+KeyMsg { Key: ConsoleKey.E } => (this, Cmd.Exec(
+    new ProcessStartInfo("vim", Path),
+    r => new EditedMsg(r))),
+```
+
+Your app pauses, then redraws and gets the message. `r` has the exit code, or the error if it didn't start. To run a shell command line, start the shell itself.
+
+### The clipboard
+
+`Cmd.SetClipboard` asks the terminal to copy, so it works over SSH too. Terminals don't confirm it, and tmux needs `set -g set-clipboard on`.
+
+`Cmd.RequestClipboard` asks for a `ClipboardMsg`. Many terminals refuse, and you won't be told, so never depend on it. Normal pasting arrives as a [`PasteMsg`](keyboard.md#paste).
+
+### Suspend with Ctrl+Z
+
+In an app, Ctrl+Z is just a key. Bind it if you want it:
+
+```csharp
+KeyMsg { Key: ConsoleKey.Z, Ctrl: true } => (this, Cmd.Suspend()),
+ResumeMsg => (this, RefreshClock()),     // after fg
+```
+
+Linux and macOS only; it does nothing on Windows.
 
 ## Subscriptions
 
-A command ends. A subscription keeps producing until you stop asking for it. Implement
-<xref:ConsoleForge.Core.IHasSubscriptions> on your model and return the ones that should be
-running *right now*:
+Implement `IHasSubscriptions` and return what should be running **right now**:
 
 ```csharp
 public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() =>
@@ -119,79 +123,56 @@ public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() =>
         : [];
 ```
 
-The framework diffs that list against the previous frame by key and starts or stops the
-difference. Returning a subscription every frame does not restart it; dropping it from the
-list stops it. **The key must be stable** — a key built from a changing value restarts the
-subscription on every frame.
+The framework starts and stops them to match. Leave one out, and it stops.
+
+> [!IMPORTANT]
+> Keep the key the same from frame to frame. A key that changes restarts the subscription every time.
 
 | Subscription | Source |
 |---|---|
-| `Sub.Interval(interval, fn)` | A repeating timer. |
-| `Sub.FromAsyncEnumerable(factory)` | An `IAsyncEnumerable<IMsg>`; the token cancels on stop. |
-| `Sub.FromObservable(observable)` | Any `IObservable<IMsg>`. |
-| `Sub.Map(sub, fn)` | Another subscription's messages, transformed. |
+| `Sub.Interval(time, fn)` | A repeating timer |
+| `Sub.FromAsyncEnumerable(factory)` | An `IAsyncEnumerable<IMsg>` |
+| `Sub.FromObservable(observable)` | An `IObservable<IMsg>` |
+| `Sub.Map(sub, fn)` | Another subscription, transformed |
 
 ### Animation
 
-A `Spring` is a pure value in your model that moves toward its `Target` each time you
-`Step` it. Declare the frame timer only while it has somewhere to go, and the subscription
-stops by itself when the spring settles, so an idle app draws nothing:
+A `Spring` moves towards its `Target` a little on each step. Run the timer only while it is moving:
 
 <!-- doccheck: snippet -->
 ```csharp
 public sealed record FrameMsg : IMsg;
 
-public sealed record Loader(Spring Bar, double Done) : IModel, IHasSubscriptions
+public sealed record Loader(Spring Bar) : Model, IHasSubscriptions
 {
     static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(16);
 
-    public Step Update(IMsg msg) => msg switch
+    public override Step Update(IMsg msg) => msg switch
     {
-        FrameMsg => (this with { Bar = Bar.Step(Frame) }, null),
-        // Retargeting keeps the position and velocity, so the bar bends toward 80.
-        KeyMsg => (this with { Bar = Bar with { Target = 80 } }, null),
-        _ => (this, null),
+        FrameMsg => this with { Bar = Bar.Step(Frame) },
+        KeyMsg   => this with { Bar = Bar with { Target = 80 } },   // bends towards 80
+        _ => this,
     };
 
     public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() =>
         Bar.IsSettled ? [] : [("bar", Sub.Interval(Frame, _ => new FrameMsg()))];
 
-    public IWidget View() => new ProgressBar(Bar.Position);
+    public override IWidget View() => new ProgressBar(Bar.Position);
 }
 ```
 
-`Step` solves the spring's equation exactly instead of integrating it, so a late frame
-cannot destabilise it, and splitting a step in two gives the same result. Stiffness and
-damping set the feel; damping of `2 * Math.Sqrt(Stiffness)` is the fastest approach with no
-overshoot, and anything lower rings. Zero damping never settles.
+`Stiffness` sets the speed. Damping of `2 * Math.Sqrt(Stiffness)` is the fastest without overshooting; less makes it bounce, and zero never settles.
 
 ### Subscriptions of nested components
 
-Only the root model is asked for subscriptions. A component implements
-`IHasSubscriptions` the same way, and the root includes them — the parent decides what
-runs, as an Elm parent does with `Sub.batch` and `Sub.map`:
+Only the root model is asked. It adds its children's:
 
 ```csharp
 public IReadOnlyList<(string Key, ISub Sub)> Subscriptions() => Sub.Batch(
     [("clock", Sub.Interval(TimeSpan.FromSeconds(1), _ => new TickMsg()))],
-    Component.Subscriptions("prlist", PrList),   // "prlist/spinner" while it loads
+    Component.Subscriptions("list", ListPage),   // its "spinner" becomes "list/spinner"
     Component.Subscriptions("modal", Modal));    // nothing while Modal is null
 ```
 
-`Component.Subscriptions` prefixes the child's keys (`"prlist/spinner"`), so two children
-cannot collide, and contributes nothing for a null child. `Sub.Batch` concatenates and
-rejects a duplicate key, which would otherwise mean one of the two silently never runs.
-Pass a map function to tag a child's messages when two instances of the same component
-would otherwise both react to them.
-
-This is what a spinner on a page wants: the interval runs exactly while the page is in
-the model and loading. A `Cmd.Tick` that re-arms itself on each tick stops for good the
-first time the tick is routed elsewhere — to an open modal, say.
-
-Subscriptions are built on System.Reactive, the framework's only runtime dependency.
-
-## Which to reach for
-
-Fetch a page of results, save a file, run a subprocess: a command. A clock, a file watcher,
-a socket, anything that pushes: a subscription. If you find yourself returning a `Cmd.Tick`
-that reschedules itself forever, that is a subscription wearing a disguise.
+> [!TIP]
+> If a `Cmd.Tick` starts another `Cmd.Tick` for ever, it should be a subscription.

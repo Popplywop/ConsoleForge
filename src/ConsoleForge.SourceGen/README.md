@@ -1,6 +1,6 @@
 # ConsoleForge.SourceGen
 
-Roslyn source generator for [ConsoleForge](https://github.com/Popplywop/ConsoleForge). Eliminates `Update(IMsg)` dispatch boilerplate from your models and components.
+Writes the `Update` switch for your [ConsoleForge](https://github.com/Popplywop/ConsoleForge) models, from methods named after your messages.
 
 ## Installation
 
@@ -9,9 +9,9 @@ dotnet add package ConsoleForge
 dotnet add package ConsoleForge.SourceGen
 ```
 
-> **Note:** This is a development dependency — it runs at compile time and produces no runtime overhead.
+It runs at compile time and adds nothing to your app.
 
-## `[DispatchUpdate]` — Auto-generated Update dispatch
+## `[DispatchUpdate]`: Auto-generated Update dispatch
 
 Instead of writing the `Update` switch by hand:
 
@@ -20,28 +20,29 @@ public Step Update(IMsg msg) => msg switch
 {
     NavUpMsg   => OnNavUp(),
     NavDownMsg => OnNavDown(),
-    SelectMsg  => OnSelect(),
     _          => (this, null),
 };
 ```
 
 Mark the type `partial` and add `[DispatchUpdate]`:
 
+<!-- doccheck: snippet -->
 ```csharp
+sealed record NavUpMsg : IMsg;
+sealed record NavDownMsg : IMsg;
+
 [DispatchUpdate]
-sealed partial record ListPage(int Index = 0) : Model, IComponent
+sealed partial record ListPage(string[] Items, int Index = 0) : Model, IComponent
 {
     static readonly KeyMap Keys = new KeyMap()
         .On(ConsoleKey.UpArrow,   () => new NavUpMsg())
-        .On(ConsoleKey.DownArrow, () => new NavDownMsg())
-        .On(ConsoleKey.Enter,     () => new SelectMsg());
+        .On(ConsoleKey.DownArrow, () => new NavDownMsg());
 
     public override IWidget View() => new ConsoleForge.Widgets.List(Items, Index);
 
-    // Generator finds On{X} methods → emits Update() with a switch
-    Step OnNavUp()   => this with { Index = Index - 1 };
-    Step OnNavDown() => this with { Index = Index + 1 };
-    Step OnSelect()  => this with { Result = Items[Index] };
+    // The generator writes Update() from these.
+    Step OnNavUp()   => this with { Index = Math.Max(0, Index - 1) };
+    Step OnNavDown() => this with { Index = Math.Min(Items.Length - 1, Index + 1) };
 }
 ```
 
@@ -62,7 +63,7 @@ The generator:
 
 A handler may also return the `(IModel, ICmd?)` tuple that `Update` returned before `Step`.
 
-## `[Component]` — Scaffold boilerplate
+## `[Component]`: Scaffold boilerplate
 
 When combined with `[DispatchUpdate]` (or used alone), `[Component]` generates:
 
@@ -90,16 +91,16 @@ sealed partial record FilePicker(string? Result = null) : IComponent<string>
 | Code | Severity | Description |
 |------|----------|-------------|
 | CFG001 | Error | Type must be declared `partial` to use `[DispatchUpdate]` |
-| CFG002 | Warning | Handler skipped — message type not found or duplicate handler |
+| CFG002 | Warning | Handler skipped: message type not found or duplicate handler |
 | CFG003 | Warning | Handler return type must be `Step` or `(IModel, ICmd?)` |
-| CFG004 | Info | Type already declares `Update(IMsg)` — generator skips dispatch |
+| CFG004 | Info | Type already declares `Update(IMsg)`: generator skips dispatch |
 
 ## Requirements
 
 - **ConsoleForge** ≥ 0.2.0 (provides the trigger attributes)
 - **.NET SDK** ≥ 10.0
-- No runtime dependency — the generator runs at compile time only
+- No runtime dependency: the generator runs at compile time only
 
 ## License
 
-MIT — see [LICENSE](https://github.com/Popplywop/ConsoleForge/blob/main/LICENSE).
+MIT: see [LICENSE](https://github.com/Popplywop/ConsoleForge/blob/main/LICENSE).

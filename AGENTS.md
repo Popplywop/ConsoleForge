@@ -211,6 +211,14 @@ Gotchas:
   does nothing. Bump the version instead.
 - A published NuGet version cannot be replaced, only unlisted.
 
+## User docs
+
+The README is the front page: what ConsoleForge is, a quick start, where to look next. It is also the NuGet readme, so
+its links are absolute. Everything else is in `docs/`, one page per topic, listed in `docs/toc.yml`. Write for someone
+building an app: show code first, keep sentences short, prefer tables and lists to paragraphs, and leave edge cases that
+only matter to an implementer to the XML docs. Mark a complete sample with `<!-- doccheck: snippet -->` (or `program`) so
+that `python3 scripts/check-doc-samples.py` compiles it, and run `docfx docfx.json --warningsAsErrors` to catch dead links.
+
 ## Definition of Done
 
 A change is finished when every line below is true, not when the code works. The

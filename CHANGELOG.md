@@ -9,6 +9,12 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- The README is a short front page, and the docs are one page per topic, with every topic that was only in the README.
+  Corrected along the way: a PNG alone draws nothing on a terminal without Kitty graphics (the half-block fallback needs
+  `RgbaData`), and the widget and focus lists were out of date. `scripts/check-doc-samples.py` checks every docs page.
+
 ## [0.12.2]
 
 ### Added

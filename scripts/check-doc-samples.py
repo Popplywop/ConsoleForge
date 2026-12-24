@@ -26,11 +26,7 @@ OUT = REPO / "artifacts" / "doccheck"
 DOCS = [
     "README.md",
     "index.md",
-    "docs/introduction.md",
-    "docs/getting-started.md",
-    "docs/keyboard.md",
-    "docs/state-reducers.md",
-    "docs/commands-and-subscriptions.md",
+    *sorted(str(p.relative_to(REPO)) for p in (REPO / "docs").glob("*.md")),
     "src/ConsoleForge.SourceGen/README.md",
 ]
 
