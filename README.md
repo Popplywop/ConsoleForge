@@ -1,3 +1,5 @@
+![ConsoleForge logo: flames over an anvil](https://raw.githubusercontent.com/Popplywop/ConsoleForge/main/images/logo.png)
+
 # ConsoleForge
 
 **Terminal apps in C#, the Elm way.** Your app is an immutable record, a pure `Update` and a pure `View`. ConsoleForge does the rest.
