@@ -559,4 +559,52 @@ public class TextInputStateTests
         foreach (var offset in System.Globalization.StringInfo.ParseCombiningCharacters(text)) boundaries.Add(offset);
         Assert.Contains(index, boundaries);
     }
+
+    // ── Replacing text that is followed by a combining mark ───────────────────
+
+    // Without the tab, "\u0301" joins the "a" before it, so the place the selection had is no
+    // longer one the cursor may stand on. The new text goes there all the same.
+
+    [Fact]
+    public void TypingOverASelection_BeforeACombiningMark_GoesWhereTheSelectionWas()
+    {
+        var before = new TextInputState("a\t\u0301b", 2, 1);
+        var s = before.HandleKey(Char('x'));
+
+        Assert.Equal("ax\u0301b", s.Value);
+        Assert.Equal(3, s.Cursor);
+        Assert.Equal("ax\u0301yb", s.HandleKey(Char('y')).Value);
+        Assert.Equal(before, s.Undo());
+        Assert.Equal(s, s.Undo().Redo());
+    }
+
+    [Fact]
+    public void InsertOverASelection_BeforeACombiningMark_PutsTheCursorAfterTheText()
+    {
+        var before = new TextInputState("a\t\u0301b", 1, 2); // the selection made backwards
+        var s = before.Insert("xyz");
+
+        Assert.Equal("axyz\u0301b", s.Value);
+        Assert.Equal(5, s.Cursor);
+        Assert.Equal(before, s.Undo());
+    }
+
+    [Fact]
+    public void TypingBeforeALeadingCombiningMark_KeepsTheOrderTyped()
+    {
+        var s = new TextInputState("\u0301b", 0).HandleKey(Char('x')).HandleKey(Char('y'));
+
+        Assert.Equal("x\u0301yb", s.Value);
+        Assert.Equal(3, s.Cursor);
+    }
+
+    [Fact]
+    public void TypingAnEmojiOverASelection_BeforeACombiningMark_KeepsItsHalvesTogether()
+    {
+        // A terminal without the Kitty protocol delivers an emoji as two keys.
+        var s = new TextInputState("a\t\u0301b", 2, 1).HandleKey(Char('\uD83D')).HandleKey(Char('\uDC4D'));
+
+        Assert.Equal("a\U0001F44D\u0301b", s.Value);
+        Assert.Equal(4, s.Cursor);
+    }
 }

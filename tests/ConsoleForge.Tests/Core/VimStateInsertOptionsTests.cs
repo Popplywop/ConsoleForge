@@ -101,4 +101,11 @@ public class VimStateInsertOptionsTests
     [Fact]
     public void Backspace_OverAnIndent_IsRepeatedByDot() =>
         Assert.Equal("a\n|b", Show(From("    |a\n    b").Run("i<BS><Esc>jllll.")));
+
+    [Fact]
+    public void AutoIndent_EnterOverASelection_BeforeACombiningMark_SplitsWhereTheSelectionWas()
+    {
+        var s = new VimState(new TextAreaState(["  a\t\u0301b"], 0, 4, 0, (0, 3))) { Mode = VimMode.Insert, AutoIndent = true };
+        Assert.Equal("  a\n  \u0301|b", VimKit.Show(s.Run("<CR>")));
+    }
 }

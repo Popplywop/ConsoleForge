@@ -20,6 +20,10 @@ marked **Breaking**.
   compiled to native code: the model's properties had been trimmed away. `IModel` now keeps them.
 - `VimState`: `p` or `P` over a selection crashed when it put whole lines and `MaxLines` left no room for the first of them.
   The paste now keeps what fits, as every other paste does, and the cursor goes to the last line.
+- Text typed or pasted over a selection went in one character too early when a combining mark (or anything else that joins the
+  character before it, such as an emoji's skin tone) came right after the selection. It now goes exactly where the selection
+  was, in `TextInputState`, `TextAreaState` and the Vim commands that replace text (`c`, `s`, `r`, `p`, `P`). The cursor ends
+  up after the new text, also when nothing was selected; it used to go back in front of it.
 
 ### Changed
 
