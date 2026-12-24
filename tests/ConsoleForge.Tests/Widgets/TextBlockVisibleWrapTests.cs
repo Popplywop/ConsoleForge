@@ -1,6 +1,7 @@
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Widgets;
 
@@ -93,11 +94,6 @@ public class TextBlockVisibleWrapTests
     private static long AllocatedPerRender(TextBlock block)
     {
         var ctx = new WriteRecorder(80, 24);
-        for (int i = 0; i < 20; i++) { ctx.Writes.Clear(); block.Render(ctx); }
-
-        const int Iterations = 50;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < Iterations; i++) { ctx.Writes.Clear(); block.Render(ctx); }
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / Iterations;
+        return AllocatedPerCall(() => { ctx.Writes.Clear(); block.Render(ctx); });
     }
 }

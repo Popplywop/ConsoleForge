@@ -1,5 +1,6 @@
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Styling;
 
@@ -102,11 +103,7 @@ public class StyleCellTableTests
         var style = Style.Default.Background(Color.FromRgb(10, 20, 30));
         var ctx = Context(80, ColorProfile.TrueColor);
         string blanks = new(' ', 80);
-        for (int i = 0; i < 50; i++) ctx.Write(0, 0, blanks, style);
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) ctx.Write(0, 0, blanks, style);
-        long perCall = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+        long perCall = AllocatedPerCall(() => ctx.Write(0, 0, blanks, style));
         Assert.True(perCall <= 8, $"{perCall} bytes per Write");
     }
 }

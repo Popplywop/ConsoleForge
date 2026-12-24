@@ -2,6 +2,7 @@ using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Performance;
 
@@ -27,19 +28,6 @@ namespace ConsoleForge.Tests.Performance;
 [Collection(Styling.StyleCacheCollection.Name)]
 public class AllocationBudgetTests
 {
-    /// <summary>
-    /// Bytes allocated per call, once the JIT has settled. Averaging over iterations keeps
-    /// tiering and one-off statics out of the number.
-    /// </summary>
-    private static long AllocatedPerCall(Action action, int warmup = 20, int iterations = 50)
-    {
-        for (int i = 0; i < warmup; i++) action();
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < iterations; i++) action();
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
-    }
-
     private static void AssertUnder(long budget, long actual, string what)
         => Assert.True(actual <= budget,
             $"{what}: {actual} bytes per frame, budget {budget}. " +

@@ -2,6 +2,7 @@ using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Performance;
 
@@ -14,14 +15,6 @@ namespace ConsoleForge.Tests.Performance;
 [Collection(Styling.StyleCacheCollection.Name)]
 public class TreeAllocationTests
 {
-    private static long AllocatedPerCall(Action action, int warmup = 20, int iterations = 50)
-    {
-        for (int i = 0; i < warmup; i++) action();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < iterations; i++) action();
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
-    }
-
     // 100 roots of 100 children each, all open: 10,100 rows.
     private static IReadOnlyList<TreeNode> Big(out TreeState state)
     {

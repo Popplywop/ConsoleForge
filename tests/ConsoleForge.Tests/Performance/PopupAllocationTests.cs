@@ -2,6 +2,7 @@ using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
 using ListWidget = ConsoleForge.Widgets.List;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Performance;
 
@@ -29,14 +30,6 @@ public class PopupAllocationTests
         },
     ]);
 
-    private static long AllocatedPerCall(Action action, int warmup = 30, int iterations = 100)
-    {
-        for (int i = 0; i < warmup; i++) action();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < iterations; i++) action();
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
-    }
-
     [Fact]
     public void ResolveInto_WithAKeyedPopup_AllocatesNothingOnceWarm()
     {
@@ -44,7 +37,7 @@ public class PopupAllocationTests
         var root = Screen();
         var buf = new ResolvedLayout();
 
-        long perCall = AllocatedPerCall(() => LayoutEngine.ResolveInto(buf, root, 80, 24));
+        long perCall = AllocatedPerCall(() => LayoutEngine.ResolveInto(buf, root, 80, 24), warmup: 30, iterations: 100);
 
         Assert.True(perCall <= 256, $"{perCall} bytes per layout, budget 256 ");
     }
@@ -63,7 +56,7 @@ public class PopupAllocationTests
             ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, buf);
             root.Render(ctx);
             ctx.ToAnsiFrame();
-        });
+        }, warmup: 30, iterations: 100);
     }
 
     [Fact]

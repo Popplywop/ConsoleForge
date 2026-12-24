@@ -1,4 +1,5 @@
 using ConsoleForge.Core;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Performance;
 
@@ -8,14 +9,6 @@ namespace ConsoleForge.Tests.Performance;
 /// </summary>
 public class UndoAllocationTests
 {
-    private static long AllocatedPerCall(Action action, int warmup = 50, int iterations = 200)
-    {
-        for (int i = 0; i < warmup; i++) action();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < iterations; i++) action();
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
-    }
-
     private static TextAreaState Document(int lines)
     {
         var text = new string[lines];
@@ -32,8 +25,8 @@ public class UndoAllocationTests
         var off = on with { MaxUndo = 0 };
 
         // Each call types from the same state, so every keystroke starts a fresh step: the worst case.
-        long withHistory = AllocatedPerCall(() => on.HandleKey(X));
-        long without = AllocatedPerCall(() => off.HandleKey(X));
+        long withHistory = AllocatedPerCall(() => on.HandleKey(X), warmup: 50, iterations: 200);
+        long without = AllocatedPerCall(() => off.HandleKey(X), warmup: 50, iterations: 200);
 
         // Copying the line list is 3000 references (~24 KB) and was there before history.
         // History adds one step: the diff (a few small arrays and strings), a node and a clone;
@@ -48,10 +41,10 @@ public class UndoAllocationTests
     {
         var little = Document(100);
         var littleOff = little with { MaxUndo = 0 };
-        long small = AllocatedPerCall(() => little.HandleKey(X)) - AllocatedPerCall(() => littleOff.HandleKey(X));
+        long small = AllocatedPerCall(() => little.HandleKey(X), warmup: 50, iterations: 200) - AllocatedPerCall(() => littleOff.HandleKey(X), warmup: 50, iterations: 200);
         var big = Document(3000);
         var bigOff = big with { MaxUndo = 0 };
-        long large = AllocatedPerCall(() => big.HandleKey(X)) - AllocatedPerCall(() => bigOff.HandleKey(X));
+        long large = AllocatedPerCall(() => big.HandleKey(X), warmup: 50, iterations: 200) - AllocatedPerCall(() => bigOff.HandleKey(X), warmup: 50, iterations: 200);
         Assert.True(large <= small + 200, $"history cost {large} bytes on 3000 lines vs {small} on 100.");
     }
 
@@ -65,8 +58,8 @@ public class UndoAllocationTests
         Assert.Equal(TextAreaState.DefaultMaxUndo, full.UndoDepth);
 
         var fresh = Document(3000);
-        long atLimit = AllocatedPerCall(() => full.Insert("y"));
-        long first = AllocatedPerCall(() => fresh.Insert("y"));
+        long atLimit = AllocatedPerCall(() => full.Insert("y"), warmup: 50, iterations: 200);
+        long first = AllocatedPerCall(() => fresh.Insert("y"), warmup: 50, iterations: 200);
         Assert.True(atLimit - first <= 8_000, $"at the limit {atLimit} bytes vs {first} for the first step; budget +8000.");
     }
 
@@ -83,7 +76,7 @@ public class UndoAllocationTests
     {
         var on = new TextInputState(new string('a', 5000));
         var off = on with { MaxUndo = 0 };
-        long added = AllocatedPerCall(() => on.HandleKey(X)) - AllocatedPerCall(() => off.HandleKey(X));
+        long added = AllocatedPerCall(() => on.HandleKey(X), warmup: 50, iterations: 200) - AllocatedPerCall(() => off.HandleKey(X), warmup: 50, iterations: 200);
         Assert.True(added <= 400, $"history added {added} bytes per keystroke; budget 400.");
     }
 }
