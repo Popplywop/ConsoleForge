@@ -188,4 +188,46 @@ public class VimStateCountAndPutTests
         var s = From("|foo bar baz").Run("yiwwviwpw.");
         Assert.Equal("foo foo bar", s.Text.Text());
     }
+
+    // ── Putting over a selection when MaxLines cuts the paste off ─────────────
+
+    [Theory]
+    // Whole lines over characters: the line is split and the register goes between the halves.
+    [InlineData("a|bc", 1, "yyvp", "|a")]
+    [InlineData("a|bc", 1, "yyvP", "|a")]
+    [InlineData("a|bc", 2, "yyvp", "a\n|abc")]
+    [InlineData("a|bc", 3, "yy2vp", "a\n|abc\nc")]
+    [InlineData("a|bc", 3, "yyv3p", "a\n|abc\nabc")]
+    [InlineData("one\n  t|wo", 2, "yyvp", "one\n  |t")]
+    [InlineData("one\n  t|wo", 2, "yyv2P", "one\n  |t")]
+    // Whole lines over whole lines.
+    [InlineData("o|ne\ntwo", 2, "yyjV3p", "one\n|one")]
+    public void PutOverASelection_AtMaxLines_KeepsWhatFits(string before, int maxLines, string keys, string after)
+    {
+        var start = VimKit.From(before);
+        start = start with { Text = start.Text with { MaxLines = maxLines } };
+
+        var s = start.Run(keys);
+
+        Assert.Equal(after, VimKit.Show(s));
+        Assert.Equal(VimMode.Normal, s.Mode);
+        Assert.Equal(1, s.Text.UndoDepth);
+        Assert.Equal(start.Text.Lines, s.Run("u").Text.Lines);
+        Assert.Equal(s.Text.Lines, s.Run("u<C-r>").Text.Lines);
+    }
+
+    [Theory]
+    [InlineData("Vp")]
+    [InlineData("VP")]
+    [InlineData("vp")]
+    public void PutOverASelection_InADocumentAlreadyOverMaxLines_LeavesTheCursorOnARow(string keys)
+    {
+        // The limit is not applied to lines a caller loads, so a paste can cut above the selection.
+        var s = new VimState(new TextAreaState(["a", "b", "c", "d"], 3, 0, maxLines: 2)) { Register = new VimRegister("x\ny", true) };
+
+        s = s.Run(keys);
+
+        Assert.Equal("a\n|b", VimKit.Show(s));
+        Assert.Equal(["a", "b", "c", "d"], s.Run("u").Text.Lines);
+    }
 }

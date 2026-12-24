@@ -522,4 +522,77 @@ public class TextAreaStateTests
         foreach (var offset in System.Globalization.StringInfo.ParseCombiningCharacters(line)) boundaries.Add(offset);
         Assert.Contains(col, boundaries);
     }
+
+    // ── Replacing text that is followed by a combining mark ───────────────────
+
+    // Once the selection is gone "\u0301" joins the "a" before it, so the place the selection had
+    // is no longer one the cursor may stand on. The new text goes there all the same.
+    public static TheoryData<string[], int, int, int, int> BeforeAMark => new()
+    {
+        { ["a\t\u0301b"], 0, 1, 0, 2 },
+        { ["a", "\u0301b"], 0, 1, 1, 0 },
+        { ["a!", "mid", "?\t\u0301b"], 0, 1, 2, 2 },
+    };
+
+    private static void CheckReplace(
+        string[] lines, int r1, int c1, int r2, int c2, Func<TextAreaState, TextAreaState> edit, string text, int row, int col)
+    {
+        foreach (var before in new[]
+        {
+            new TextAreaState(lines, r2, c2, 0, (r1, c1)),
+            new TextAreaState(lines, r1, c1, 0, (r2, c2)),
+        })
+        {
+            var s = edit(before);
+
+            Assert.Equal(text, s.Text());
+            Assert.Equal((row, col), (s.CursorRow, s.CursorCol));
+            Assert.False(s.HasSelection);
+            if (text == before.Text()) continue; // Enter over a line break: nothing to undo
+            Assert.Equal(1, s.UndoDepth);
+
+            var undone = s.Undo();
+            Assert.Equal(lines, undone.Lines);
+            Assert.Equal((before.CursorRow, before.CursorCol), (undone.CursorRow, undone.CursorCol));
+            Assert.Equal(before.SelectionAnchor, undone.SelectionAnchor);
+            Assert.Equal(text, undone.Redo().Text());
+        }
+    }
+
+    [Theory, MemberData(nameof(BeforeAMark))]
+    public void TypingOverASelection_BeforeACombiningMark_GoesWhereTheSelectionWas(string[] lines, int r1, int c1, int r2, int c2)
+    {
+        CheckReplace(lines, r1, c1, r2, c2, s => s.HandleKey(Char('x')), "ax\u0301b", 0, 3);
+        Assert.Equal("ax\u0301yb", new TextAreaState(lines, r2, c2, 0, (r1, c1)).HandleKey(Char('x')).HandleKey(Char('y')).Text());
+    }
+
+    [Theory, MemberData(nameof(BeforeAMark))]
+    public void InsertOverASelection_BeforeACombiningMark_GoesWhereTheSelectionWas(string[] lines, int r1, int c1, int r2, int c2)
+    {
+        CheckReplace(lines, r1, c1, r2, c2, s => s.Insert("xyz"), "axyz\u0301b", 0, 5);
+        CheckReplace(lines, r1, c1, r2, c2, s => s.Insert("x\nyz"), "ax\nyz\u0301b", 1, 3);
+        CheckReplace(lines, r1, c1, r2, c2, s => s.InsertTab(4), "a   \u0301b", 0, 5);
+    }
+
+    [Theory, MemberData(nameof(BeforeAMark))]
+    public void EnterOverASelection_BeforeACombiningMark_SplitsWhereTheSelectionWas(string[] lines, int r1, int c1, int r2, int c2)
+        => CheckReplace(lines, r1, c1, r2, c2, s => s.HandleKey(Key(ConsoleKey.Enter)), "a\n\u0301b", 1, 0);
+
+    [Fact]
+    public void TypingAnEmojiOverASelection_BeforeACombiningMark_KeepsItsHalvesTogether()
+    {
+        var s = new TextAreaState(["a", "\u0301b"], 1, 0, 0, (0, 1)).HandleKey(Char('\uD83D')).HandleKey(Char('\uDC4D'));
+
+        Assert.Equal("a\U0001F44D\u0301b", s.Text());
+        Assert.Equal(4, s.CursorCol);
+    }
+
+    [Fact]
+    public void InsertOverASelectionInOneLine_InADocumentOverMaxLines_CutsNothing()
+    {
+        var s = new TextAreaState(["abc", "d", "e"], 0, 2, 2, (0, 1));
+
+        Assert.Equal("aXc\nd\ne", s.Insert("X").Text());
+        Assert.Equal("aXc\nd\ne", s.HandleKey(Char('X')).Text());
+    }
 }

@@ -198,4 +198,56 @@ public class VimStateOperatorTests
     [InlineData("|abc", "r<Esc>", "|abc")]
     [InlineData("|", "rx", "|")]
     public void Replace(string before, string keys, string after) => Check(before, keys, after);
+
+    // ── Changing text that is followed by a combining mark ────────────────────
+
+    // Without the text changed, "\u0301" joins the "a" before it, and the place that text had is
+    // no longer one the cursor may stand on. What replaces it goes there all the same.
+
+    [Theory]
+    [InlineData("a|\t\u0301b", "sx<Esc>", "a|x\u0301b")]
+    [InlineData("a|\t\u0301b", "clx<Esc>", "a|x\u0301b")]
+    [InlineData("a|\t\u0301b", "vcx<Esc>", "a|x\u0301b")]
+    [InlineData("a|\t\u0301b", "vsxy<Esc>", "ax\u0301|yb")]
+    [InlineData("a|\t\u0301b", "s<CR>x<Esc>", "a\n|x\u0301b")]
+    [InlineData("a|\t\u0301b", "s<Tab><Esc>", "a  | \u0301b")]
+    [InlineData("a|\t\u0301b", "s<Esc>", "|a\u0301b")]
+    [InlineData("a|\t\u0301b", "s<BS><Esc>", "|a\u0301b")]
+    [InlineData("a|\t\t\u0301b", "2sx<Esc>", "a|x\u0301b")]
+    [InlineData("a|mid\n\t\u0301b", "vj0cx<Esc>", "a|x\u0301b")]
+    [InlineData("a|\t\u0301b", "rx", "a|x\u0301b")]
+    [InlineData("a|\t\t\u0301b", "2rx", "ax|x\u0301b")]
+    [InlineData("xy a|\t\u0301b", "0y2lfavlp", "xy x|y\u0301b")]
+    [InlineData("xy a|\t\u0301b", "0y2lfalvp", "xy ax|y\u0301b")]
+    [InlineData("xy a|\t\u0301b", "0y2lfalvP", "xy ax|y\u0301b")]
+    [InlineData("xy a|\t\u0301b", "0y2lfalv2p", "xy axyx|y\u0301b")]
+    public void Replacing_BeforeACombiningMark_GoesWhereTheTextWas(string before, string keys, string after)
+    {
+        var start = VimKit.From(before) with { IndentUnit = "    " };
+        var s = start.Run(keys);
+
+        Assert.Equal(after, VimKit.Show(s));
+        Assert.Equal(start.Text.Lines, s.Run("u").Text.Lines);
+        Assert.Equal(s.Text.Lines, s.Run("u<C-r>").Text.Lines);
+    }
+
+    [Fact]
+    public void PastingWhileChanging_BeforeACombiningMark_GoesWhereTheTextWas()
+    {
+        var s = VimKit.From("a|\t\u0301b").Run("s").Paste("xyz");
+        Assert.Equal("axyz\u0301|b", VimKit.Show(s));
+        Assert.Equal("a\t\u0301b", s.Run("<Esc>u").Text.Text());
+    }
+
+    [Fact]
+    public void RepeatingAChange_BeforeACombiningMark_GoesWhereTheTextWas()
+        => VimKit.Check("a|\t\u0301b\t\u0301c", "sx<Esc>fbl.", "ax\u0301b|x\u0301c");
+
+    [Fact]
+    public void Change_BeforeACombiningMark_AtMaxLines_EnterOnlyDeletes()
+    {
+        var s = VimKit.From("a|\t\u0301b");
+        s = (s with { Text = s.Text with { MaxLines = 1 } }).Run("s<CR>");
+        Assert.Equal("a\u0301b", s.Text.Text());
+    }
 }

@@ -252,6 +252,14 @@ public sealed record VimState
     private int FreshIndentRow { get; init; } = -1;
 
     /// <summary>
+    /// Set by a change (<c>c</c>, <c>s</c>) whose text was followed by something that now joins what was before it,
+    /// such as a combining mark. The cursor cannot stand between the two, so the first text typed or pasted is put
+    /// over <c>Selected</c>, the document with the changed text still in it and selected. Good only while
+    /// <see cref="Text"/> is <c>Deleted</c>.
+    /// </summary>
+    private (TextAreaState Deleted, TextAreaState Selected)? Joined { get; init; }
+
+    /// <summary>
     /// What the terminal cursor should look like: a block in Normal and Visual mode, a bar in
     /// Insert, and <see cref="Layout.CursorShape.Default"/> while a line is being typed (the
     /// cursor is then in <see cref="CommandInput"/>, not in the text).
@@ -358,6 +366,8 @@ public sealed record VimState
     /// <param name="text">The pasted text.</param>
     public VimState Paste(string text) => Mode switch
     {
+        VimMode.Insert when Joined is { } j && ReferenceEquals(j.Deleted, Text) && !string.IsNullOrEmpty(text) =>
+            this with { Text = j.Selected.Insert(text), Joined = null },
         VimMode.Insert => this with { Text = Text.Insert(text) },
         VimMode.CommandLine or VimMode.Search =>
             this with { CommandInput = CommandInput.Insert(text.Split('\n')[0].TrimEnd('\r')) },
@@ -368,6 +378,19 @@ public sealed record VimState
 
     private VimState InsertKey(KeyMsg key)
     {
+        if (Joined is { } joined)
+        {
+            var rest = this with { Joined = null };
+            if (ReferenceEquals(joined.Deleted, Text) && !key.Ctrl
+                && (key.Key is ConsoleKey.Enter or ConsoleKey.Tab || TextInputState.IsPrintable(key)))
+            {
+                // Nothing replaced (an Enter the line limit refuses, say) leaves the text deleted.
+                var replaced = (rest with { Text = joined.Selected }).InsertKey(key);
+                if (!ReferenceEquals(replaced.Text, joined.Selected)) return replaced;
+            }
+            return rest.InsertKey(key);
+        }
+
         // A fresh auto-indent survives only until the next key; the key itself may make a new one.
         int fresh = FreshIndentRow;
         var s = fresh < 0 ? this : this with { FreshIndentRow = -1 };
@@ -408,12 +431,15 @@ public sealed record VimState
 
         if (AutoIndent && key is { Key: ConsoleKey.Enter, Ctrl: false, Alt: false })
         {
-            var t = Text.HasSelection ? Text.DeleteSelection() : Text;
-            string line = t.CurrentLine;
-            string indent = line[..Math.Min(IndentEnd(line), t.CursorCol)];
-            if (fresh == t.CursorRow) t = StripIndent(t);
-            var split = t.SplitLine();
+            // A selection is left for Enter itself to replace; only a line it leaves blank is emptied first.
+            var t = Text;
+            var (row, col) = t.SelectionStart;
+            string indent = t.Lines[row][..Math.Min(IndentEnd(t.Lines[row]), col)];
+            if (fresh == row && t.DeleteSelection() is var bare && IndentEnd(bare.CurrentLine) == bare.CurrentLine.Length)
+                t = StripIndent(bare);
+            var split = t.HasSelection ? t.HandleKey(key) : t.SplitLine();
             bool moved = !ReferenceEquals(split, t);
+            if (!moved) split = t.DeleteSelection(); // the line limit refused the new line
             if (indent.Length > 0 && moved) split = split.Insert(indent);
             return this with
             {
@@ -931,7 +957,7 @@ public sealed record VimState
                 ? Place(Text, row, line.Length).Insert("\n" + block)
                 : Place(Text, row, 0).Insert(block + "\n");
             int first = after ? row + 1 : row;
-            return new(this with { Text = Place(t, first, VimMotion.FirstNonBlank(t.Lines[Math.Min(first, t.Lines.Count - 1)])), Want = null });
+            return new(this with { Text = PlaceOnFirstNonBlank(t, first), Want = null });
         }
 
         string repeated = string.Concat(Enumerable.Repeat(text, p.Count));
@@ -1044,7 +1070,12 @@ public sealed record VimState
         if (op == 'c')
         {
             var t = linewise ? DeleteSpan(Text, (a.Row, 0), (b.Row, lines[b.Row].Length)) : DeleteSpan(Text, a, b);
-            return new(s with { Mode = VimMode.Insert, Text = Place(t, a.Row, linewise ? 0 : a.Col) }, cmd);
+            t = Place(t, a.Row, linewise ? 0 : a.Col);
+            return new(s with
+            {
+                Mode = VimMode.Insert, Text = t,
+                Joined = linewise || t.CursorCol == a.Col ? null : (t, Select(Text, a, b)),
+            }, cmd);
         }
 
         return new(s with { Text = linewise ? DeleteRows(Text, a.Row, b.Row) : DeleteSpan(Text, a, b) }, cmd);
@@ -1512,13 +1543,12 @@ public sealed record VimState
         {
             // Whole lines inside a line: it is split, the lines go between the halves.
             t = Select(Text, span.Start, span.End).Insert("\n" + block + "\n");
-            int first = a.Row + 1;
-            t = Place(t, first, VimMotion.FirstNonBlank(t.Lines[first]));
+            t = PlaceOnFirstNonBlank(t, a.Row + 1);
         }
         else if (reg.Linewise)
         {
             t = Select(Text, span.Start, span.End).Insert(block);
-            t = Place(t, a.Row, VimMotion.FirstNonBlank(t.Lines[a.Row]));
+            t = PlaceOnFirstNonBlank(t, a.Row);
         }
         else
         {
@@ -1552,6 +1582,16 @@ public sealed record VimState
         t.HasSelection
             ? t with { SelectionAnchor = null, CursorRow = row, CursorCol = col }
             : t with { CursorRow = row, CursorCol = col };
+
+    /// <summary>
+    /// The cursor where a linewise put leaves it: on the first character of the first line put, or of the last
+    /// line there is when <see cref="TextAreaState.MaxLines"/> cut the paste off before that one.
+    /// </summary>
+    private static TextAreaState PlaceOnFirstNonBlank(TextAreaState t, int row)
+    {
+        row = Math.Min(row, t.Lines.Count - 1);
+        return Place(t, row, VimMotion.FirstNonBlank(t.Lines[row]));
+    }
 
     /// <summary>Select <c>[a, b)</c> with the cursor at <paramref name="b"/>: how a span is read or removed through <see cref="TextAreaState"/>.</summary>
     private static TextAreaState Select(TextAreaState t, Pos a, Pos b) =>

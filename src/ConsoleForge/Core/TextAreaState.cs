@@ -272,12 +272,15 @@ public sealed record TextAreaState
             if (key.Key == ConsoleKey.Enter)
             {
                 // A split the line limit refuses must not leave the deletion half done.
-                var cleared = DeleteSelectionCore();
-                var split = cleared.SplitLineCore();
-                return ReferenceEquals(split, cleared) ? this : split;
+                var ((r1, c1), (r2, c2)) = (SelectionStart, SelectionEnd);
+                if (MaxLines > 0 && _lines.Count - (r2 - r1) >= MaxLines) return this;
+
+                // In one go for the reason InsertCore gives.
+                var next = TextAreaEdit.ReplaceRows(_lines, r1, r2, [_lines[r1][..c1], _lines[r2][c2..]]);
+                return Own(next, r1 + 1, 0, MaxLines);
             }
 
-            if (TextInputState.IsPrintable(key)) return DeleteSelectionCore().HandleKeyCore(key);
+            if (TextInputState.IsPrintable(key)) return InsertCore(key.Character!.Value.ToString());
         }
 
         switch (key.Key)
@@ -401,25 +404,27 @@ public sealed record TextAreaState
     private TextAreaState InsertCore(string text)
     {
         if (string.IsNullOrEmpty(text)) return this;
-        if (HasSelection) return DeleteSelectionCore().InsertCore(text);
 
         var parts = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        if (parts.Length == 1)
+        if (parts.Length == 1 && !HasSelection)
         {
             var edited = new TextInputState(CurrentLine, _cursorCol).InsertCore(text);
             return Own(ReplaceLine(_cursorRow, edited.Value), _cursorRow, edited.Cursor, MaxLines);
         }
 
-        var line = CurrentLine;
-        int landing = parts[^1].Length;
-        parts[0] = line[.._cursorCol] + parts[0];
-        parts[^1] += line[_cursorCol..];
-        var next = TextAreaEdit.ReplaceRows(_lines, _cursorRow, _cursorRow, parts);
+        // A selection is replaced in one go, not deleted first: without it, what was on either side can join
+        // into one cluster, and the cursor, and the new text with it, would move to the start of that.
+        var ((r1, c1), (r2, c2)) = (SelectionStart, SelectionEnd);
+        parts[0] = _lines[r1][..c1] + parts[0];
+        int row = r1 + parts.Length - 1, landing = parts[^1].Length;
+        parts[^1] += _lines[r2][c2..];
+        landing = TextInputState.Landing(parts[^1], landing);
+        var next = TextAreaEdit.ReplaceRows(_lines, r1, r2, parts);
 
         // MaxLines caps a paste rather than rejecting it: the document keeps what fits.
-        if (MaxLines > 0 && next.Count > MaxLines) next.RemoveRange(MaxLines, next.Count - MaxLines);
+        if (parts.Length > 1 && MaxLines > 0 && next.Count > MaxLines) next.RemoveRange(MaxLines, next.Count - MaxLines);
 
-        return Own(next, _cursorRow + parts.Length - 1, landing, MaxLines);
+        return Own(next, row, landing, MaxLines);
     }
 
     /// <summary>

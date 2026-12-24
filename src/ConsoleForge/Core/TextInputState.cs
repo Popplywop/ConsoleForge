@@ -278,10 +278,36 @@ public sealed record TextInputState
     /// <param name="text">Text to insert. Null or empty leaves the state unchanged.</param>
     public TextInputState Insert(string text) => Track(InsertCore(text), EditKind.Other);
 
-    internal TextInputState InsertCore(string text) =>
-        string.IsNullOrEmpty(text)
-            ? this
-            : Replace(SelectionStart, SelectionEnd, text, SelectionStart + text.Length);
+    internal TextInputState InsertCore(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return this;
+
+        int start = SelectionStart, end = SelectionEnd;
+
+        // An emoji can arrive as two keys, one per surrogate. When a combining mark follows, the first half
+        // is one cluster with it and the cursor is past both, but the second half belongs right after the first.
+        if (!HasSelection && char.IsLowSurrogate(text[0]) && start > 1)
+        {
+            int cluster = PrevBoundary(_value, start);
+            if (cluster + 1 < start && char.IsHighSurrogate(_value[cluster]) && !char.IsLowSurrogate(_value[cluster + 1]))
+                start = end = cluster + 1;
+        }
+
+        int after = start + text.Length;
+        var next = Replace(start, end, text, after);
+        return next._cursor == after ? next : new TextInputState(next._value, Landing(next._value, after));
+    }
+
+    /// <summary>
+    /// Where the cursor goes after text that was inserted up to <paramref name="index"/>: there, or past the
+    /// cluster it is inside when what follows joins the inserted text, as a combining mark does. The usual snap
+    /// back would put the cursor before what was just typed, and the next character with it.
+    /// </summary>
+    internal static int Landing(string value, int index)
+    {
+        int at = Normalize(value, index);
+        return at == index ? at : NextBoundary(value, at);
+    }
 
     /// <summary>
     /// Delete the selected text and put the cursor where it was. Returns this instance when

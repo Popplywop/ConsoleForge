@@ -162,17 +162,17 @@ public class TextAreaStateLinesTests
             return new Flat(text, cursor, anchor == cursor ? null : anchor);
         }
 
-        private Flat Cut(int from, int to, string with = "") =>
-            from == to && with == "" ? this : At(Text[..from] + with + Text[to..], from + with.Length);
+        private Flat Cut(int from, int to) => from == to ? this : At(Text[..from] + Text[to..], from);
 
         /// <summary>
-        /// Type over the selection. It is removed first, and that can put the cursor back a step: an accent
-        /// that stood after the selection joins the letter before it.
+        /// Type over the selection: the text goes exactly where that was, and the cursor after it. An accent
+        /// that stood after the selection joins what was typed, and then the cursor goes past the accent too.
         /// </summary>
         private Flat Replace(string with)
         {
-            var bare = Anchor is int a ? Cut(Math.Min(a, Cursor), Math.Max(a, Cursor)) : this;
-            return bare.Cut(bare.Cursor, bare.Cursor, with);
+            int from = Math.Min(Cursor, Anchor ?? Cursor), to = Math.Max(Cursor, Anchor ?? Cursor);
+            string text = Text[..from] + with + Text[to..];
+            return new Flat(text, Stops(text).First(i => i >= from + with.Length), null);
         }
 
         private int WordLeft()
