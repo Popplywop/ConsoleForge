@@ -86,6 +86,12 @@ jobs:
       - name: Check doc samples compile
         run: python3 scripts/check-doc-samples.py
 
+      # An app compiled ahead of time, then run: some code only fails there, and only at run time.
+      - name: Check native code (AOT)
+        run: |
+          dotnet publish tests/ConsoleForge.AotCheck -c Release -r linux-x64 -o out/aot
+          ./out/aot/ConsoleForge.AotCheck
+
   # The library compiles differently on Windows (WINDOWS is defined there, which swaps out
   # the termios and poll/read input path), so a Linux-only build never compiles the code
   # Windows users run. macOS has a weekly workflow of its own, macos.yml: its runners are too
@@ -104,3 +110,10 @@ jobs:
 
       - name: Build library (Release)
         run: dotnet build src/ConsoleForge/ConsoleForge.csproj -c Release
+
+      - name: Check native code (AOT)
+        shell: pwsh
+        run: |
+          dotnet publish tests/ConsoleForge.AotCheck -c Release -r win-x64 -o out/aot
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./out/aot/ConsoleForge.AotCheck.exe

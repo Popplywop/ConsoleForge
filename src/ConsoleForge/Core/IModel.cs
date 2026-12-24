@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using ConsoleForge.Layout;
 
 namespace ConsoleForge.Core;
@@ -6,6 +7,11 @@ namespace ConsoleForge.Core;
 /// The root interface for all ConsoleForge application models.
 /// Implement this to define your application's state and behavior.
 /// </summary>
+/// <remarks>
+/// The attribute keeps the public properties of every model when an app is trimmed or compiled to
+/// native code, where the inspector would otherwise find none to compare.
+/// </remarks>
+[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 public interface IModel
 {
     /// <summary>

@@ -59,6 +59,25 @@ tail -f app.log
 
 A write that fails is dropped, so logging never ends the app. A path that can't be opened throws at once. With `Microsoft.Extensions.Logging`, use any file provider.
 
+## One native file
+
+Compile your app ahead of time, and people can run it without installing .NET. Add this to your project file:
+
+```xml
+<PublishAot>true</PublishAot>
+```
+
+Then publish once for each system, on that system:
+
+```bash
+dotnet publish -c Release -r linux-x64     # or win-x64, osx-arm64
+```
+
+- **Size:** a small app is about 4 MB. [Kiln](https://github.com/Popplywop/kiln), with SQL Server's client and parser inside, is a 12 MB download.
+- **You need** a C compiler: clang on Linux, the Visual Studio C++ tools on Windows, Xcode's command line tools on macOS.
+- **ConsoleForge is ready for it.** CI compiles an app natively on Linux and Windows and runs it.
+- **Your own code** has to be too. `System.Text.Json` needs a [source-generated context](https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/source-generation), and any warning about AOT or trimming when you publish is worth fixing.
+
 ## Over SSH or a socket
 
 Give `AnsiTerminal` streams, and an app runs on any connection:

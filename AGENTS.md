@@ -115,6 +115,17 @@ dotnet build ConsoleForge.slnx        # copies the library next to the tests
 
 ---
 
+## Native AOT
+
+Apps built on ConsoleForge are published as native binaries (Kiln is one), so the library has to survive it: no
+reflection over types the compiler cannot see, no code made at run time. The analyzers report such code as build errors.
+Some of it only fails when it runs, so CI also publishes `tests/ConsoleForge.AotCheck` and runs it; add to that app when a
+feature leans on reflection or on a library in a new way. Locally (the devbox has gcc, not clang):
+
+```bash
+dotnet publish tests/ConsoleForge.AotCheck -c Release -r linux-x64 -p:CppCompilerAndLinker=gcc -o artifacts/aot && artifacts/aot/ConsoleForge.AotCheck
+```
+
 ## Performance
 
 Three tiers. Pick by the question you are answering, not by habit. Most performance

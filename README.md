@@ -71,7 +71,8 @@ Built something? Open an issue and it can go here.
 - **Predictable.** All state is in your model. Widgets are values, so there is nothing to keep in sync.
 - **Easy to test.** `Update` is a function: pass a message, check the record that comes back.
 - **Fast.** Only the cells that changed are written. See the [comparison with other .NET libraries](https://popplywop.github.io/ConsoleForge/docs/benchmarks.html), caveats included.
-- **Small.** One dependency: `System.Reactive`.
+- **Ships as one file.** Works with [Native AOT](https://popplywop.github.io/ConsoleForge/docs/running.html#one-native-file): a small app is about 4 MB and needs no .NET installed.
+- **Few dependencies.** Just `System.Reactive`.
 
 ## What you get
 

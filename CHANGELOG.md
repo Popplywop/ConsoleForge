@@ -9,6 +9,16 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- ConsoleForge is marked as compatible with Native AOT and trimming (`IsAotCompatible`). CI compiles an app to native
+  code on Linux and Windows and runs it (`tests/ConsoleForge.AotCheck`), and code that would not survive it is a build error.
+
+### Fixed
+
+- The inspector (`CONSOLEFORGE_INSPECT=1`, F12) showed `(no change)` for messages that did change the model when the app was
+  compiled to native code: the model's properties had been trimmed away. `IModel` now keeps them.
+
 ### Changed
 
 - The README is a short front page, and the docs are one page per topic, with every topic that was only in the README.

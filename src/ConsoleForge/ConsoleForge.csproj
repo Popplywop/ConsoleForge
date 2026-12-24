@@ -12,12 +12,18 @@
          warns at build. CI does not yet fail on it. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
+    <!-- An app built on ConsoleForge can be trimmed or compiled to native code (Native AOT). This says so in the
+         assembly, and has every build report code that would stop it. Those reports are errors: such code compiles
+         and runs here and only fails in somebody's native app. tests/ConsoleForge.AotCheck runs the result. -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2055;IL2057;IL2060;IL2067;IL2070;IL2072;IL2075;IL2077;IL2080;IL2087;IL2090;IL2091;IL3000;IL3002;IL3050</WarningsAsErrors>
+
     <!-- NuGet packaging -->
     <PackageId>ConsoleForge</PackageId>
     <Version>0.12.2</Version>
     <Authors>Popplywop</Authors>
     <Description>Terminal apps in C#, the Elm way: an immutable model, a pure Update and a pure View. 21 widgets, six themes, text editing with undo and optional Vim keys, mouse support, layout that respects wide characters, inline mode, and a renderer that only writes the cells that changed.</Description>
-    <PackageTags>tui;terminal;console;elm;ui;widgets;ansi;bubbletea;ncurses;dotnet</PackageTags>
+    <PackageTags>aot;native-aot;tui;terminal;console;elm;ui;widgets;ansi;bubbletea;ncurses;dotnet</PackageTags>
     <PackageProjectUrl>https://github.com/Popplywop/ConsoleForge</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Popplywop/ConsoleForge</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

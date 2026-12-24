@@ -7,6 +7,7 @@
     <Project Path="templates/ConsoleForge.Templates/ConsoleForge.Templates.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ConsoleForge.AotCheck/ConsoleForge.AotCheck.csproj" />
     <Project Path="tests/ConsoleForge.Benchmarks/ConsoleForge.Benchmarks.csproj" />
     <Project Path="tests/ConsoleForge.SourceGen.Tests/ConsoleForge.SourceGen.Tests.csproj" />
     <Project Path="tests/ConsoleForge.Tests/ConsoleForge.Tests.csproj" />
