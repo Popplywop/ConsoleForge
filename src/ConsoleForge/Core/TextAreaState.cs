@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using ConsoleForge.Layout;
+
 namespace ConsoleForge.Core;
 
 /// <summary>
@@ -82,6 +84,11 @@ public sealed record TextAreaState
     /// The document, one string per logical line. Never null and never empty — an empty
     /// document is a single empty line. Contains no newline characters.
     /// </summary>
+    /// <remarks>
+    /// A list given to a constructor or set here is kept, not copied, and is checked for null entries
+    /// once, at that moment. Do not change it afterwards: until the first edit or move along a line,
+    /// it is this state's document too. From then on states share a list of the reducer's own.
+    /// </remarks>
     public IReadOnlyList<string> Lines
     {
         get => _lines;
@@ -100,7 +107,7 @@ public sealed record TextAreaState
         get => _cursorRow;
         init
         {
-            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, value, _cursorCol, _anchor);
+            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, value, _cursorCol, _anchor, linesChecked: true);
         }
     }
 
@@ -113,7 +120,7 @@ public sealed record TextAreaState
         get => _cursorCol;
         init
         {
-            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, _cursorRow, value, _anchor);
+            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, _cursorRow, value, _anchor, linesChecked: true);
         }
     }
 
@@ -127,7 +134,7 @@ public sealed record TextAreaState
         get => _anchor;
         init
         {
-            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, _cursorRow, _cursorCol, value);
+            (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(_lines, _cursorRow, _cursorCol, value, linesChecked: true);
         }
     }
 
@@ -202,8 +209,12 @@ public sealed record TextAreaState
         int cursorCol = 0,
         int maxLines = 0,
         (int Row, int Col)? selectionAnchor = null)
+        : this(Normalize(lines, cursorRow, cursorCol, selectionAnchor), maxLines) { }
+
+    private TextAreaState(
+        (IReadOnlyList<string> Lines, int Row, int Col, (int Row, int Col)? Anchor) normalized, int maxLines)
     {
-        (_lines, _cursorRow, _cursorCol, _anchor) = Normalize(lines, cursorRow, cursorCol, selectionAnchor);
+        (_lines, _cursorRow, _cursorCol, _anchor) = normalized;
         MaxLines = Math.Max(0, maxLines);
     }
 
@@ -242,12 +253,12 @@ public sealed record TextAreaState
         // is put back (or started at the old cursor, or dropped).
         if (IsMovement(key))
         {
-            var bare = _anchor is null ? this : new TextAreaState(_lines, _cursorRow, _cursorCol, MaxLines);
+            var bare = _anchor is null ? this : Own(_lines, _cursorRow, _cursorCol, MaxLines);
             var moved = bare.MoveCursor(key with { Shift = false });
             (int Row, int Col)? anchor = key.Shift ? _anchor ?? (_cursorRow, _cursorCol) : null;
             if (anchor == (moved._cursorRow, moved._cursorCol)) anchor = null;
 
-            var next = new TextAreaState(moved._lines, moved._cursorRow, moved._cursorCol, MaxLines, anchor);
+            var next = Own(moved._lines, moved._cursorRow, moved._cursorCol, MaxLines, anchor);
             return next == this ? this : next;
         }
 
@@ -305,13 +316,13 @@ public sealed record TextAreaState
                 // Off the left edge: end of the previous line.
                 return _cursorRow == 0
                     ? this
-                    : new TextAreaState(_lines, _cursorRow - 1, _lines[_cursorRow - 1].Length, MaxLines);
+                    : Own(_lines, _cursorRow - 1, _lines[_cursorRow - 1].Length, MaxLines);
 
             case ConsoleKey.RightArrow when _cursorCol == CurrentLine.Length && !key.Ctrl:
                 // Off the right edge: start of the next line.
                 return _cursorRow >= _lines.Count - 1
                     ? this
-                    : new TextAreaState(_lines, _cursorRow + 1, 0, MaxLines);
+                    : Own(_lines, _cursorRow + 1, 0, MaxLines);
         }
 
         return EditLine(key);
@@ -324,7 +335,14 @@ public sealed record TextAreaState
         var after = before.HandleKeyCore(key);
         if (ReferenceEquals(after, before)) return this;
 
-        return new TextAreaState(ReplaceLine(_cursorRow, after.Value), _cursorRow, after.Cursor, MaxLines);
+        // The cursor moved along the line: the document is the same one, not a copy of it. An app's own
+        // list is copied, once, so that an app which refills it from this state's Lines does not empty both.
+        if (ReferenceEquals(after.Value, before.Value))
+        {
+            if (after.Cursor == before.Cursor) return this;
+            return Own(_lines is OwnLines ? _lines : new OwnLines(_lines), _cursorRow, after.Cursor, MaxLines);
+        }
+        return Own(ReplaceLine(_cursorRow, after.Value), _cursorRow, after.Cursor, MaxLines);
     }
 
     // ── Explicit edits ────────────────────────────────────────────────────────
@@ -340,14 +358,8 @@ public sealed record TextAreaState
         if (MaxLines > 0 && _lines.Count >= MaxLines) return this;
 
         var line = CurrentLine;
-        var next = new List<string>(_lines.Count + 1);
-        for (int i = 0; i < _lines.Count; i++)
-        {
-            if (i != _cursorRow) { next.Add(_lines[i]); continue; }
-            next.Add(line[.._cursorCol]);
-            next.Add(line[_cursorCol..]);
-        }
-        return new TextAreaState(next, _cursorRow + 1, 0, MaxLines);
+        var next = TextAreaEdit.ReplaceRows(_lines, _cursorRow, _cursorRow, [line[.._cursorCol], line[_cursorCol..]]);
+        return Own(next, _cursorRow + 1, 0, MaxLines);
     }
 
     /// <summary>
@@ -360,11 +372,9 @@ public sealed record TextAreaState
     {
         if (_cursorRow == 0) return this;
 
-        int landing = _lines[_cursorRow - 1].Length;
-        var next = new List<string>(_lines);
-        next[_cursorRow - 1] += next[_cursorRow];
-        next.RemoveAt(_cursorRow);
-        return new TextAreaState(next, _cursorRow - 1, landing, MaxLines);
+        var previous = _lines[_cursorRow - 1];
+        var next = TextAreaEdit.ReplaceRows(_lines, _cursorRow - 1, _cursorRow, [previous + CurrentLine]);
+        return Own(next, _cursorRow - 1, previous.Length, MaxLines);
     }
 
     /// <summary>
@@ -377,10 +387,8 @@ public sealed record TextAreaState
     {
         if (_cursorRow >= _lines.Count - 1) return this;
 
-        var next = new List<string>(_lines);
-        next[_cursorRow] += next[_cursorRow + 1];
-        next.RemoveAt(_cursorRow + 1);
-        return new TextAreaState(next, _cursorRow, _cursorCol, MaxLines);
+        var next = TextAreaEdit.ReplaceRows(_lines, _cursorRow, _cursorRow + 1, [CurrentLine + _lines[_cursorRow + 1]]);
+        return Own(next, _cursorRow, _cursorCol, MaxLines);
     }
 
     /// <summary>
@@ -399,23 +407,19 @@ public sealed record TextAreaState
         if (parts.Length == 1)
         {
             var edited = new TextInputState(CurrentLine, _cursorCol).InsertCore(text);
-            return new TextAreaState(ReplaceLine(_cursorRow, edited.Value), _cursorRow, edited.Cursor, MaxLines);
+            return Own(ReplaceLine(_cursorRow, edited.Value), _cursorRow, edited.Cursor, MaxLines);
         }
 
         var line = CurrentLine;
-        string head = line[.._cursorCol], tail = line[_cursorCol..];
-
-        var next = new List<string>(_lines.Count + parts.Length);
-        for (int i = 0; i < _cursorRow; i++) next.Add(_lines[i]);
-        next.Add(head + parts[0]);
-        for (int i = 1; i < parts.Length - 1; i++) next.Add(parts[i]);
-        next.Add(parts[^1] + tail);
-        for (int i = _cursorRow + 1; i < _lines.Count; i++) next.Add(_lines[i]);
+        int landing = parts[^1].Length;
+        parts[0] = line[.._cursorCol] + parts[0];
+        parts[^1] += line[_cursorCol..];
+        var next = TextAreaEdit.ReplaceRows(_lines, _cursorRow, _cursorRow, parts);
 
         // MaxLines caps a paste rather than rejecting it: the document keeps what fits.
         if (MaxLines > 0 && next.Count > MaxLines) next.RemoveRange(MaxLines, next.Count - MaxLines);
 
-        return new TextAreaState(next, _cursorRow + parts.Length - 1, parts[^1].Length, MaxLines);
+        return Own(next, _cursorRow + parts.Length - 1, landing, MaxLines);
     }
 
     /// <summary>
@@ -429,11 +433,8 @@ public sealed record TextAreaState
         if (!HasSelection) return this;
 
         var ((r1, c1), (r2, c2)) = (SelectionStart, SelectionEnd);
-        var next = new List<string>(_lines.Count - (r2 - r1));
-        for (int i = 0; i < r1; i++) next.Add(_lines[i]);
-        next.Add(_lines[r1][..c1] + _lines[r2][c2..]);
-        for (int i = r2 + 1; i < _lines.Count; i++) next.Add(_lines[i]);
-        return new TextAreaState(next, r1, c1, MaxLines);
+        var next = TextAreaEdit.ReplaceRows(_lines, r1, r2, [_lines[r1][..c1] + _lines[r2][c2..]]);
+        return Own(next, r1, c1, MaxLines);
     }
 
     /// <summary>
@@ -467,7 +468,7 @@ public sealed record TextAreaState
         int count = Math.Min(spaces, past == 0 ? tabWidth : past);
         int start = _cursorCol - count;
         return Track(
-            new TextAreaState(ReplaceLine(_cursorRow, CurrentLine.Remove(start, count)), _cursorRow, start, MaxLines),
+            Own(ReplaceLine(_cursorRow, CurrentLine.Remove(start, count)), _cursorRow, start, MaxLines),
             EditKind.Backspace);
     }
 
@@ -493,13 +494,13 @@ public sealed record TextAreaState
         int count = _lines.Count - (last - first + 1) + replacement.Count;
         if (MaxLines > 0 && count > MaxLines) return this;
 
-        var next = new List<string>(Math.Max(count, 1));
-        for (int i = 0; i < first; i++) next.Add(_lines[i]);
-        foreach (var line in replacement) next.Add(line ?? "");
-        for (int i = last + 1; i < _lines.Count; i++) next.Add(_lines[i]);
-        if (next.Count == 0) next.Add("");
+        // The replacement comes from the caller, so its null entries become empty lines here, as in Normalize.
+        var rows = new List<string>(replacement.Count);
+        foreach (var line in replacement) rows.Add(line ?? "");
+        if (count == 0) rows.Add("");
+        var next = TextAreaEdit.ReplaceRows(_lines, first, last, CollectionsMarshal.AsSpan(rows));
 
-        var result = new TextAreaState(next, Math.Min(first, next.Count - 1), 0, MaxLines);
+        var result = Own(next, Math.Min(first, next.Count - 1), 0, MaxLines);
         return result == this ? this : result;
     }
 
@@ -511,7 +512,7 @@ public sealed record TextAreaState
         if (IsEmpty) return this;
 
         int last = _lines.Count - 1;
-        var all = new TextAreaState(_lines, last, _lines[last].Length, MaxLines, (0, 0));
+        var all = Own(_lines, last, _lines[last].Length, MaxLines, (0, 0));
         return all == this ? this : all;
     }
 
@@ -568,7 +569,7 @@ public sealed record TextAreaState
         var lines = TextAreaEdit.Splice(_lines, e.Start, TextAreaEdit.EndOf(e.Start, e.Inserted), e.Removed);
         if (lines is null) return ClearHistory(); // the document is not what the step recorded; refuse rather than corrupt it
 
-        var next = new TextAreaState(lines, e.CursorBefore.Row, e.CursorBefore.Col, MaxLines, e.AnchorBefore);
+        var next = Own(lines, e.CursorBefore.Row, e.CursorBefore.Col, MaxLines, e.AnchorBefore);
         next._maxUndo = _maxUndo;
         next._history = _history.Undone();
         return next;
@@ -585,7 +586,7 @@ public sealed record TextAreaState
         var lines = TextAreaEdit.Splice(_lines, e.Start, TextAreaEdit.EndOf(e.Start, e.Removed), e.Inserted);
         if (lines is null) return ClearHistory();
 
-        var next = new TextAreaState(lines, e.CursorAfter.Row, e.CursorAfter.Col, MaxLines, e.AnchorAfter);
+        var next = Own(lines, e.CursorAfter.Row, e.CursorAfter.Col, MaxLines, e.AnchorAfter);
         next._maxUndo = _maxUndo;
         next._history = _history.Redone();
         return next;
@@ -700,11 +701,11 @@ public sealed record TextAreaState
     /// inside an emoji on a shorter line is not possible.
     /// </summary>
     private TextAreaState MoveToRow(int row) =>
-        new(_lines, row, Math.Min(_cursorCol, _lines[row].Length), MaxLines);
+        Own(_lines, row, Math.Min(_cursorCol, _lines[row].Length), MaxLines);
 
-    private List<string> ReplaceLine(int row, string text)
+    private OwnLines ReplaceLine(int row, string text)
     {
-        var next = new List<string>(_lines)
+        var next = new OwnLines(_lines)
         {
             [row] = text
         };
@@ -712,24 +713,33 @@ public sealed record TextAreaState
     }
 
     /// <summary>
+    /// A state of this reducer's own making, over lines that are this state's or were built from them.
+    /// Those were checked for null entries when they came in, and checking them again on every key press
+    /// was most of what moving the cursor in a long document cost.
+    /// </summary>
+    private static TextAreaState Own(
+        IReadOnlyList<string> lines, int row, int col, int maxLines, (int Row, int Col)? anchor = null) =>
+        new(Normalize(lines, row, col, anchor, linesChecked: true), maxLines);
+
+    /// <summary>
     /// Reconciles the document and the cursor together. Every constructor and every init
     /// accessor funnels through here, so no combination of them can produce a cursor off
     /// the end of the document, past the end of its line, or inside a grapheme cluster.
+    /// <paramref name="linesChecked"/> says the lines have been through here before, and skips
+    /// the one part that looks at all of them.
     /// </summary>
     private static (IReadOnlyList<string> Lines, int Row, int Col, (int Row, int Col)? Anchor) Normalize(
-        IReadOnlyList<string>? lines, int row, int col, (int Row, int Col)? anchor)
+        IReadOnlyList<string>? lines, int row, int col, (int Row, int Col)? anchor, bool linesChecked = false)
     {
         // A document always has a line to put the cursor on.
         IReadOnlyList<string> safe = lines is { Count: > 0 } ? lines : [""];
 
         // A null entry would crash the first indexer that touched it; treat it as empty.
-        for (int i = 0; i < safe.Count; i++)
+        if (!linesChecked && TextAreaEdit.HasNullEntry(safe))
         {
-            if (safe[i] is not null) continue;
-            var patched = new List<string>(safe);
-            for (int j = 0; j < patched.Count; j++) patched[j] ??= "";
+            var patched = new OwnLines(safe);
+            for (int i = 0; i < patched.Count; i++) patched[i] ??= "";
             safe = patched;
-            break;
         }
 
         row = Math.Clamp(row, 0, safe.Count - 1);

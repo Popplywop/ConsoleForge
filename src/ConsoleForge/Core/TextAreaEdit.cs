@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace ConsoleForge.Core;
 
 /// <summary>
@@ -24,7 +26,54 @@ internal sealed record TextAreaEdit(
     private static bool IsEmpty(string[] fragments) => fragments.Length == 1 && fragments[0].Length == 0;
 
     /// <summary>
-    /// The change from <paramref name="a"/> to <paramref name="b"/> as a step, or null when they
+    /// The lines as a span when they are in a list or an array, which every document is from its first
+    /// edit on. Reading a line through the interface is a virtual call, and a walk over a hundred
+    /// thousand lines is nearly all calls. The span is only good until the list next changes: use it
+    /// within one method and never keep it.
+    /// </summary>
+    private static bool TryGetSpan(IReadOnlyList<string> lines, out ReadOnlySpan<string> span)
+    {
+        span = lines switch
+        {
+            List<string> list => CollectionsMarshal.AsSpan(list),
+            string[] array => array,
+            _ => default,
+        };
+        return lines is List<string> or string[];
+    }
+
+    /// <summary>
+    /// The lines as a span whatever holds them. Another kind of list is copied, which can only be the
+    /// one a caller passed in: the first edit replaces it with a list of the reducer's own.
+    /// </summary>
+    private static ReadOnlySpan<string> AsSpan(IReadOnlyList<string> lines) =>
+        TryGetSpan(lines, out var span) ? span : lines.ToArray();
+
+    /// <summary>Whether a caller's list has a null entry, whatever its type says.</summary>
+    internal static bool HasNullEntry(IReadOnlyList<string> lines)
+    {
+        if (TryGetSpan(lines, out var span)) return span.Contains(null);
+        for (int i = 0; i < lines.Count; i++)
+            if (lines[i] is null) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// A new list: <paramref name="lines"/> with rows <paramref name="first"/> to <paramref name="last"/>
+    /// (inclusive) replaced by <paramref name="rows"/>. The rest is copied as two blocks, not line by line.
+    /// </summary>
+    internal static OwnLines ReplaceRows(IReadOnlyList<string> lines, int first, int last, ReadOnlySpan<string> rows)
+    {
+        var source = AsSpan(lines);
+        var next = new OwnLines(source.Length - (last - first + 1) + rows.Length);
+        next.AddRange(source[..first]);
+        next.AddRange(rows);
+        next.AddRange(source[(last + 1)..]);
+        return next;
+    }
+
+    /// <summary>
+    /// The change from <paramref name="before"/> to <paramref name="after"/> as a step, or null when they
     /// are the same text. Lines are compared by value but unchanged ones share a reference, so
     /// the scan over a long document is a pointer comparison per line.
     /// </summary>
@@ -33,11 +82,12 @@ internal sealed record TextAreaEdit(
     /// ("aab" to "aaab"), and the key's edit really began at the cursor or the selection start.
     /// </remarks>
     internal static TextAreaEdit? Diff(
-        IReadOnlyList<string> a, IReadOnlyList<string> b, (int Row, int Col) cap,
+        IReadOnlyList<string> before, IReadOnlyList<string> after, (int Row, int Col) cap,
         (int Row, int Col) cursorBefore, (int Row, int Col)? anchorBefore,
         (int Row, int Col) cursorAfter, (int Row, int Col)? anchorAfter)
     {
-        int minCount = Math.Min(a.Count, b.Count);
+        ReadOnlySpan<string> a = AsSpan(before), b = AsSpan(after);
+        int minCount = Math.Min(a.Length, b.Length);
 
         // Stay on a row both documents have, so a pure append or truncation of whole lines still
         // starts on the last shared row (as the group diff, which has no cap, needs).
@@ -53,7 +103,7 @@ internal sealed record TextAreaEdit(
             while (col < colLimit && x[col] == y[col]) col++;
         }
 
-        int ea = a.Count - 1, eb = b.Count - 1;
+        int ea = a.Length - 1, eb = b.Length - 1;
         while (ea > row && eb > row && a[ea] == b[eb]) { ea--; eb--; }
 
         string la = a[ea], lb = b[eb];
@@ -69,15 +119,14 @@ internal sealed record TextAreaEdit(
         return new TextAreaEdit(start, removed, inserted, cursorBefore, anchorBefore, cursorAfter, anchorAfter);
     }
 
-    private static string[] Slice(IReadOnlyList<string> lines, (int Row, int Col) start, (int Row, int Col) end)
+    private static string[] Slice(ReadOnlySpan<string> lines, (int Row, int Col) start, (int Row, int Col) end)
     {
         if (start.Row == end.Row)
             return start.Col == end.Col ? Empty : [lines[start.Row][start.Col..end.Col]];
 
-        var parts = new string[end.Row - start.Row + 1];
-        parts[0] = lines[start.Row][start.Col..];
-        for (int i = 1; i < parts.Length - 1; i++) parts[i] = lines[start.Row + i];
-        parts[^1] = lines[end.Row][..end.Col];
+        var parts = lines[start.Row..(end.Row + 1)].ToArray();
+        parts[0] = parts[0][start.Col..];
+        parts[^1] = parts[^1][..end.Col];
         return parts;
     }
 
@@ -93,18 +142,12 @@ internal sealed record TextAreaEdit(
             || start.Col > lines[start.Row].Length || end.Col > lines[end.Row].Length) return null;
 
         string head = lines[start.Row][..start.Col], tail = lines[end.Row][end.Col..];
-        var next = new List<string>(lines.Count - (end.Row - start.Row) + fragments.Length - 1);
-        for (int i = 0; i < start.Row; i++) next.Add(lines[i]);
+        if (fragments.Length == 1) return ReplaceRows(lines, start.Row, end.Row, [head + fragments[0] + tail]);
 
-        if (fragments.Length == 1) next.Add(head + fragments[0] + tail);
-        else
-        {
-            next.Add(head + fragments[0]);
-            for (int i = 1; i < fragments.Length - 1; i++) next.Add(fragments[i]);
-            next.Add(fragments[^1] + tail);
-        }
-
-        for (int i = end.Row + 1; i < lines.Count; i++) next.Add(lines[i]);
+        // The fragments belong to the undo step, so the joined ends go into the new list and not into them.
+        var next = ReplaceRows(lines, start.Row, end.Row, fragments);
+        next[start.Row] = head + fragments[0];
+        next[start.Row + fragments.Length - 1] = fragments[^1] + tail;
         return next;
     }
 
@@ -152,4 +195,15 @@ internal sealed record TextAreaEdit(
         }
         return null;
     }
+}
+
+/// <summary>
+/// A document the reducer built itself, which nobody else can have a writable hold of: states
+/// may share it for as long as they like. A list an app handed over is not one of these.
+/// </summary>
+internal sealed class OwnLines : List<string>
+{
+    internal OwnLines(int capacity) : base(capacity) { }
+
+    internal OwnLines(IEnumerable<string> lines) : base(lines) { }
 }
