@@ -88,8 +88,8 @@ jobs:
 
   # The library compiles differently on Windows (WINDOWS is defined there, which swaps out
   # the termios and poll/read input path), so a Linux-only build never compiles the code
-  # Windows users run. There is no macOS job: it compiled the same code as Linux, and waited
-  # so long for a runner that it was often cancelled before it started.
+  # Windows users run. macOS has a weekly workflow of its own, macos.yml: its runners are too
+  # scarce to wait for on every pull request.
   build-library-windows:
     runs-on: windows-latest
 

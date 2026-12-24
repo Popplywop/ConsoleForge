@@ -200,7 +200,9 @@ run, `dotnet pack` of `src/ConsoleForge` and `src/ConsoleForge.SourceGen` with
 4. `dotnet build ConsoleForge.slnx -c Release && dotnet test ConsoleForge.slnx -c Release`.
    If the Gallery looks different, re-record the README demo: `dotnet build -c Release
    samples/ConsoleForge.Gallery && vhs docs/demo.tape` (needs VHS, ttyd and ffmpeg).
-5. Tag `vX.Y.Z` on `main` and push the tag — **only with the maintainer's explicit
+5. Run the macOS workflow on `main` (`gh api -X POST repos/Popplywop/ConsoleForge/actions/workflows/macos.yml/dispatches -f ref=main`)
+   and look at the result. A run cancelled with no steps only means GitHub had no Mac to give; it does not hold up the release.
+6. Tag `vX.Y.Z` on `main` and push the tag — **only with the maintainer's explicit
    go-ahead**, since it publishes publicly.
 
 Gotchas:
