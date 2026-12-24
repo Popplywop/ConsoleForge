@@ -210,11 +210,15 @@ public sealed record VimState
     public bool AutoIndent { get; init; }
 
     /// <summary>
-    /// What the Tab key types in Insert mode: when true (the default) one <see cref="IndentUnit"/>,
-    /// when false a tab character. Vim's <c>expandtab</c>, with <see cref="IndentUnit"/> as the width.
-    /// When true, Backspace in Insert mode takes back a whole <see cref="IndentUnit"/> right before the cursor.
+    /// What the Tab key types in Insert mode. When true (the default) and <see cref="IndentUnit"/> is a
+    /// run of spaces: spaces up to the next multiple of its length, and Backspace takes spaces back to
+    /// the previous one, as Vim's <c>expandtab</c> with <c>softtabstop</c>. When true with any other
+    /// unit: that unit. When false: a tab character.
     /// </summary>
     public bool ExpandTab { get; init; } = true;
+
+    /// <summary>Columns between the tab stops of Insert mode, or 0 when Tab does not type spaces.</summary>
+    private int SoftTabWidth => ExpandTab && IndentUnit.AsSpan().TrimStart(' ').IsEmpty ? IndentUnit.Length : 0;
 
     /// <summary>
     /// When true, a yank or delete also returns a <see cref="Cmd.SetClipboard"/> in
@@ -397,10 +401,10 @@ public sealed record VimState
         if (key.Ctrl && key.Key is ConsoleKey.Z or ConsoleKey.Y) return this;
 
         if (key is { Key: ConsoleKey.Tab, Ctrl: false, Alt: false, Shift: false })
-            return this with { Text = Text.Insert(ExpandTab ? IndentUnit : "\t"), Want = null };
+            return this with { Text = SoftTabWidth > 0 ? Text.InsertTab(SoftTabWidth) : Text.Insert(ExpandTab ? IndentUnit : "\t"), Want = null };
 
-        if (ExpandTab && key is { Key: ConsoleKey.Backspace, Ctrl: false, Alt: false })
-            return this with { Text = Text.Backspace(IndentUnit), Want = null };
+        if (SoftTabWidth > 0 && key is { Key: ConsoleKey.Backspace, Ctrl: false, Alt: false })
+            return this with { Text = Text.Backspace(SoftTabWidth), Want = null };
 
         if (AutoIndent && key is { Key: ConsoleKey.Enter, Ctrl: false, Alt: false })
         {

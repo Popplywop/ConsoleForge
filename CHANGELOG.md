@@ -9,15 +9,22 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.12.2]
+
 ### Added
 
-- `TextAreaState.Backspace(indentUnit)`: Backspace for an editor whose Tab key types spaces. It deletes a whole
-  unit when one is right before the cursor, and is the plain Backspace otherwise.
+- `TextAreaState.InsertTab(tabWidth)` and `Backspace(tabWidth)`: Tab and Backspace for an editor that indents with
+  spaces. Tab goes to the next multiple of `tabWidth`, and Backspace over spaces goes back to the previous one.
+
+### Changed
+
+- `VimState`, in Insert mode with `ExpandTab` on and an `IndentUnit` of spaces (both the default): Tab fills up to
+  the next tab stop instead of always typing a whole `IndentUnit`, as Vim does with `expandtab` and `softtabstop`.
 
 ### Fixed
 
-- `VimState`: after Tab in Insert mode with `ExpandTab` on, Backspace took back one space of the indent. It takes
-  back the whole `IndentUnit` (found building Kiln, a SQL IDE).
+- `VimState`: Backspace after such a Tab took back one space. It now goes back to the previous tab stop (found
+  building Kiln, a SQL IDE).
 
 ## [0.12.1]
 

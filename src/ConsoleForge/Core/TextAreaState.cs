@@ -1,3 +1,4 @@
+using ConsoleForge.Layout;
 namespace ConsoleForge.Core;
 
 /// <summary>
@@ -436,21 +437,37 @@ public sealed record TextAreaState
     }
 
     /// <summary>
-    /// What Backspace does in an editor whose Tab key types <paramref name="indentUnit"/>: with a whole
-    /// unit right before the cursor, delete all of it, so Backspace takes back what Tab typed. Anywhere
-    /// else, and with text selected, this is Backspace as <see cref="HandleKey"/> does it. Like that key,
-    /// presses in a row are one undo step.
+    /// What Tab does in an editor that indents with spaces: insert spaces up to the next tab stop, a
+    /// column that is a multiple of <paramref name="tabWidth"/>. A selection is replaced by them.
     /// </summary>
-    /// <param name="indentUnit">What Tab types, such as four spaces. Null, empty or anything but white space deletes no more than Backspace.</param>
-    public TextAreaState Backspace(string indentUnit)
+    /// <param name="tabWidth">Columns between tab stops. Below 1 leaves the state unchanged.</param>
+    public TextAreaState InsertTab(int tabWidth)
     {
-        if (HasSelection || string.IsNullOrEmpty(indentUnit) || !string.IsNullOrWhiteSpace(indentUnit)
-            || !CurrentLine.AsSpan(0, _cursorCol).EndsWith(indentUnit, StringComparison.Ordinal))
-            return HandleKey(new KeyMsg(ConsoleKey.Backspace, null));
+        if (tabWidth < 1) return this;
+        // Where the text will go: a selection is deleted first, so its start is what counts.
+        var (row, col) = HasSelection ? SelectionStart : (_cursorRow, _cursorCol);
+        int column = TextUtils.VisualWidth(_lines[row].AsSpan(0, col));
+        return Insert(new string(' ', tabWidth - column % tabWidth));
+    }
 
-        int start = _cursorCol - indentUnit.Length;
+    /// <summary>
+    /// What Backspace does in an editor whose Tab key is <see cref="InsertTab"/>: delete the spaces before
+    /// the cursor back to the previous tab stop, so it takes back what Tab put in. It stops at the first
+    /// character that is not a space. With no space before the cursor, or with text selected, this is
+    /// Backspace as <see cref="HandleKey"/> does it. Like that key, presses in a row are one undo step.
+    /// </summary>
+    /// <param name="tabWidth">Columns between tab stops. At 1 or below this deletes no more than Backspace.</param>
+    public TextAreaState Backspace(int tabWidth)
+    {
+        var before = CurrentLine.AsSpan(0, _cursorCol);
+        int spaces = before.Length - before.TrimEnd(' ').Length;
+        if (HasSelection || tabWidth <= 1 || spaces < 2) return HandleKey(new KeyMsg(ConsoleKey.Backspace, null));
+
+        int past = TextUtils.VisualWidth(before) % tabWidth;
+        int count = Math.Min(spaces, past == 0 ? tabWidth : past);
+        int start = _cursorCol - count;
         return Track(
-            new TextAreaState(ReplaceLine(_cursorRow, CurrentLine.Remove(start, indentUnit.Length)), _cursorRow, start, MaxLines),
+            new TextAreaState(ReplaceLine(_cursorRow, CurrentLine.Remove(start, count)), _cursorRow, start, MaxLines),
             EditKind.Backspace);
     }
 
