@@ -47,6 +47,10 @@ public sealed class App
     private readonly Channel<IMsg> _channel = Channel.CreateUnbounded<IMsg>();
     private readonly Renderer _renderer = new();
     private TimeProvider _time = TimeProvider.System;
+
+    // The clock behind the frame timer. Not _time: a test of an app that passes a fake clock, and never advances it,
+    // still expects frames.
+    private TimeProvider _frameClock = TimeProvider.System;
     private Viewport _viewport = Viewport.FullScreen;
     private Func<IModel, IMsg, IMsg?>? _filter;
 
@@ -71,7 +75,9 @@ public sealed class App
     /// Pass a <c>VirtualTerminal</c> (from the test assembly) for testing.
     /// </param>
     /// <param name="theme">Theme to use. Defaults to <see cref="Theme.Default"/>.</param>
-    /// <param name="targetFps">Target frames per second (1–60). Default 30.</param>
+    /// <param name="targetFps">
+    /// The most frames drawn in a second (1–60). Default 30. A frame is drawn only when something changed.
+    /// </param>
     /// <param name="enableMouse">
     /// Enable terminal mouse tracking. Off by default: it is not universally supported,
     /// and while enabled the terminal's own selection and copy are taken over.
@@ -190,6 +196,25 @@ public sealed class App
         => new App { _getEnvironmentVariable = getEnvironmentVariable }
             .RunInternal(model, terminal, targetFps: 30);
 
+    /// <summary>
+    /// <see cref="Run"/> on <paramref name="clock"/> for everything, the frame timer included: no frame is drawn late
+    /// until a test advances the clock.
+    /// </summary>
+    internal static Task RunWithFrameClock(
+        IModel model, ITerminal terminal, TimeProvider clock,
+        Viewport? viewport = null, Func<IModel, IMsg, IMsg?>? filter = null,
+        Func<ProcessStartInfo, ExecResult>? runProcess = null, Func<string, string?>? getEnvironmentVariable = null,
+        int targetFps = 30)
+        => new App
+        {
+            _time = clock,
+            _frameClock = clock,
+            _viewport = viewport ?? Viewport.FullScreen,
+            _filter = filter,
+            _runProcess = runProcess ?? RunProcess,
+            _getEnvironmentVariable = getEnvironmentVariable ?? Environment.GetEnvironmentVariable,
+        }.RunInternal(model, terminal, targetFps);
+
     private Func<ProcessStartInfo, ExecResult> _runProcess = RunProcess;
 
     // Returns once the process is continued; null where there is no job control.
@@ -228,7 +253,7 @@ public sealed class App
     private readonly object _renderLock = new();
     private readonly CancellationTokenSource _cts = new();
 
-    /// <summary>Current model, updated by the event loop, read by the render timer.</summary>
+    /// <summary>Current model, updated by the event loop, read by the frame timer.</summary>
     private IModel? _currentModel;
 
     /// <summary>Active subscriptions: key → linked CancellationTokenSource.</summary>
@@ -294,9 +319,12 @@ public sealed class App
             Volatile.Write(ref _currentModel, model);
             ReconcileSubscriptions(model);
 
-            // FPS render timer
-            var frameMs = Math.Max(1, 1000 / Math.Clamp(targetFps, 1, 60));
-            using var timer = new Timer(_ => RenderFrame(), null, 0, frameMs);
+            _frameLength = TimeSpan.FromMilliseconds(1000 / Math.Clamp(targetFps, 1, 60));
+            using var timer = _frameClock.CreateTimer(_ => OnFrameTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _frameTimer = timer;
+            _renderer.FrameOwed = () => ScheduleFrame();
+            timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan); // the first frame
+            using var sizeTimer = _frameClock.CreateTimer(_ => RenderFrame(), null, SizeCheckInterval, SizeCheckInterval);
 
             // Event loop.
             //
@@ -394,7 +422,7 @@ public sealed class App
                     if (_inputClosed && NothingRunning()) goto quit;
 
                     if (!DrawPendingResize(currentModel))
-                        DrawPendingFrame(frameMs);
+                        RenderFrame();
                     continue;
                 quit:
                     break;
@@ -406,12 +434,13 @@ public sealed class App
                 }
             }
 
-            // Stop the render timer before tearing down the terminal so no
+            // Stop the timers before tearing down the terminal so no
             // further frames can be written to the normal screen after
             // ExitAlternateScreen is called.
             _quitting = true;
             _cts.Cancel();
             timer.Dispose();
+            sizeTimer.Dispose();
             closedDeadline?.Dispose();
         }
         finally
@@ -529,53 +558,117 @@ public sealed class App
 
     private bool Drawing => !_quitting && !_inputClosed && !_released;
 
+    // ── Frames ────────────────────────────────────────────────────────
+    //
+    // The event loop draws at the end of each pass. Three things keep it from drawing the newest state then: the last
+    // frame is younger than a frame, the pass goes on and on (a long Update, a queue that never empties), or a frame was
+    // being drawn while the state changed. The frame timer draws in those cases. It is one-shot, so that an app nobody
+    // touches sleeps, which leaves nothing to repair a frame that was forgotten. Hence the rule that Renderer.FrameOwed
+    // enforces in one place: whenever the renderer is marked dirty, the timer is running.
+
+    /// <summary>
+    /// How often to look for a new terminal size that nothing reported: a host whose <c>GetSize</c> changed without a
+    /// <c>NotifyResize</c>, an <see cref="ITerminal"/> that never raises <c>Resized</c>, a window resized while the
+    /// process was stopped. Slow, since it is what wakes an idle app. The new size is drawn at the check, or as soon as
+    /// the frame rate allows after it: within this and one frame's length of the change.
+    /// </summary>
+    internal static readonly TimeSpan SizeCheckInterval = TimeSpan.FromMilliseconds(500);
+
+    private ITimer? _frameTimer;
+    private TimeSpan _frameLength;
+
+    // When the next frame may be drawn, as a timestamp of _frameClock. 0: now.
+    private long _nextFrameAt;
+
+    // 1 from the frame timer's start until its frame. Set at first, for the first frame.
+    private int _frameScheduled = 1;
+
+    private void OnFrameTimer()
+    {
+        lock (_renderLock)
+        {
+            // Before RenderFrame looks at the dirty flag, and with a full fence: whoever sets the flag after that look
+            // then finds the timer not running, and starts it. Only with the lock held, so that while a slow terminal
+            // blocks a frame, one thread waits here and not one more for every frame's length.
+            Interlocked.Exchange(ref _frameScheduled, 0);
+            RenderFrame();
+        }
+    }
+
+    /// <summary>
+    /// Have the frame timer draw after <paramref name="wait"/>, unless it is already running. Null, from whoever marked
+    /// the renderer dirty, is as soon as the frame rate allows. If it allows a frame now, the loop is about to draw it
+    /// itself, and the timer, a frame's length from now, is for when it does not get there. Safe from any thread.
+    /// </summary>
+    private void ScheduleFrame(TimeSpan? wait = null)
+    {
+        if (Interlocked.Exchange(ref _frameScheduled, 1) == 1) return;
+
+        var delay = wait ?? UntilNextFrame();
+        if (delay <= TimeSpan.Zero) delay = _frameLength;
+        // Timers count whole milliseconds and drop the rest, which would fire just too early. After Dispose this does
+        // nothing: the app is quitting.
+        _frameTimer?.Change(TimeSpan.FromMilliseconds(Math.Ceiling(delay.TotalMilliseconds)), Timeout.InfiniteTimeSpan);
+    }
+
+    private TimeSpan UntilNextFrame() =>
+        _frameClock.GetElapsedTime(_frameClock.GetTimestamp(), Volatile.Read(ref _nextFrameAt));
+
+    /// <summary>
+    /// Call before <c>View</c>: frames are counted from start to start, so what a frame costs does not lower the rate.
+    /// </summary>
+    private void FrameStarts() => Volatile.Write(ref _nextFrameAt, FromNow(_frameLength));
+
+    /// <summary>
+    /// Call when the frame is on the terminal. After one that took its whole length or more, the next is already due, and
+    /// frames drawn back to back would never let go of the render lock, which the loop needs for some messages. So there
+    /// is always a pause, short enough to cost no frames until drawing takes nearly all of a frame's length.
+    /// </summary>
+    private void FrameEnds() =>
+        Volatile.Write(ref _nextFrameAt, Math.Max(Volatile.Read(ref _nextFrameAt), FromNow(_frameLength / 8)));
+
+    private long FromNow(TimeSpan time) =>
+        _frameClock.GetTimestamp() + (long)(time.TotalSeconds * _frameClock.TimestampFrequency);
+
+    /// <summary>
+    /// Draw a frame if there is anything new to show. If the last frame is younger than the frame budget, leave it to the
+    /// frame timer, which caps output at the target rate while keeping latency below one frame interval.
+    /// </summary>
     private void RenderFrame()
     {
-        if (_terminal is null || !Drawing) return;
-
         lock (_renderLock)
         {
             if (_terminal is null || !Drawing) return;
 
-            // Read the model under the lock, not before waiting for it. The FPS timer used
+            NoteTerminalSize();
+            if (!_renderer.IsDirty) return;
+
+            var wait = UntilNextFrame();
+            if (wait > TimeSpan.Zero)
+            {
+                ScheduleFrame(wait);
+                return;
+            }
+
+            // Read the model under the lock, not before waiting for it. The frame timer used
             // to capture it first: by the time it held the lock a newer model could be
             // published and marked dirty, and drawing the old one cleared that flag, so the
             // new model got no frame until some later message — an image preloaded in
             // between stayed unplaced.
             var model = Volatile.Read(ref _currentModel);
+            var theme = _theme;
             if (model is null) return;
 
-            NoteTerminalSize();
-            if (_renderer.RenderIfDirty(model, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile, _terminal, HasDarkBackground))
-            {
-                _lastFrameTimestamp = Stopwatch.GetTimestamp();
-                ReportRegions();
+            FrameStarts();
+            _renderer.RenderIfDirty(model, _terminal.Width, ViewHeight(_terminal.Height), theme, ColorProfile, _terminal, HasDarkBackground);
+            FrameEnds();
+            ReportRegions();
 
-                // The narrow form of the same race: a model published between the read
-                // above and the dirty check gave its flag to this frame. Set it again.
-                if (!ReferenceEquals(model, Volatile.Read(ref _currentModel)))
-                    _renderer.MarkDirty();
-            }
+            // The narrow form of the same race: a model or theme published between the
+            // reads above and the dirty check gave its flag to this frame. Set it again.
+            if (!ReferenceEquals(model, Volatile.Read(ref _currentModel)) || !ReferenceEquals(theme, _theme))
+                _renderer.MarkDirty();
         }
-    }
-
-    /// <summary>Timestamp of the last frame actually written to the terminal.</summary>
-    private long _lastFrameTimestamp;
-
-    /// <summary>
-    /// Draw the frame the just-drained batch produced, unless the previous frame is
-    /// still younger than the frame budget — in that case the model stays marked
-    /// dirty and the FPS timer picks it up, capping output at the target rate while
-    /// keeping latency below one frame interval.
-    /// </summary>
-    private void DrawPendingFrame(int frameMs)
-    {
-        if (_terminal is null || !Drawing) return;
-
-        var elapsedMs = (Stopwatch.GetTimestamp() - _lastFrameTimestamp) * 1000.0 / Stopwatch.Frequency;
-        if (elapsedMs < frameMs) return;
-
-        RenderFrame();
     }
 
     private void ProcessMsg(IMsg msg, ref IModel model)
@@ -610,7 +703,7 @@ public sealed class App
         ReconcileSubscriptions(newModel);
 
         // Mark dirty whenever the model changed or an explicit redraw is requested.
-        // The frame itself is drawn by DrawPendingFrame once the event loop has
+        // The frame itself is drawn by RenderFrame once the event loop has
         // drained the queue, so a burst of input costs one frame rather than one
         // frame per message.
         if (!ReferenceEquals(newModel, prevModel) || msg is RedrawMsg || _inspector is { Visible: true })
@@ -627,21 +720,23 @@ public sealed class App
 
     private bool _resizePending;
 
-    // The terminal size the last inline frame was drawn for. Touched only under the render lock.
-    private (int Width, int Height) _inlineTerminalSize;
+    // The terminal size last seen. Touched only under the render lock.
+    private (int Width, int Height) _terminalSize;
 
     /// <summary>
-    /// Before an inline frame: if the terminal changed size since the last one, have the
-    /// renderer start the viewport afresh. Checked here rather than on the resize message,
-    /// since the frame timer can draw at the new size before that message is handled.
+    /// If the terminal changed size since the last look, a frame is owed; inline, one that
+    /// starts the viewport afresh. Checked here rather than on the resize message, since the
+    /// frame timer can draw at the new size before that message is handled, and not every
+    /// terminal sends one.
     /// </summary>
     private void NoteTerminalSize()
     {
-        if (!_viewport.IsInline || _terminal is null) return;
+        if (_terminal is null) return;
         var size = (_terminal.Width, _terminal.Height);
-        if (size == _inlineTerminalSize) return;
-        _inlineTerminalSize = size;
-        _renderer.InlineResized();
+        if (size == _terminalSize) return;
+        _terminalSize = size;
+        if (_viewport.IsInline) _renderer.InlineResized();
+        else _renderer.MarkDirty();
     }
 
     /// <summary>
@@ -660,11 +755,12 @@ public sealed class App
             _renderer.Invalidate();
             if (Drawing && _terminal is not null)
             {
+                FrameStarts();
                 var root = model.View();
                 NoteTerminalSize();
                 _renderer.Render(root, _terminal.Width, ViewHeight(_terminal.Height), _theme, ColorProfile, HasDarkBackground);
                 _renderer.Flush(_terminal);
-                _lastFrameTimestamp = Stopwatch.GetTimestamp();
+                FrameEnds();
                 ReportRegions();
             }
         }
@@ -989,7 +1085,7 @@ public sealed class App
         // Fast path: if the cmd completes synchronously (e.g. Cmd.Msg, Cmd.Quit),
         // write the result directly to the channel — no Task.Run scheduling delay.
         // This ensures follow-up messages (like ThemeChangedMsg) arrive before the
-        // next render timer tick, preventing stale-cache frames.
+        // next frame timer tick, preventing stale-cache frames.
         Task<IMsg> task;
         try
         {
@@ -1005,7 +1101,7 @@ public sealed class App
         {
             // A preload is sent here rather than queued. ProcessMsg marks the model dirty
             // only after dispatching its cmd, so doing it now puts the upload ahead of any
-            // frame — the render timer's included — that could show the new model.
+            // frame — the frame timer's included — that could show the new model.
             if (task.Result is PreloadMsg preload)
             {
                 HandlePreload(preload);

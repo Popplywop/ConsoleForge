@@ -270,7 +270,20 @@ internal sealed class Renderer
     }
 
     /// <summary>Mark dirty: next <see cref="RenderIfDirty"/> will re-render.</summary>
-    public void MarkDirty() => _isDirty = true;
+    public void MarkDirty()
+    {
+        _isDirty = true;
+        FrameOwed?.Invoke();
+    }
+
+    /// <summary>True while a change waits for a frame to show it.</summary>
+    public bool IsDirty => _isDirty;
+
+    /// <summary>
+    /// Called each time the renderer is marked dirty, on the thread that did it. <see cref="App"/> starts its frame
+    /// timer here, so that no way of owing a frame can forget to.
+    /// </summary>
+    internal Action? FrameOwed { get; set; }
 
     /// <summary>
     /// Sequences that remove any pixel graphics still on screen, or null if there are none.
@@ -477,6 +490,6 @@ internal sealed class Renderer
         }
         _ctx = null;
         _lastLayout = null;
-        _isDirty = true;
+        MarkDirty();
     }
 }
