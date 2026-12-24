@@ -41,10 +41,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
-  </ItemGroup>
-
-  <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>ConsoleForge.Benchmarks</_Parameter1>
     </AssemblyAttribute>
@@ -52,5 +48,17 @@
       <_Parameter1>ConsoleForge.Tests</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
+
+  <!-- NuGet shows HTML in a readme as text, so the package gets a copy without the lines that hold only a tag or a comment. -->
+  <Target Name="WritePackageReadme" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <PackageReadmeSource>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../README.md'))</PackageReadmeSource>
+      <PackageReadmeText>$([System.Text.RegularExpressions.Regex]::Replace($(PackageReadmeSource), '(?m)^&lt;[^&gt;]*&gt;\r?\n', ''))</PackageReadmeText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)README.md" Lines="$([MSBuild]::Escape($(PackageReadmeText)))" Overwrite="true" />
+    <ItemGroup>
+      <None Include="$(IntermediateOutputPath)README.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
+  </Target>
 
 </Project>

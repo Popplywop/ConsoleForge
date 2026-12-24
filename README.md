@@ -1,3 +1,5 @@
+<div align="center">
+
 ![ConsoleForge logo: flames over an anvil](https://raw.githubusercontent.com/Popplywop/ConsoleForge/main/images/logo.png)
 
 # ConsoleForge
@@ -13,6 +15,8 @@
 [Widgets](https://popplywop.github.io/ConsoleForge/docs/widgets.html) ·
 [API](https://popplywop.github.io/ConsoleForge/api/ConsoleForge.Core.App.html) ·
 [Changelog](https://github.com/Popplywop/ConsoleForge/blob/main/CHANGELOG.md)
+
+</div>
 
 ![The Gallery sample: styles with an animated gradient, a table switching themes, and a modal dialog](https://raw.githubusercontent.com/Popplywop/ConsoleForge/main/docs/images/demo.gif)
 
