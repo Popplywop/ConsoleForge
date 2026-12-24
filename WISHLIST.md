@@ -314,8 +314,8 @@ TUI cannot be a link today.
 around the run. The cell buffer has to carry the link so the diff treats a change of
 target as a change, and runs have to close at line ends.
 
-**Landed (Unreleased):** `Style.Link` (8 bytes on `Style`, the last property bit). A linked
-cell's string carries its own OSC 8 open and close, so the existing string diff and the widget
+**Landed (Unreleased):** `Style.Link` (8 bytes on `Style`, the last property bit). The
+target is part of what a cell's style id stands for, so the diff and the widget
 cache see a changed target as a changed cell; emitting merges runs of one target and closes
 before every cursor move and at the end of the frame. Targets are validated absolute URIs in
 printable ASCII, control characters rejected rather than escaped. No `id=` parameter, so a link

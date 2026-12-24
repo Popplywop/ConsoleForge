@@ -254,6 +254,13 @@ public static class TextUtils
         return SpaceStrings[count] ??= new string(' ', count);
     }
 
+    /// <summary>
+    /// Whether <paramref name="text"/> is one of the strings <see cref="Spaces"/> shares, told by
+    /// its identity: a renderer can then fill cells without reading it. False for other blanks.
+    /// </summary>
+    internal static bool IsSharedSpaces(string text) =>
+        text.Length is > 0 and <= MaxCachedSpaces && ReferenceEquals(text, SpaceStrings[text.Length]);
+
     // ── Visual width ──────────────────────────────────────────────────────────
 
     // The fast paths below count one column per char, which holds for printable ASCII

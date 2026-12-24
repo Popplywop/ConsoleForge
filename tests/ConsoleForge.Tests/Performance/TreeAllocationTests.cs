@@ -77,9 +77,9 @@ public class TreeAllocationTests
             ctx.ToAnsiFrame();
         });
 
-        // Measured 1856: about 62 bytes a row for the two span runs StyledWriter writes, the
-        // same cost a StyledLabel pays. Nothing here depends on the other 70 rows.
-        Assert.True(perFrame <= 2560, $"{perFrame} bytes per frame, budget 2560 (30 rows of styled detail)");
+        // Measured 0: StyledWriter writes the span runs from the text they are part of. It was
+        // 1856 while each run was cut out as a string. Nothing here depends on the other 70 rows.
+        Assert.True(perFrame <= 256, $"{perFrame} bytes per frame, budget 256 (30 rows of styled detail)");
     }
 
     [Fact]

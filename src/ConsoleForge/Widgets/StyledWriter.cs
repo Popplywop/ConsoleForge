@@ -59,7 +59,7 @@ internal static class StyledWriter
             {
                 int to = Math.Min(last, styled.SpanEnd(span));
                 if (to <= from) continue;
-                ctx.Write(x, row, plain[from..to], Lay(overlay, styled.StyleOf(span).Inherit(baseStyle)));
+                SubRenderContext.Write(ctx, x, row, plain, from, to, Lay(overlay, styled.StyleOf(span).Inherit(baseStyle)));
                 x += to - from;
                 from = to;
             }
@@ -90,7 +90,7 @@ internal static class StyledWriter
         void Flush(int to)
         {
             if (to > runStart)
-                ctx.Write(runCol, row, plain[runStart..to], Lay(overlay, styled.StyleOf(runSpan).Inherit(baseStyle)));
+                SubRenderContext.Write(ctx, runCol, row, plain, runStart, to, Lay(overlay, styled.StyleOf(runSpan).Inherit(baseStyle)));
             runCol  += runWidth;
             runWidth = 0;
             runStart = to;

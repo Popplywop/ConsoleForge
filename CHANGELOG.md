@@ -30,6 +30,13 @@ marked **Breaking**.
 - An idle app sleeps. The app used to wake up for every frame it might have drawn (30 times a second by default), even
   with nothing to draw. Now it wakes only for a frame that is due. A terminal that changes size without reporting it is
   noticed within half a second, plus at most one frame, instead of within a frame.
+- Frames are drawn much faster, 50 to 70% less time in our benchmarks, and what is sent to the terminal is the same to the
+  byte. A cell on screen used to hold the text it sends; it is now a number, so filling, copying and comparing rows are plain
+  memory operations. What the numbers stand for is kept per screen: a picture of thousands of new colours a frame takes a few
+  frames' worth of them, and the memory is given back once the screen is quieter, usually after three frames
+  and at most after 35.
+- Highlighted text, a selection, search matches and word-wrapped lines are written without cutting each run out of its line, so
+  a frame that draws them allocates no string per run.
 - The README is a short front page, and the docs are one page per topic, with every topic that was only in the README.
   Corrected along the way: a PNG alone draws nothing on a terminal without Kitty graphics (the half-block fallback needs
   `RgbaData`), and the widget and focus lists were out of date. `scripts/check-doc-samples.py` checks every docs page.

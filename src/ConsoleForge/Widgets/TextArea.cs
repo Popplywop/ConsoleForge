@@ -399,7 +399,7 @@ public sealed record TextArea : IFocusable, ITextLocator
         if (styled is not null)
             StyledWriter.WriteLine(clip, x, row, styled, from, to, Unbounded, baseStyle, overlay, out _);
         else
-            clip.Write(x, row, line[from..to], StyledWriter.Lay(overlay, baseStyle));
+            SubRenderContext.Write(clip, x, row, line, from, to, StyledWriter.Lay(overlay, baseStyle));
         return width;
     }
 

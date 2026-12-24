@@ -350,14 +350,12 @@ public class HyperlinkTests
     }
 
     [Fact]
-    public void AppendCell_closes_a_link_it_was_not_asked_to_track()
+    public void A_frame_ending_in_a_link_closes_it()
     {
-        var sb = new System.Text.StringBuilder();
-        ReadOnlySpan<char> active = default;
+        var ctx = Ctx(1, 1);
+        ctx.Write(0, 0, "x", A);
 
-        RenderContext.AppendCell(sb, A.RenderChar('x'), ref active);
-
-        Assert.Equal(OpenOf("https://example.com/a") + "x" + Close, sb.ToString());
+        Assert.Equal("\x1b[1;1H" + OpenOf("https://example.com/a") + "x" + Close, ctx.ToAnsiFrame());
     }
 
     [Fact]

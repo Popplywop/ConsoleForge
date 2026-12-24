@@ -79,9 +79,8 @@ internal static class Hyperlink
     private static int _count;
 
     /// <summary>
-    /// <paramref name="cell"/> inside an open and a close of <paramref name="target"/>. A cell
-    /// carries its own link, so the diff compares it like any other and a changed target is a
-    /// changed cell; the frame merges the runs (<c>RenderContext.AppendCell</c>).
+    /// <paramref name="cell"/> inside an open and a close of <paramref name="target"/>, for text
+    /// that has to stand on its own. A frame sends one pair for a run of cells instead.
     /// </summary>
     internal static string Wrap(string target, string cell)
     {

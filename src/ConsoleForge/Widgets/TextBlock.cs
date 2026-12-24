@@ -137,7 +137,7 @@ public sealed record TextBlock : IWidget, IMeasurable
         for (int r = 0; r < lines.Count; r++)
         {
             var (start, length) = lines[r];
-            if (styled is null) ctx.Write(col, row + r, plain.Substring(start, length), blockStyle);
+            if (styled is null) SubRenderContext.Write(ctx, col, row + r, plain, start, start + length, blockStyle);
             else StyledWriter.WriteLine(ctx, col, row + r, styled, start, start + length, width, blockStyle, out _);
         }
     }

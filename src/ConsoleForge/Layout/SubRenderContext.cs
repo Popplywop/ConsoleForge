@@ -66,11 +66,28 @@ public sealed class SubRenderContext : IRenderContext
         if (_root is not null)
         {
             if (row < _clipTop || row >= _clipBottom) return;
-            _root.WriteClipped(col, row, text, style, _clipLeft, _clipRight);
+            _root.WriteClipped(col, row, text, in style, _clipLeft, _clipRight);
             return;
         }
         // An unknown parent: forward, and let it clip as it does.
         _parent.Write(col, row, text, style);
+    }
+
+    /// <summary>
+    /// Writes characters <c>[start, end)</c> of <paramref name="text"/> to <paramref name="ctx"/>, as
+    /// <see cref="IRenderContext.Write"/> does with that part cut out. It is cut out only for a context that is not the
+    /// framework's own: a widget that writes a line in runs would allocate a string for each of them on every frame.
+    /// </summary>
+    internal static void Write(IRenderContext ctx, int col, int row, string text, int start, int end, in Style style)
+    {
+        if (ctx is RenderContext own)
+            own.WriteClipped(col, row, text.AsSpan(start, end - start), in style, own.Region.Col, own.Region.Col + own.Region.Width, blanks: false);
+        else if (ctx is SubRenderContext { _root: { } root } sub)
+        {
+            if (row >= sub._clipTop && row < sub._clipBottom)
+                root.WriteClipped(col, row, text.AsSpan(start, end - start), in style, sub._clipLeft, sub._clipRight, blanks: false);
+        }
+        else ctx.Write(col, row, text[start..end], style);
     }
 
     /// <summary>

@@ -5,7 +5,7 @@ namespace ConsoleForge.Layout;
 
 /// <summary>
 /// Concrete implementation of <see cref="IRenderContext"/> backed by a
-/// cell buffer where each cell stores a pre-rendered ANSI string for one character.
+/// cell buffer where each cell is one number: the glyph and the id of its style.
 /// <para>
 /// Supports double-buffering: <see cref="ToAnsiFrame"/> diffs the current cell buffer
 /// against the previous frame and emits only changed cells, then swaps the buffers.
@@ -18,22 +18,17 @@ namespace ConsoleForge.Layout;
 /// </summary>
 public sealed class RenderContext : IRenderContext
 {
-    // Sentinel stored in the cell immediately to the right of any wide (2-column) glyph.
-    // Using a dedicated reference-identical object lets ToAnsiFrame detect wide-char
-    // right-halves with ReferenceEquals — no string comparison, no ambiguity with a
-    // styled space that happens to contain a literal " ".
-    internal static readonly string WideCharSpacer = new(' ', 1);
-
-    // Sentinel written into every cell covered by a WriteRawEscape region.
-    // ToAnsiFrame skips these cells entirely — the pixel-graphics protocol paints
-    // over them visually; emitting a styled space would corrupt the image.
-    // Using a distinct reference-identical object ensures ReferenceEquals detection
-    // with zero string comparison cost.
-    internal static readonly string RawRegionSpacer = new(' ', 1);
-
     // Double buffer: _cells = current frame being written; _prev = last emitted frame.
-    private string[] _cells;
-    private string[]? _prev; // null = no previous frame (first render)
+    // Numbers rather than the text each cell sends: storing an object reference costs a
+    // garbage collector write barrier, on every cell of every write, and a number does not.
+    // _styles knows what they stand for; CellStyles.Wide and CellStyles.Raw mark cells the
+    // buffer has no glyph for.
+    private ulong[] _cells;
+    private ulong[]? _prev; // null = no previous frame (first render)
+    private readonly CellStyles _styles = new();
+    // Whether the buffer was cleared (or made) since the last frame was emitted. A context can also be drawn on again as
+    // it is, and then both buffers hold cells whose numbers must stay good.
+    private bool _cleared = true;
     private int _prevWidth;
     private int _prevHeight;
 
@@ -160,7 +155,8 @@ public sealed class RenderContext : IRenderContext
         Theme        = theme;
         ColorProfile = colorProfile;
         Layout       = layout;
-        _cells = new string[region.Width * region.Height];
+        _cells = new ulong[region.Width * region.Height];
+        _styles.Use(colorProfile, hasDarkBackground);
     }
 
     /// <summary>
@@ -188,7 +184,7 @@ public sealed class RenderContext : IRenderContext
 
         if (sizeChanged)
         {
-            _cells  = new string[region.Width * region.Height];
+            _cells  = new ulong[region.Width * region.Height];
             _stamps = null;
             _prev   = null;
             _prevStamps = null;
@@ -202,6 +198,10 @@ public sealed class RenderContext : IRenderContext
             Array.Clear(_cells, 0, _cells.Length);
             if (_stamps is not null) Array.Clear(_stamps, 0, _stamps.Length);
         }
+        _styles.Use(colorProfile, hasDarkBackground);
+        // _prev is the only buffer still holding cells: the current one was just cleared.
+        _styles.Trim(_prev);
+        _cleared = true;
         _seq          = 0;
         _cursorStamp  = 0;
         _prevAnyWide  = _anyWide && _prev is not null;
@@ -232,21 +232,31 @@ public sealed class RenderContext : IRenderContext
     /// <summary>
     /// Write a styled string at absolute terminal position (col, row).
     /// Clips text that extends beyond or starts before the Region bounds.
-    /// Each grapheme cluster is stored as one pre-rendered styled cell, followed by a
-    /// spacer cell when it is 2 columns wide; widths follow <see cref="TextUtils.VisualWidth(string)"/>.
-    /// ASCII fast path skips grapheme cluster logic entirely.
+    /// Each grapheme cluster is stored as one styled cell, followed by a spacer cell when it
+    /// is 2 columns wide; widths follow <see cref="TextUtils.VisualWidth(string)"/>.
+    /// Printable ASCII skips grapheme cluster logic entirely.
     /// </summary>
     public void Write(int col, int row, string text, Style style)
-        => WriteClipped(col, row, text, style, Region.Col, Region.Col + Region.Width);
+        => WriteClipped(col, row, text, in style, Region.Col, Region.Col + Region.Width);
 
-    /// <summary>The pre-rendered cell at (<paramref name="col"/>, <paramref name="row"/>) of the current buffer, for tests.</summary>
-    internal string? CellAt(int col, int row) => _cells[row * Region.Width + col];
+    /// <summary>
+    /// What the cell at (<paramref name="col"/>, <paramref name="row"/>) of the current buffer sends on its own, for tests:
+    /// null where nothing was drawn, empty for the right half of a wide glyph, a blank under a pixel image.
+    /// </summary>
+    internal string? CellAt(int col, int row)
+    {
+        ulong cell = _cells[row * Region.Width + col];
+        if (cell == CellStyles.Empty) return null;
+        if (cell == CellStyles.Wide) return "";
+        if (cell == CellStyles.Raw) return " ";
+        var look = _styles.LookOf(cell);
+        var text = _styles.ClusterOf(cell) ?? ((char)cell).ToString();
+        if (look.Open.Length > 0) text = look.Open + text + SgrReset;
+        return look.Link.Length > 0 ? Hyperlink.OpenPrefix + look.Link + Hyperlink.Terminator + text + Hyperlink.Close : text;
+    }
 
-    // Dimmed spellings of the cells seen so far, so a frame that dims a screenful builds each
-    // distinct cell once. Bounded: cells come from the style tables, which are bounded
-    // themselves, but a runaway workload of unique cells must not grow it without limit.
-    private Dictionary<string, string>? _dimmed;
-    private const int MaxDimmedEntries = 4096;
+    /// <summary>What the cells' numbers stand for, for tests.</summary>
+    internal CellStyles Styles => _styles;
 
     /// <summary>
     /// Makes the cells of <paramref name="area"/> already in the buffer faint, leaving what
@@ -276,10 +286,9 @@ public sealed class RenderContext : IRenderContext
             {
                 int idx = rowStart + col;
                 var cell = _cells[idx];
-                if (cell is null || ReferenceEquals(cell, WideCharSpacer)
-                    || ReferenceEquals(cell, RawRegionSpacer)) continue;
-                var dimmed = DimCell(cell);
-                if (ReferenceEquals(dimmed, cell)) continue;
+                if (cell is CellStyles.Empty or CellStyles.Wide or CellStyles.Raw) continue;
+                ulong dimmed = _styles.Faint(cell);
+                if (dimmed == cell) continue;
                 _cells[idx] = dimmed;
                 if (_stamps is not null) _stamps[idx] = stamp;
             }
@@ -297,58 +306,31 @@ public sealed class RenderContext : IRenderContext
             if (_pending![i].SeqStart >= 0) _pending[i].SeqStart = ~_pending[i].SeqStart;
     }
 
-    private string DimCell(string cell)
-    {
-        if (cell == " ") return cell;
-        _dimmed ??= new Dictionary<string, string>();
-        if (_dimmed.TryGetValue(cell, out var known)) return known;
-        var result = WithFaint(cell);
-        if (_dimmed.Count >= MaxDimmedEntries) _dimmed.Clear();
-        _dimmed[cell] = result;
-        return result;
-    }
-
-    // A cell is "ESC [ codes m glyph ESC [ 0 m" when styled, that inside an OSC 8 link when
-    // linked, and the bare glyph otherwise. Faint goes in as the first code.
-    private static string WithFaint(string cell)
-    {
-        if (cell.Length > Hyperlink.OpenPrefix.Length + Hyperlink.Close.Length
-            && cell[1] == ']'
-            && cell.StartsWith(Hyperlink.OpenPrefix, StringComparison.Ordinal)
-            && cell.EndsWith(Hyperlink.Close, StringComparison.Ordinal))
-        {
-            int st = cell.IndexOf(Hyperlink.Terminator, StringComparison.Ordinal);
-            if (st >= Hyperlink.OpenPrefix.Length)
-            {
-                int innerStart = st + Hyperlink.Terminator.Length;
-                int innerEnd = cell.Length - Hyperlink.Close.Length;
-                return string.Concat(cell.AsSpan(0, innerStart),
-                    WithFaint(cell.Substring(innerStart, innerEnd - innerStart)),
-                    Hyperlink.Close);
-            }
-        }
-
-        if (cell.Length > 4 + SgrReset.Length && cell[0] == '\x1b' && cell[1] == '['
-            && cell.EndsWith(SgrReset, StringComparison.Ordinal))
-            return string.Concat("\x1b[2;", cell.AsSpan(2));
-
-        return string.Concat("\x1b[2m", cell, SgrReset);
-    }
-
     /// <summary>
     /// <see cref="Write"/>, clipped to columns <c>[clipLeft, clipRight)</c> as well as to
     /// <see cref="Region"/>. <see cref="SubRenderContext"/> writes through this, so text
     /// longer than a widget's region stops at its edge instead of drawing over the
     /// neighbouring widget.
     /// </summary>
-    internal void WriteClipped(int col, int row, string text, Style style, int clipLeft, int clipRight)
+    internal void WriteClipped(int col, int row, string text, in Style style, int clipLeft, int clipRight)
+    {
+        // Before the text is looked at: a row out of view asks nothing of it.
+        if (row < Region.Row || row >= Region.Row + Region.Height) return;
+        WriteClipped(col, row, text, in style, clipLeft, clipRight, TextUtils.IsSharedSpaces(text));
+    }
+
+    /// <inheritdoc cref="WriteClipped(int, int, string, in Style, int, int)"/>
+    /// <param name="col">Column of the first cell.</param>
+    /// <param name="row">Row to write on.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="style">Its style.</param>
+    /// <param name="clipLeft">The first column to draw in.</param>
+    /// <param name="clipRight">The column after the last one to draw in.</param>
+    /// <param name="blanks">Promises that the text is nothing but spaces, which are then not looked at one by one.</param>
+    internal void WriteClipped(int col, int row, ReadOnlySpan<char> text, in Style style, int clipLeft, int clipRight, bool blanks)
     {
         if (row < Region.Row || row >= Region.Row + Region.Height) return;
         if (text.Length == 0) return;
-
-        // The style tables and caches are keyed by concrete colours, so an adaptive one is
-        // settled here, once per write, and costs a plain style nothing but the test.
-        if (style.HasAdaptiveColors) style = style.Resolve(HasDarkBackground);
 
         // Clip window in cell columns within this context's row.
         int minC = Math.Max(0, clipLeft - Region.Col);
@@ -359,42 +341,54 @@ public sealed class RenderContext : IRenderContext
         int rowStart   = cellRow * Region.Width;
         int baseCol    = col - Region.Col;
         if (baseCol >= maxC) return;
-        int cellOffset = 0; // column offset within the string
         int stamp      = ++_seq;
+        ulong high     = _styles.High(in style);
 
-        // ASCII fast path: no surrogate pairs, no wide chars — tight inner loop
-        if (IsAscii(text))
+        // Printable ASCII, one cell per char, is nearly everything written.
+        int pos  = 0;
+        int from = Math.Max(0, minC - baseCol); // chars cut off on the left, if they are all a column each
+        if (from == 0 || (from < text.Length && TextUtils.IsPrintableAscii(text[..from])))
         {
-            // One style lookup for the whole string. A single char keeps the per-char
-            // cache: a gradient writes one char per style, and each style would otherwise
-            // build a table it uses once.
-            var table = text.Length > 1 && !style.HasLink ? style.AsciiCells(ColorProfile) : null;
-            for (int i = 0; i < text.Length; i++)
+            int to    = Math.Min(text.Length, maxC - baseCol);
+            int first = rowStart + baseCol + from;
+            var chars = text[from..to];
+            var cells = _cells.AsSpan(first, chars.Length);
+            int n = 0;
+            if (_anyWide)
             {
-                char ch = text[i];
-                // C0 controls and DEL draw nothing (VisualWidth counts them as zero),
-                // and passed through they would move the terminal's cursor — a CR
-                // returns to column 0, a tab jumps ahead, an ESC starts a sequence the
-                // text never meant to send. A tab is shown as one blank.
-                if (ch < 0x20 || ch == 0x7F)
+                for (; n < chars.Length && chars[n] is >= ' ' and <= '~'; n++)
                 {
-                    if (ch != '\t') continue;
-                    ch = ' ';
+                    Displace(first + n, rowStart);
+                    cells[n] = high | chars[n];
                 }
-
-                int cellCol = baseCol + cellOffset++;
-                if (cellCol < minC) continue;
-                if (cellCol >= maxC) break;
-
-                int idx = rowStart + cellCol;
-                if (_anyWide) Displace(idx, rowStart);
-                _cells[idx] = table is null
-                    ? style.RenderChar(ch, ColorProfile)
-                    : table[ch] ?? (table[ch] = style.RenderChar(ch, ColorProfile));
-                if (_stamps is not null) _stamps[idx] = stamp;
             }
-            return;
+            else if (blanks)
+            {
+                cells.Fill(high | ' ');
+                n = chars.Length;
+            }
+            else
+            {
+                // Both bounds are tested so that the JIT can drop its own check of either span.
+                for (; n < chars.Length && n < cells.Length; n++)
+                {
+                    char ch = chars[n];
+                    if (ch is < ' ' or > '~') break;
+                    cells[n] = high | ch;
+                }
+            }
+            if (_stamps is not null) _stamps.AsSpan(first, n).Fill(stamp);
+
+            // Done, unless what follows may join the last char drawn: a combining mark, also one
+            // that comes right after the clip edge. Nothing below U+0300 joins a character before it.
+            if (n == chars.Length && (to == text.Length || text[to] < '\u0300')) return;
+
+            // The rest goes cluster by cluster, starting again at the last char drawn: it may be
+            // the base of the first of them. Printable ASCII never extends what precedes it, so
+            // every char before that one is a cluster, and a column, of its own.
+            pos = Math.Max(0, from + n - 1);
         }
+        int cellOffset = pos; // column offset within the string
 
         // General path: one grapheme cluster per cell, measured by the rule TextUtils
         // measures with, so the buffer agrees with layout and with a terminal that
@@ -407,11 +401,10 @@ public sealed class RenderContext : IRenderContext
         // much, since U+009B is a one-byte CSI to a terminal reading 8-bit controls. A
         // tab is a one-column cluster drawn as a blank. A mark with no base is a
         // zero-width cluster and draws nothing.
-        var span = text.AsSpan();
-        for (int pos = 0; pos < span.Length;)
+        while (pos < text.Length)
         {
             int start  = pos;
-            int length = TextUtils.NextCluster(span[pos..], out int width);
+            int length = TextUtils.NextCluster(text[pos..], out int width);
             pos += length;
             if (width == 0) continue;
 
@@ -431,43 +424,26 @@ public sealed class RenderContext : IRenderContext
                 int edgeCol = cellCol < minC ? minC : cellCol;
                 int eIdx = rowStart + edgeCol;
                 Displace(eIdx, rowStart);
-                _cells[eIdx] = cellCol >= minC && TextUtils.TryGetNarrowBase(span.Slice(start, length), out int baseLength)
-                    ? RenderCluster(text, start, baseLength, in style)
-                    : style.RenderChar(' ', ColorProfile);
+                _cells[eIdx] = cellCol >= minC && TextUtils.TryGetNarrowBase(text.Slice(start, length), out int baseLength)
+                    ? high | _styles.Cluster(text.Slice(start, baseLength))
+                    : high | ' ';
                 if (_stamps is not null) _stamps[eIdx] = stamp;
                 continue;
             }
 
             int idx = rowStart + cellCol;
             Displace(idx, rowStart);
-            _cells[idx] = RenderCluster(text, start, length, in style);
+            _cells[idx] = high | (text[start] == '\t' ? ' ' : _styles.Cluster(text.Slice(start, length)));
             if (_stamps is not null) _stamps[idx] = stamp;
 
             if (width == 2)
             {
                 Displace(idx + 1, rowStart);
                 _anyWide = true;
-                _cells[idx + 1]  = WideCharSpacer; // sentinel: right half of wide glyph
+                _cells[idx + 1]  = CellStyles.Wide; // sentinel: right half of wide glyph
                 if (_stamps is not null) _stamps[idx + 1] = stamp;
             }
         }
-    }
-
-    /// <summary>
-    /// The styled cell for <paramref name="length"/> chars of <paramref name="text"/> at
-    /// <paramref name="start"/>. A single char goes through the per-char cache; a tab,
-    /// the only control that reaches here, is drawn as a blank. <see cref="Style"/> is a
-    /// large struct, so it comes by reference: copying it per cell cost nearly a fifth of a
-    /// border's render time.
-    /// </summary>
-    private string RenderCluster(string text, int start, int length, in Style style)
-    {
-        if (length == 1)
-        {
-            char ch = text[start];
-            return style.RenderChar(ch == '\t' ? ' ' : ch, ColorProfile);
-        }
-        return style.RenderCell(text.Substring(start, length), ColorProfile);
     }
 
     private static bool AnyAbove(ReadOnlySpan<int> stamps, int limit)
@@ -498,30 +474,19 @@ public sealed class RenderContext : IRenderContext
     {
         if (!_anyWide) return;
         int rowEnd = rowStart + Region.Width;
-        if (ReferenceEquals(_cells[idx], WideCharSpacer))
+        if (_cells[idx] == CellStyles.Wide)
         {
             // Overwriting a right half: the glyph to its left is erased.
-            if (idx - 1 >= rowStart && !ReferenceEquals(_cells[idx - 1], WideCharSpacer))
+            if (idx - 1 >= rowStart && _cells[idx - 1] != CellStyles.Wide)
             {
-                _cells[idx - 1] = null!;
+                _cells[idx - 1] = CellStyles.Empty;
             }
         }
-        else if (idx + 1 < rowEnd && ReferenceEquals(_cells[idx + 1], WideCharSpacer))
+        else if (idx + 1 < rowEnd && _cells[idx + 1] == CellStyles.Wide)
         {
             // Overwriting a wide glyph's left half: its right half goes blank.
-            _cells[idx + 1] = null!;
+            _cells[idx + 1] = CellStyles.Empty;
         }
-    }
-
-    /// <summary>
-    /// Returns true if every character in the string is ASCII (&lt; 128).
-    /// These strings have no surrogate pairs and no wide Unicode characters.
-    /// </summary>
-    private static bool IsAscii(string text)
-    {
-        foreach (char c in text)
-            if (c >= 128) return false;
-        return true;
     }
 
     /// <summary>
@@ -756,7 +721,7 @@ public sealed class RenderContext : IRenderContext
         // Pre-compute the themed default cell: a space rendered with the theme's base style.
         // Any cell not written to by a widget will show this instead of a raw unstyled space,
         // giving the entire terminal a uniform background colour.
-        var defaultCell = Theme.BaseStyle.Resolve(HasDarkBackground).RenderChar(' ', ColorProfile);
+        ulong defaultCell = _styles.High(Theme.BaseStyle) | ' ';
 
         int capacity = fullRedraw
             ? 6 + Region.Height * (10 + Region.Width * 6)
@@ -774,40 +739,43 @@ public sealed class RenderContext : IRenderContext
         int lastEmittedRow = -1;
         int lastEmittedCol = -1;
 
-        // The opening SGR currently in force on the terminal; empty when none is. Cells are
-        // stored as complete open + glyph + reset strings, and a row in one style would send
-        // the same pair per cell, so the open goes out when it changes and the reset when a
-        // different or no style follows.
-        ReadOnlySpan<char> active = default;
+        // The opening SGR currently in force on the terminal, by its id; 0 when none is. A
+        // row in one style would otherwise send an open and a reset per cell, so the open goes
+        // out when it changes and the reset when a different or no style follows.
+        uint active = 0;
 
         // The hyperlink target currently open on the terminal (OSC 8); empty when none is.
         // Unlike a style it never stays open across a cursor move or past the cells: a link
         // that did would make whatever is drawn next, wherever, part of it.
-        ReadOnlySpan<char> activeLink = default;
+        string activeLink = "";
 
         for (int r = 0; r < h; r++)
         {
+            // The usual row has not changed at all. Equal rows emit nothing in the loop below
+            // either: a cell is skipped there when it is a sentinel or equal to the one before.
+            if (!fullRedraw && _cells.AsSpan(r * w, w).SequenceEqual(_prev.AsSpan(r * w, w))) continue;
+
             for (int c = 0; c < w; c++)
             {
                 int idx = r * w + c;
                 var cell = _cells[idx];
 
-                // Wide-char spacer: the bare " " string written into _cells[idx+1] by the
-                // Write() method to mark the right half of a 2-column glyph. The terminal
+                // Wide-char spacer: what Write() puts into _cells[idx+1] to mark the right
+                // half of a 2-column glyph. The terminal
                 // positions the glyph's second column automatically when it renders the
                 // wide character at idx; we must NOT emit a cursor-move + space here
                 // because after a wide char the hardware cursor is at c+2, not c+1.
                 // Emitting without a move would land the space one column too far right
                 // and leave the old content at c+1 as a ghost. Skip entirely.
-                if (ReferenceEquals(cell, WideCharSpacer))
+                if (cell == CellStyles.Wide)
                     continue;
 
                 // Raw region sentinel: the cell is visually covered by a pixel-graphics
                 // image. Skip entirely — do not emit a space or try to diff it.
-                if (ReferenceEquals(cell, RawRegionSpacer))
+                if (cell == CellStyles.Raw)
                     continue;
 
-                string cellContent = cell is { Length: > 0 } ? cell : defaultCell;
+                ulong cellContent = cell != CellStyles.Empty ? cell : defaultCell;
 
                 // Skip unchanged cells (diff against previous frame).
                 if (!fullRedraw)
@@ -817,16 +785,15 @@ public sealed class RenderContext : IRenderContext
                     // A sentinel means the terminal owns that cell — the right half of a
                     // wide glyph, or pixels painted by a raw escape. What it displays is
                     // not derivable from the buffer, so never assume a match: repaint.
-                    bool prevIsUnknown = ReferenceEquals(prevCell, WideCharSpacer)
-                                      || ReferenceEquals(prevCell, RawRegionSpacer);
+                    bool prevIsUnknown = prevCell is CellStyles.Wide or CellStyles.Raw;
 
                     if (!prevIsUnknown)
                     {
-                        // A null entry means no widget wrote there, which renders as the
+                        // An empty cell means no widget wrote there, which renders as the
                         // themed default cell — exactly what an empty current cell renders
-                        // as. Treating null as "unknown" instead would re-emit every
+                        // as. Treating it as "unknown" instead would re-emit every
                         // untouched background cell on every frame.
-                        string prevContent = prevCell is { Length: > 0 } ? prevCell : defaultCell;
+                        ulong prevContent = prevCell != CellStyles.Empty ? prevCell : defaultCell;
                         if (cellContent == prevContent) continue;
                     }
                 }
@@ -836,7 +803,7 @@ public sealed class RenderContext : IRenderContext
                 if (needsMove && activeLink.Length > 0)
                 {
                     sb.Append(Hyperlink.Close);
-                    activeLink = default;
+                    activeLink = "";
                 }
                 if (needsMove && relative)
                 {
@@ -853,19 +820,33 @@ public sealed class RenderContext : IRenderContext
 
                 // A style may stay open across the cursor move above: CUP and the relative
                 // moves erase and scroll nothing, and no cell emits anything but glyphs.
-                AppendCell(sb, cellContent, ref active, ref activeLink);
+                ref readonly var look = ref _styles.LookOf(cellContent);
+                if ((activeLink.Length | look.Link.Length) != 0 && activeLink != look.Link)
+                {
+                    if (activeLink.Length > 0) sb.Append(Hyperlink.Close);
+                    if (look.Link.Length > 0) sb.Append(Hyperlink.OpenPrefix).Append(look.Link).Append(Hyperlink.Terminator);
+                    activeLink = look.Link;
+                }
+                if (look.OpenId != active)
+                {
+                    if (active != 0) sb.Append(SgrReset);
+                    sb.Append(look.Open);
+                    active = look.OpenId;
+                }
+                if (_styles.ClusterOf(cellContent) is { } cluster) sb.Append(cluster);
+                else sb.Append((char)cellContent);
                 lastEmittedRow = r;
 
                 // After emitting a wide glyph the hardware cursor is 2 columns ahead.
-                // Detect: the very next cell holds the WideCharSpacer sentinel.
-                bool isWide = (c + 1 < w) && ReferenceEquals(_cells[idx + 1], WideCharSpacer);
+                // Detect: the very next cell holds the CellStyles.Wide sentinel.
+                bool isWide = (c + 1 < w) && _cells[idx + 1] == CellStyles.Wide;
                 lastEmittedCol = c + (isWide ? 2 : 1);
             }
         }
 
         // Nothing stays open past the cells: raw payloads and whatever the caller appends
         // next must not inherit a style.
-        if (active.Length > 0) sb.Append(SgrReset);
+        if (active != 0) sb.Append(SgrReset);
         if (activeLink.Length > 0) sb.Append(Hyperlink.Close);
 
         // ── Raw escape regions ─────────────────────────────────────────────────────
@@ -982,102 +963,17 @@ public sealed class RenderContext : IRenderContext
         _prevWidth  = w;
         _prevHeight = h;
         // Reuse the old prev array as next frame's current buffer (Reset() will clear it)
-        _cells = oldPrev ?? new string[w * h];
+        _cells = oldPrev ?? new ulong[w * h];
+
+        // Reset ends a frame for the tables, once it has cleared a buffer. Drawing on without one must not make them
+        // grow for good.
+        if (!_cleared) _styles.Trim(_prev, _cells);
+        _cleared = false;
 
         return sb.ToString();
     }
 
     private const string SgrReset = "\x1b[0m";
-
-    /// <summary>
-    /// Appends one stored cell, merging runs of one style. A cell of the shape the style
-    /// renderer produces — opening SGR, glyph, <see cref="SgrReset"/> — contributes only its
-    /// glyph when its opening is already active; anything else (an unstyled glyph, or text
-    /// of another shape) closes the active style and goes out as stored. Works on spans,
-    /// so a frame allocates nothing per cell.
-    /// </summary>
-    internal static void AppendCell(StringBuilder sb, string cell, ref ReadOnlySpan<char> active)
-    {
-        // A cell with a link goes out with it closed again, so a caller that does not track
-        // links cannot leave one open.
-        ReadOnlySpan<char> link = default;
-        AppendCell(sb, cell, ref active, ref link);
-        if (link.Length > 0) sb.Append(Hyperlink.Close);
-    }
-
-    /// <summary>
-    /// <see cref="AppendCell(StringBuilder, string, ref ReadOnlySpan{char})"/> that also merges
-    /// runs of one hyperlink. A linked cell is its inner cell between an OSC 8 open and close
-    /// (<see cref="Styling.Hyperlink"/>); the open goes out when the target changes, and the
-    /// close when a different target or an unlinked cell follows. The caller closes
-    /// <paramref name="activeLink"/> before moving the cursor and at the end of the frame.
-    /// </summary>
-    internal static void AppendCell(StringBuilder sb, string cell, ref ReadOnlySpan<char> active, ref ReadOnlySpan<char> activeLink)
-    {
-        var span = cell.AsSpan();
-        ReadOnlySpan<char> link = default;
-
-        // Every cell of a frame comes through here, so an unlinked one must cost no more than
-        // it did before links: a styled cell opens with ESC '[', a linked one with ESC ']'.
-        if (span.Length > Hyperlink.OpenPrefix.Length + Hyperlink.Close.Length
-            && span[1] == ']'
-            && span.StartsWith(Hyperlink.OpenPrefix.AsSpan()) && span.EndsWith(Hyperlink.Close.AsSpan()))
-        {
-            int st = span.IndexOf(Hyperlink.Terminator.AsSpan());
-            if (st >= Hyperlink.OpenPrefix.Length)
-            {
-                link = span[Hyperlink.OpenPrefix.Length..st];
-                span = span[(st + Hyperlink.Terminator.Length)..^Hyperlink.Close.Length];
-            }
-        }
-
-        if ((activeLink.Length | link.Length) != 0 && !activeLink.SequenceEqual(link))
-        {
-            if (activeLink.Length > 0) sb.Append(Hyperlink.Close);
-            if (link.Length > 0)
-            {
-                sb.Append(Hyperlink.OpenPrefix);
-                sb.Append(link);
-                sb.Append(Hyperlink.Terminator);
-            }
-            activeLink = link;
-        }
-
-        ReadOnlySpan<char> open = default;
-        ReadOnlySpan<char> glyph = span;
-        bool styled = false;
-
-        if (span.Length > 4 + SgrReset.Length && span[0] == '\x1b' && span[1] == '['
-            && span.EndsWith(SgrReset.AsSpan()))
-        {
-            int m = span.IndexOf('m');
-            if (m > 1 && m < span.Length - SgrReset.Length)
-            {
-                open  = span[..(m + 1)];
-                glyph = span.Slice(m + 1, span.Length - SgrReset.Length - m - 1);
-                styled = true;
-            }
-        }
-
-        if (styled)
-        {
-            if (!active.SequenceEqual(open))
-            {
-                if (active.Length > 0) sb.Append(SgrReset);
-                sb.Append(open);
-                active = open;
-            }
-            sb.Append(glyph);
-            return;
-        }
-
-        if (active.Length > 0)
-        {
-            sb.Append(SgrReset);
-            active = default;
-        }
-        sb.Append(span);
-    }
 
     /// <summary>
     /// Moves the cursor from viewport row <paramref name="cursorRow"/> to
@@ -1111,7 +1007,7 @@ public sealed class RenderContext : IRenderContext
 
     /// <summary>
     /// Register a raw escape payload for <paramref name="region"/>.
-    /// Cells covered by the region are filled with <see cref="RawRegionSpacer"/> sentinels
+    /// Cells covered by the region are filled with <see cref="CellStyles.Raw"/> sentinels
     /// so <see cref="ToAnsiFrame"/> skips them during the cell diff pass.
     /// The payload's sequences are emitted after the cell diff in the same frame.
     /// </summary>
@@ -1166,7 +1062,7 @@ public sealed class RenderContext : IRenderContext
 
     // ── Raw region helpers ───────────────────────────────────────────────────────
 
-    /// <summary>Fill every cell in <paramref name="region"/> with <see cref="RawRegionSpacer"/>.</summary>
+    /// <summary>Fill every cell in <paramref name="region"/> with <see cref="CellStyles.Raw"/>.</summary>
     private void SentinelFillRegion(Region region, int stamp)
     {
         int w      = Region.Width;
@@ -1184,7 +1080,7 @@ public sealed class RenderContext : IRenderContext
                 int idx = r * w + c;
                 if ((uint)idx < (uint)_cells.Length)
                 {
-                    _cells[idx]  = RawRegionSpacer;
+                    _cells[idx]  = CellStyles.Raw;
                     if (_stamps is not null) _stamps[idx] = stamp;
                 }
             }

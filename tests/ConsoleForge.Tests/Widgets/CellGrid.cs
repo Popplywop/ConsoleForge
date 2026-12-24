@@ -5,7 +5,7 @@ namespace ConsoleForge.Tests.Widgets;
 
 /// <summary>
 /// A widget rendered into a real <see cref="RenderContext"/>, read back a cell at a time: the
-/// text of a row and the pre-rendered style of each cell.
+/// text of a row and the style of each cell.
 /// </summary>
 internal sealed class CellGrid
 {
@@ -27,7 +27,7 @@ internal sealed class CellGrid
         return new CellGrid(ctx, width, height);
     }
 
-    /// <summary>The raw pre-rendered cell, null where nothing was drawn.</summary>
+    /// <summary>What the cell sends on its own, null where nothing was drawn.</summary>
     public string? Cell(int col, int row) => _ctx.CellAt(col, row);
 
     /// <summary>The glyph in a cell: its text with the escape codes removed; a blank when empty.</summary>
@@ -35,7 +35,6 @@ internal sealed class CellGrid
     {
         var cell = Cell(col, row);
         if (cell is null) return " ";
-        if (ReferenceEquals(cell, RenderContext.WideCharSpacer)) return "";
         return TestHelpers.StripAnsi(cell);
     }
 

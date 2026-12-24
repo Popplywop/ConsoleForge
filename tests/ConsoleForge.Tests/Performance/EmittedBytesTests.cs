@@ -200,16 +200,15 @@ public partial class EmittedBytesTests
     }
 
     [Fact]
-    public void A_cell_of_another_shape_closes_the_active_style_and_goes_out_as_stored()
+    public void Each_change_of_style_closes_the_old_one_and_an_unstyled_glyph_closes_the_last()
     {
-        var sb = new System.Text.StringBuilder();
-        ReadOnlySpan<char> active = default;
+        var ctx = new RenderContext(new Region(0, 0, 4, 1), Theme.Default, ColorProfile.TrueColor,
+            LayoutEngine.Resolve(new TextBlock(), 4, 1));
+        ctx.Write(0, 0, "AB", Red);
+        ctx.Write(2, 0, "C", Style.Default.Bold());
+        ctx.Write(3, 0, "D", Style.Default);
 
-        RenderContext.AppendCell(sb, "\x1b[31mA\x1b[0m", ref active);
-        RenderContext.AppendCell(sb, "\x1b[1mB", ref active); // no reset: not the stored shape
-
-        Assert.Equal("\x1b[31mA\x1b[0m\x1b[1mB", sb.ToString());
-        Assert.Equal(0, active.Length);
+        Assert.Equal("\x1b[1;1H\x1b[31mAB\x1b[0m\x1b[1mC\x1b[0mD", ctx.ToAnsiFrame());
     }
 
     private sealed class Payload(string sequence) : IRawEscapePayload

@@ -19,8 +19,7 @@ public readonly struct Style : IEquatable<Style>
     private static readonly ConcurrentDictionary<(uint props, IColor? fg, IColor? bg, ColorProfile profile), (string open, string close)>
         _ansiCache = new();
 
-    // Per-char styled cell cache: keyed by (props, fg, bg, profile, char).
-    // Covers the dominant hot path: single chars written to cells each frame.
+    // Per-char styled cell cache, for RenderChar: keyed by (props, fg, bg, profile, char).
     private static readonly ConcurrentDictionary<(uint props, IColor? fg, IColor? bg, ColorProfile profile, char ch), string>
         _charCache = new();
 
@@ -42,20 +41,6 @@ public readonly struct Style : IEquatable<Style>
         cache.Clear();
         Interlocked.Exchange(ref count, 0);
     }
-
-    // Per-style tables of the ASCII cells, so RenderContext.Write hashes the style once per
-    // call and indexes by character instead of hashing it once per cell. Slots fill lazily
-    // from RenderChar, so a table holds references to the strings _charCache holds and adds
-    // none of its own. Bounded like the caches above, in the same unit: at 128 slots a
-    // table, MaxCellTables tables keep at most as many cells alive as _charCache may hold.
-    private const int MaxCellTables = MaxCharEntries / 128;
-    private static readonly ConcurrentDictionary<(uint props, IColor? fg, IColor? bg, ColorProfile profile), string?[]>
-        _cellTables = new();
-    private static int _cellTableCount;
-
-    /// <summary>Tables in the cell table cache and the most it holds, for tests that pin the bound.</summary>
-    internal static int CellTableCount => _cellTables.Count;
-    internal const int MaxCellTablesForTests = MaxCellTables;
 
     /// <summary>Entries in the two style caches, for tests that pin the bound.</summary>
     internal static (int Ansi, int Char) CacheCounts => (_ansiCache.Count, _charCache.Count);
@@ -213,9 +198,6 @@ public readonly struct Style : IEquatable<Style>
         _marginTop, _marginRight, _marginBottom, _marginLeft,
         _width, _height, _align, link);
 
-    /// <summary>Whether this style carries a hyperlink; such a style does not use the cell tables.</summary>
-    internal bool HasLink => _link is not null;
-
     // ── Spacing ──────────────────────────────────────────────────────
     /// <summary>Returns a new style with equal padding on all four sides.</summary>
     public Style Padding(int all) => Padding(all, all, all, all);
@@ -355,7 +337,7 @@ public readonly struct Style : IEquatable<Style>
 
     /// <summary>
     /// Render a single char to a styled cell string.
-    /// Hot path: result cached per (style, profile, char) — zero alloc on hit.
+    /// The result is cached per (style, profile, char) — zero alloc on hit.
     /// Bypasses padding/width/height transforms (single-char cell has none).
     /// </summary>
     public string RenderChar(char ch, ColorProfile colorProfile = ColorProfile.TrueColor)
@@ -377,25 +359,6 @@ public readonly struct Style : IEquatable<Style>
     }
 
     /// <summary>
-    /// The cells of this style for the 128 ASCII characters, indexed by character; a slot is
-    /// null until <see cref="RenderChar"/> fills it. One lookup serves a whole string.
-    /// Slots are references written whole, so racing threads store the same string.
-    /// </summary>
-    internal string?[] AsciiCells(ColorProfile colorProfile)
-    {
-        // The tables are keyed without the link, so a linked style must not come here.
-        System.Diagnostics.Debug.Assert(_link is null, "A linked style has no cell table.");
-        if (_props == 0) return _asciiStrings;
-
-        var key = (_props, _fg, _bg, colorProfile);
-        if (_cellTables.TryGetValue(key, out var table)) return table;
-
-        table = new string?[128];
-        AddBounded(_cellTables, ref _cellTableCount, MaxCellTables, key, table);
-        return table;
-    }
-
-    /// <summary>
     /// Wrap one cell's text — a grapheme cluster — in this style's colours and
     /// attributes, without <see cref="Render"/>'s padding, width and height transforms.
     /// Those shape a whole block of text; applied to a single cell they would pad every
@@ -408,6 +371,12 @@ public readonly struct Style : IEquatable<Style>
         var (open, close) = GetCachedAnsiSequences(colorProfile);
         return open.Length == 0 ? cell : string.Concat(open, cell, close);
     }
+
+    /// <summary>All that a cell drawn in this style depends on, the glyph apart.</summary>
+    internal (uint Props, IColor? Fg, IColor? Bg, string? Link) CellKey => (_props, _fg, _bg, _link);
+
+    /// <summary>The SGR sequence that opens this style; empty for one that draws nothing special.</summary>
+    internal string OpeningSequence(ColorProfile colorProfile) => _props == 0 ? "" : GetCachedAnsiSequences(colorProfile).open;
 
     // Pre-interned single-char strings for ASCII 0-127. Avoids alloc for unstyled cells.
     private static readonly string[] _asciiStrings = Enumerable.Range(0, 128)
@@ -491,8 +460,8 @@ public readonly struct Style : IEquatable<Style>
 
     /// <summary>
     /// This style with each <see cref="AdaptiveColor"/> replaced by the one that suits the
-    /// background (<see cref="AdaptiveColor.Resolve"/>), so the caches and cell tables below
-    /// only ever see concrete colours.
+    /// background (<see cref="AdaptiveColor.Resolve"/>), so the caches only ever see
+    /// concrete colours.
     /// </summary>
     internal Style Resolve(bool? hasDarkBackground)
     {
