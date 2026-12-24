@@ -18,6 +18,8 @@ marked **Breaking**.
 
 - The inspector (`CONSOLEFORGE_INSPECT=1`, F12) showed `(no change)` for messages that did change the model when the app was
   compiled to native code: the model's properties had been trimmed away. `IModel` now keeps them.
+- `VimState`: `p` or `P` over a selection crashed when it put whole lines and `MaxLines` left no room for the first of them.
+  The paste now keeps what fits, as every other paste does, and the cursor goes to the last line.
 
 ### Changed
 

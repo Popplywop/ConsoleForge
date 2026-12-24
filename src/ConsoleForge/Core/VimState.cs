@@ -931,7 +931,7 @@ public sealed record VimState
                 ? Place(Text, row, line.Length).Insert("\n" + block)
                 : Place(Text, row, 0).Insert(block + "\n");
             int first = after ? row + 1 : row;
-            return new(this with { Text = Place(t, first, VimMotion.FirstNonBlank(t.Lines[Math.Min(first, t.Lines.Count - 1)])), Want = null });
+            return new(this with { Text = PlaceOnFirstNonBlank(t, first), Want = null });
         }
 
         string repeated = string.Concat(Enumerable.Repeat(text, p.Count));
@@ -1512,13 +1512,12 @@ public sealed record VimState
         {
             // Whole lines inside a line: it is split, the lines go between the halves.
             t = Select(Text, span.Start, span.End).Insert("\n" + block + "\n");
-            int first = a.Row + 1;
-            t = Place(t, first, VimMotion.FirstNonBlank(t.Lines[first]));
+            t = PlaceOnFirstNonBlank(t, a.Row + 1);
         }
         else if (reg.Linewise)
         {
             t = Select(Text, span.Start, span.End).Insert(block);
-            t = Place(t, a.Row, VimMotion.FirstNonBlank(t.Lines[a.Row]));
+            t = PlaceOnFirstNonBlank(t, a.Row);
         }
         else
         {
@@ -1552,6 +1551,16 @@ public sealed record VimState
         t.HasSelection
             ? t with { SelectionAnchor = null, CursorRow = row, CursorCol = col }
             : t with { CursorRow = row, CursorCol = col };
+
+    /// <summary>
+    /// The cursor where a linewise put leaves it: on the first character of the first line put, or of the last
+    /// line there is when <see cref="TextAreaState.MaxLines"/> cut the paste off before that one.
+    /// </summary>
+    private static TextAreaState PlaceOnFirstNonBlank(TextAreaState t, int row)
+    {
+        row = Math.Min(row, t.Lines.Count - 1);
+        return Place(t, row, VimMotion.FirstNonBlank(t.Lines[row]));
+    }
 
     /// <summary>Select <c>[a, b)</c> with the cursor at <paramref name="b"/>: how a span is read or removed through <see cref="TextAreaState"/>.</summary>
     private static TextAreaState Select(TextAreaState t, Pos a, Pos b) =>
