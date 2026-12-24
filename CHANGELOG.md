@@ -24,6 +24,10 @@ marked **Breaking**.
 - The README is a short front page, and the docs are one page per topic, with every topic that was only in the README.
   Corrected along the way: a PNG alone draws nothing on a terminal without Kitty graphics (the half-block fallback needs
   `RgbaData`), and the widget and focus lists were out of date. `scripts/check-doc-samples.py` checks every docs page.
+- Editing and moving in very large documents is much faster (`TextAreaState`, and so `TextArea` and `VimState`). Moving the
+  cursor no longer reads or copies the whole document, so it costs the same at 100,000 lines as at ten, and typing, Enter,
+  joining lines, undo and redo copy the list of lines once and in one go. A list given to `TextAreaState` is checked for
+  null entries once, when it is given, so do not change it afterwards.
 
 ## [0.12.2]
 
