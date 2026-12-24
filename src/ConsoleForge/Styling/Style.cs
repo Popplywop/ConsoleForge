@@ -74,6 +74,9 @@ public readonly struct Style : IEquatable<Style>
     private const uint FaintValueBit   = 1 << 25;
     private const uint BlinkValueBit   = 1 << 26;
     private const uint ReverseValueBit = 1 << 27;
+    // What Inherit takes from the parts in Box. Padding, margin and size stay with the style they were set on.
+    private const uint InheritedBoxBits = BorderBit | BorderFgBit | BorderBgBit | AlignBit;
+    private const uint BorderSideBits   = BorderTopBit | BorderRightBit | BorderBottomBit | BorderLeftBit;
     // The underline style (an UnderlineStyle value, 0-4) lives in the top bits so the struct
     // does not grow and equality, hashing and the caches see it as part of _props. Single is
     // 0, so a style that never names one has the same _props it had before styles existed.
@@ -86,41 +89,73 @@ public readonly struct Style : IEquatable<Style>
     private readonly uint _props;
     private readonly IColor? _fg;
     private readonly IColor? _bg;
-    private readonly IColor? _borderFg;
-    private readonly IColor? _borderBg;
-    private readonly BorderSpec _border;
-    private readonly int _paddingTop, _paddingRight, _paddingBottom, _paddingLeft;
-    private readonly int _marginTop, _marginRight, _marginBottom, _marginLeft;
-    private readonly int _width, _height;
-    private readonly HorizontalAlign _align;
     // The OSC 8 target, always a validated absolute URI; non-null exactly when LinkBit is set.
     private readonly string? _link;
+    // Null when the style sets none of the parts kept in it.
+    private readonly Box? _box;
+
+    /// <summary>The parts that shape a block rather than a cell.</summary>
+    private readonly record struct BoxParts(
+        IColor? BorderFg, IColor? BorderBg, BorderSpec Border,
+        int PaddingTop, int PaddingRight, int PaddingBottom, int PaddingLeft,
+        int MarginTop, int MarginRight, int MarginBottom, int MarginLeft,
+        int Width, int Height, HorizontalAlign Align);
+
+    /// <summary>
+    /// <see cref="BoxParts"/> behind one reference. A Style is passed and copied by value for every write, and most set none
+    /// of these: in line they made it 192 bytes instead of 40.
+    /// </summary>
+    private sealed class Box(in BoxParts parts)
+    {
+        public readonly BoxParts Parts = parts;
+
+        // The box Inherit made last from this one. A widget's border takes the theme's border colour on every frame, always
+        // from the same parent, and would otherwise allocate a box for it each time. Two threads that inherit at once may
+        // each make an equal box and one is forgotten; the record is immutable and written as one reference, so neither
+        // sees half of the other's.
+        private Merge? _lastMerge;
+        private sealed record Merge(Box Parent, uint Taken, Box Result);
+
+        /// <summary>This box with the parts <paramref name="taken"/> names, some of <see cref="InheritedBoxBits"/>, from <paramref name="parent"/>.</summary>
+        public Box With(Box parent, uint taken)
+        {
+            if (_lastMerge is { } last && ReferenceEquals(last.Parent, parent) && last.Taken == taken) return last.Result;
+
+            var result = new Box(Parts with
+            {
+                Border   = (taken & BorderBit)   != 0 ? parent.Parts.Border   : Parts.Border,
+                BorderFg = (taken & BorderFgBit) != 0 ? parent.Parts.BorderFg : Parts.BorderFg,
+                BorderBg = (taken & BorderBgBit) != 0 ? parent.Parts.BorderBg : Parts.BorderBg,
+                Align    = (taken & AlignBit)    != 0 ? parent.Parts.Align    : Parts.Align,
+            });
+            _lastMerge = new Merge(parent, taken, result);
+            return result;
+        }
+
+        private Box? _inheritable;
+
+        /// <summary>
+        /// What a style with no box of its own takes from this one: all that is inherited, and nothing else. Kept here, not in
+        /// <see cref="_lastMerge"/>, as such a child has no box to remember it in.
+        /// </summary>
+        public Box Inheritable => _inheritable ??= new Box(default(BoxParts) with
+        {
+            Border = Parts.Border, BorderFg = Parts.BorderFg, BorderBg = Parts.BorderBg, Align = Parts.Align,
+        });
+    }
+
+    private static readonly Box NoBox = new(default);
+    private ref readonly BoxParts Parts => ref (_box ?? NoBox).Parts;
 
     /// <summary>The empty style (no properties set). Fast path: Render returns text unchanged.</summary>
     public static readonly Style Default = default;
 
-    private Style(
-        uint props,
-        IColor? fg = null, IColor? bg = null,
-        IColor? borderFg = null, IColor? borderBg = null,
-        BorderSpec border = default,
-        int paddingTop = 0, int paddingRight = 0, int paddingBottom = 0, int paddingLeft = 0,
-        int marginTop = 0, int marginRight = 0, int marginBottom = 0, int marginLeft = 0,
-        int width = 0, int height = 0,
-        HorizontalAlign align = HorizontalAlign.Left,
-        string? link = null)
+    private Style(uint props, IColor? fg, IColor? bg, Box? box, string? link)
     {
-        _link = link;
         _props = props;
         _fg = fg; _bg = bg;
-        _borderFg = borderFg; _borderBg = borderBg;
-        _border = border;
-        _paddingTop = paddingTop; _paddingRight = paddingRight;
-        _paddingBottom = paddingBottom; _paddingLeft = paddingLeft;
-        _marginTop = marginTop; _marginRight = marginRight;
-        _marginBottom = marginBottom; _marginLeft = marginLeft;
-        _width = width; _height = height;
-        _align = align;
+        _box = box;
+        _link = link;
     }
 
     // ── Color ────────────────────────────────────────────────────────
@@ -193,10 +228,7 @@ public readonly struct Style : IEquatable<Style>
 
     private Style WithLink(string? link) => new(
         link is null ? _props & ~LinkBit : _props | LinkBit,
-        _fg, _bg, _borderFg, _borderBg, _border,
-        _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
-        _marginTop, _marginRight, _marginBottom, _marginLeft,
-        _width, _height, _align, link);
+        _fg, _bg, _box, link);
 
     // ── Spacing ──────────────────────────────────────────────────────
     /// <summary>Returns a new style with equal padding on all four sides.</summary>
@@ -205,9 +237,7 @@ public readonly struct Style : IEquatable<Style>
     public Style Padding(int vertical, int horizontal) => Padding(vertical, horizontal, vertical, horizontal);
     /// <summary>Returns a new style with independent padding on each side.</summary>
     public Style Padding(int top, int right, int bottom, int left) =>
-        new(_props | PaddingBit, _fg, _bg, _borderFg, _borderBg, _border,
-            top, right, bottom, left, _marginTop, _marginRight, _marginBottom, _marginLeft,
-            _width, _height, _align, _link);
+        WithBox(PaddingBit, Parts with { PaddingTop = top, PaddingRight = right, PaddingBottom = bottom, PaddingLeft = left });
 
     /// <summary>Returns a new style with equal margin on all four sides.</summary>
     public Style Margin(int all) => Margin(all, all, all, all);
@@ -215,72 +245,55 @@ public readonly struct Style : IEquatable<Style>
     public Style Margin(int vertical, int horizontal) => Margin(vertical, horizontal, vertical, horizontal);
     /// <summary>Returns a new style with independent margin on each side.</summary>
     public Style Margin(int top, int right, int bottom, int left) =>
-        new(_props | MarginBit, _fg, _bg, _borderFg, _borderBg, _border,
-            _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
-            top, right, bottom, left, _width, _height, _align, _link);
+        WithBox(MarginBit, Parts with { MarginTop = top, MarginRight = right, MarginBottom = bottom, MarginLeft = left });
 
     // ── Size ─────────────────────────────────────────────────────────
     /// <summary>Returns a new style with a fixed width in terminal columns.</summary>
-    public Style Width(int columns) => new(_props | WidthBit, _fg, _bg, _borderFg, _borderBg, _border,
-        _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
-        _marginTop, _marginRight, _marginBottom, _marginLeft, columns, _height, _align, _link);
+    public Style Width(int columns) => WithBox(WidthBit, Parts with { Width = columns });
 
     /// <summary>Returns a new style with a fixed height in terminal rows.</summary>
-    public Style Height(int rows) => new(_props | HeightBit, _fg, _bg, _borderFg, _borderBg, _border,
-        _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
-        _marginTop, _marginRight, _marginBottom, _marginLeft, _width, rows, _align, _link);
+    public Style Height(int rows) => WithBox(HeightBit, Parts with { Height = rows });
 
     // ── Alignment ────────────────────────────────────────────────────
     /// <summary>Returns a new style with horizontal text alignment set to <paramref name="align"/>.</summary>
-    public Style Align(HorizontalAlign align) => new(_props | AlignBit, _fg, _bg, _borderFg, _borderBg, _border,
-        _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
-        _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, align, _link);
+    public Style Align(HorizontalAlign align) => WithBox(AlignBit, Parts with { Align = align });
 
     // ── Borders ──────────────────────────────────────────────────────
     /// <summary>Returns a new style with all four border sides enabled using <paramref name="border"/> characters.</summary>
-    public Style Border(BorderSpec border) => new(_props | BorderBit | BorderTopBit | BorderRightBit | BorderBottomBit | BorderLeftBit,
-        _fg, _bg, _borderFg, _borderBg, border,
-        _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
-        _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style Border(BorderSpec border) => WithBox(BorderBit | BorderSideBits, Parts with { Border = border });
 
     /// <summary>Returns a new style with the top border side enabled or disabled.</summary>
-    public Style BorderTop(bool enabled = true) => enabled
-        ? new(_props | BorderBit | BorderTopBit, _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link)
-        : new(_props & ~BorderTopBit, _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style BorderTop(bool enabled = true) => WithSide(BorderTopBit, enabled);
 
     /// <summary>Returns a new style with the right border side enabled or disabled.</summary>
-    public Style BorderRight(bool enabled = true) => enabled
-        ? new(_props | BorderBit | BorderRightBit, _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link)
-        : new(_props & ~BorderRightBit, _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style BorderRight(bool enabled = true) => WithSide(BorderRightBit, enabled);
 
     /// <summary>Returns a new style with the bottom border side enabled or disabled.</summary>
-    public Style BorderBottom(bool enabled = true) => enabled
-        ? new(_props | BorderBit | BorderBottomBit, _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link)
-        : new(_props & ~BorderBottomBit, _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style BorderBottom(bool enabled = true) => WithSide(BorderBottomBit, enabled);
 
     /// <summary>Returns a new style with the left border side enabled or disabled.</summary>
-    public Style BorderLeft(bool enabled = true) => enabled
-        ? new(_props | BorderBit | BorderLeftBit, _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link)
-        : new(_props & ~BorderLeftBit, _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style BorderLeft(bool enabled = true) => WithSide(BorderLeftBit, enabled);
 
     /// <summary>Returns a new style with the border foreground color set to <paramref name="color"/>.</summary>
-    public Style BorderForeground(IColor color) => With(BorderFgBit, borderFg: color);
+    public Style BorderForeground(IColor color) => WithBox(BorderFgBit, Parts with { BorderFg = color ?? Parts.BorderFg });
     /// <summary>Returns a new style with the border background color set to <paramref name="color"/>.</summary>
-    public Style BorderBackground(IColor color) => With(BorderBgBit, borderBg: color);
+    public Style BorderBackground(IColor color) => WithBox(BorderBgBit, Parts with { BorderBg = color ?? Parts.BorderBg });
 
     // ── Unset ────────────────────────────────────────────────────────
     /// <summary>Returns a new style with the foreground color property cleared.</summary>
-    public Style UnsetForeground() => new(_props & ~FgBit, null, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style UnsetForeground() => new(_props & ~FgBit, null, _bg, _box, _link);
     /// <summary>Returns a new style with the background color property cleared.</summary>
-    public Style UnsetBackground() => new(_props & ~BgBit, _fg, null, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style UnsetBackground() => new(_props & ~BgBit, _fg, null, _box, _link);
     /// <summary>Returns a new style with the bold property cleared.</summary>
-    public Style UnsetBold() => new(_props & ~(BoldBit | BoldValueBit), _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style UnsetBold() => new(_props & ~(BoldBit | BoldValueBit), _fg, _bg, _box, _link);
     /// <summary>Returns a new style with the italic property cleared.</summary>
-    public Style UnsetItalic() => new(_props & ~(ItalicBit | ItalicValueBit), _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style UnsetItalic() => new(_props & ~(ItalicBit | ItalicValueBit), _fg, _bg, _box, _link);
     /// <summary>Returns a new style with the underline property cleared.</summary>
-    public Style UnsetUnderline() => new(_props & ~(UnderlineBit | UnderlineValueBit | UnderlineStyleMask), _fg, _bg, _borderFg, _borderBg, _border, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style UnsetUnderline() => new(_props & ~(UnderlineBit | UnderlineValueBit | UnderlineStyleMask), _fg, _bg, _box, _link);
     /// <summary>Returns a new style with all border properties (sides, colors, spec) cleared.</summary>
-    public Style UnsetBorder() => new(_props & ~(BorderBit | BorderTopBit | BorderRightBit | BorderBottomBit | BorderLeftBit | BorderFgBit | BorderBgBit), _fg, _bg, null, null, default, _paddingTop, _paddingRight, _paddingBottom, _paddingLeft, _marginTop, _marginRight, _marginBottom, _marginLeft, _width, _height, _align, _link);
+    public Style UnsetBorder() => new(
+        _props & ~(BorderBit | BorderSideBits | BorderFgBit | BorderBgBit), _fg, _bg,
+        _box is null ? null : new Box(Parts with { BorderFg = null, BorderBg = null, Border = default }), _link);
 
     // ── Inheritance ──────────────────────────────────────────────────
     /// <summary>
@@ -304,13 +317,31 @@ public readonly struct Style : IEquatable<Style>
         if ((_props & FaintBit) == 0 && (parent._props & FaintBit) != 0) result = result.Faint((parent._props & FaintValueBit) != 0);
         if ((_props & BlinkBit) == 0 && (parent._props & BlinkBit) != 0) result = result.Blink((parent._props & BlinkValueBit) != 0);
         if ((_props & ReverseBit) == 0 && (parent._props & ReverseBit) != 0) result = result.Reverse((parent._props & ReverseValueBit) != 0);
-        if ((_props & BorderBit) == 0 && (parent._props & BorderBit) != 0) result = result.Border(parent._border);
-        if ((_props & BorderFgBit) == 0 && (parent._props & BorderFgBit) != 0) result = result.BorderForeground(parent._borderFg!);
-        if ((_props & BorderBgBit) == 0 && (parent._props & BorderBgBit) != 0) result = result.BorderBackground(parent._borderBg!);
-        if ((_props & AlignBit) == 0 && (parent._props & AlignBit) != 0) result = result.Align(parent._align);
+        uint taken = parent._props & ~_props & InheritedBoxBits;
+        if (taken != 0)
+        {
+            var box = _box;
+            // A border made of sides alone has no box, and nothing in it to take.
+            if (parent._box is { } from)
+                box = _box is not null ? _box.With(from, taken)
+                    : (_props & InheritedBoxBits) == 0 ? from.Inheritable
+                    : new Box(default).With(from, taken); // sides alone, on this style's side: rare, and it keeps its empty spec
+            // Inheriting a border switches on all its sides, whichever the parent has.
+            if ((taken & BorderBit) != 0) taken |= BorderSideBits;
+            result = new(result._props | taken, result._fg, result._bg, box, result._link);
+        }
         if ((_props & LinkBit) == 0 && parent._link is not null) result = result.WithLink(parent._link);
         return result;
     }
+
+    /// <summary>
+    /// The border <see cref="Inherit"/> with <paramref name="parent"/> would give, its characters null when neither has one,
+    /// without making that style: for a style built anew in each view it is two objects, thrown away once they are read.
+    /// </summary>
+    internal (BorderSpec? Chars, IColor? Fg, IColor? Bg) InheritBorder(in Style parent) => (
+        HasBorder ? BorderChars : parent.HasBorder ? parent.BorderChars : null,
+        (_props & BorderFgBit) != 0 ? BorderFg : parent.BorderFg,
+        (_props & BorderBgBit) != 0 ? BorderBg : parent.BorderBg);
 
     // ── Rendering ────────────────────────────────────────────────────
     /// <summary>
@@ -325,9 +356,9 @@ public readonly struct Style : IEquatable<Style>
         // Apply text transformations (padding, width, height) first
         var processedText = ApplyPadding(text);
         if ((_props & WidthBit) != 0)
-            processedText = ApplyWidth(processedText, _width, _align);
+            processedText = ApplyWidth(processedText, Parts.Width, Parts.Align);
         if ((_props & HeightBit) != 0)
-            processedText = ApplyHeight(processedText, _height);
+            processedText = ApplyHeight(processedText, Parts.Height);
 
         // Look up or compute cached ANSI open/close sequences
         var (open, close) = GetCachedAnsiSequences(colorProfile);
@@ -456,7 +487,7 @@ public readonly struct Style : IEquatable<Style>
     /// <summary>Whether any colour of this style depends on the terminal background.</summary>
     internal bool HasAdaptiveColors =>
         (_props & (FgBit | BgBit | BorderFgBit | BorderBgBit)) != 0
-        && (_fg is AdaptiveColor || _bg is AdaptiveColor || _borderFg is AdaptiveColor || _borderBg is AdaptiveColor);
+        && (_fg is AdaptiveColor || _bg is AdaptiveColor || Parts.BorderFg is AdaptiveColor || Parts.BorderBg is AdaptiveColor);
 
     /// <summary>
     /// This style with each <see cref="AdaptiveColor"/> replaced by the one that suits the
@@ -467,11 +498,14 @@ public readonly struct Style : IEquatable<Style>
     {
         if (!HasAdaptiveColors) return this;
         static IColor? Pick(IColor? c, bool? dark) => c is AdaptiveColor a ? a.Resolve(dark) : c;
-        return new(_props, Pick(_fg, hasDarkBackground), Pick(_bg, hasDarkBackground),
-            Pick(_borderFg, hasDarkBackground), Pick(_borderBg, hasDarkBackground), _border,
-            _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
-            _marginTop, _marginRight, _marginBottom, _marginLeft,
-            _width, _height, _align, _link);
+        var box = _box;
+        if (box is { Parts: { BorderFg: AdaptiveColor } or { BorderBg: AdaptiveColor } })
+            box = new Box(box.Parts with
+            {
+                BorderFg = Pick(box.Parts.BorderFg, hasDarkBackground),
+                BorderBg = Pick(box.Parts.BorderBg, hasDarkBackground),
+            });
+        return new(_props, Pick(_fg, hasDarkBackground), Pick(_bg, hasDarkBackground), box, _link);
     }
 
     // ── Expose accessors needed by border rendering ───────────────────
@@ -482,19 +516,19 @@ public readonly struct Style : IEquatable<Style>
     internal bool HasBorderRight => (_props & BorderRightBit) != 0;
     internal bool HasBorderBottom => (_props & BorderBottomBit) != 0;
     internal bool HasBorderLeft => (_props & BorderLeftBit) != 0;
-    internal BorderSpec BorderChars => _border;
-    internal IColor? BorderFg => _borderFg;
-    internal IColor? BorderBg => _borderBg;
+    internal BorderSpec BorderChars => Parts.Border;
+    internal IColor? BorderFg => Parts.BorderFg;
+    internal IColor? BorderBg => Parts.BorderBg;
     internal bool HasPadding  => (_props & PaddingBit) != 0;
-    internal int PaddingTop    => _paddingTop;
-    internal int PaddingRight  => _paddingRight;
-    internal int PaddingBottom => _paddingBottom;
-    internal int PaddingLeft   => _paddingLeft;
+    internal int PaddingTop    => Parts.PaddingTop;
+    internal int PaddingRight  => Parts.PaddingRight;
+    internal int PaddingBottom => Parts.PaddingBottom;
+    internal int PaddingLeft   => Parts.PaddingLeft;
     internal bool HasMargin   => (_props & MarginBit) != 0;
-    internal int MarginTop    => _marginTop;
-    internal int MarginRight  => _marginRight;
-    internal int MarginBottom => _marginBottom;
-    internal int MarginLeft   => _marginLeft;
+    internal int MarginTop    => Parts.MarginTop;
+    internal int MarginRight  => Parts.MarginRight;
+    internal int MarginBottom => Parts.MarginBottom;
+    internal int MarginLeft   => Parts.MarginLeft;
 
     // ── Public colour read-backs ──────────────────────────────────────────────
     // Used by ThemeExtensions and application code to read colours back out of a
@@ -507,7 +541,7 @@ public readonly struct Style : IEquatable<Style>
     public IColor? Bg => (_props & BgBit) != 0 ? _bg : null;
 
     /// <summary>Border foreground colour set on this style, or <see langword="null"/> if not set.</summary>
-    public IColor? BorderColor => (_props & BorderFgBit) != 0 ? _borderFg : null;
+    public IColor? BorderColor => (_props & BorderFgBit) != 0 ? Parts.BorderFg : null;
 
     // ── Public attribute read-backs ───────────────────────────────────────────
     // What the style draws, for a test or an app that checks a highlight without parsing
@@ -551,47 +585,40 @@ public readonly struct Style : IEquatable<Style>
     /// <summary>Returns true if this style is value-equal to <paramref name="other"/>.</summary>
     public bool Equals(Style other) => _props == other._props &&
         Equals(_fg, other._fg) && Equals(_bg, other._bg) &&
-        Equals(_borderFg, other._borderFg) && Equals(_borderBg, other._borderBg) &&
-        _border == other._border &&
-        _paddingTop == other._paddingTop && _paddingRight == other._paddingRight &&
-        _paddingBottom == other._paddingBottom && _paddingLeft == other._paddingLeft &&
-        _marginTop == other._marginTop && _marginRight == other._marginRight &&
-        _marginBottom == other._marginBottom && _marginLeft == other._marginLeft &&
-        _width == other._width && _height == other._height && _align == other._align &&
+        (ReferenceEquals(_box, other._box) || Parts.Equals(other.Parts)) &&
         string.Equals(_link, other._link, StringComparison.Ordinal);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is Style s && Equals(s);
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(_props, _fg, _bg, _width, _height);
+    public override int GetHashCode() => HashCode.Combine(_props, _fg, _bg, Parts.Width, Parts.Height);
     /// <summary>Returns true if <paramref name="left"/> and <paramref name="right"/> are value-equal.</summary>
     public static bool operator ==(Style left, Style right) => left.Equals(right);
     /// <summary>Returns true if <paramref name="left"/> and <paramref name="right"/> differ.</summary>
     public static bool operator !=(Style left, Style right) => !left.Equals(right);
 
     // ── Helpers ───────────────────────────────────────────────────────
-    private Style With(uint setBits, uint clearBits = 0,
-        IColor? fg = null, IColor? bg = null,
-        IColor? borderFg = null, IColor? borderBg = null) =>
-        new((_props | setBits) & ~clearBits,
-            fg ?? _fg, bg ?? _bg,
-            borderFg ?? _borderFg, borderBg ?? _borderBg, _border,
-            _paddingTop, _paddingRight, _paddingBottom, _paddingLeft,
-            _marginTop, _marginRight, _marginBottom, _marginLeft,
-            _width, _height, _align, _link);
+    private Style With(uint setBits, uint clearBits = 0, IColor? fg = null, IColor? bg = null) =>
+        new((_props | setBits) & ~clearBits, fg ?? _fg, bg ?? _bg, _box, _link);
+
+    private Style WithBox(uint setBits, in BoxParts parts) => new(_props | setBits, _fg, _bg, new Box(parts), _link);
+
+    // Switching a side on makes a border of it; switching one off leaves the rest as it is.
+    private Style WithSide(uint side, bool enabled) =>
+        new(enabled ? _props | BorderBit | side : _props & ~side, _fg, _bg, _box, _link);
 
     private string ApplyPadding(string text)
     {
         if ((_props & PaddingBit) == 0) return text;
         var lines = text.Split('\n');
-        var padded = new List<string>(lines.Length + _paddingTop + _paddingBottom);
+        var padded = new List<string>(lines.Length + Parts.PaddingTop + Parts.PaddingBottom);
 
-        var hPad = new string(' ', _paddingLeft);
-        var hPadRight = new string(' ', _paddingRight);
+        var hPad = new string(' ', Parts.PaddingLeft);
+        var hPadRight = new string(' ', Parts.PaddingRight);
 
-        for (var i = 0; i < _paddingTop; i++) padded.Add("");
+        for (var i = 0; i < Parts.PaddingTop; i++) padded.Add("");
         foreach (var line in lines) padded.Add(hPad + line + hPadRight);
-        for (var i = 0; i < _paddingBottom; i++) padded.Add("");
+        for (var i = 0; i < Parts.PaddingBottom; i++) padded.Add("");
 
         return string.Join('\n', padded);
     }

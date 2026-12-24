@@ -35,6 +35,10 @@ marked **Breaking**.
   memory operations. What the numbers stand for is kept per screen: a picture of thousands of new colours a frame takes a few
   frames' worth of them, and the memory is given back once the screen is quieter, usually after three frames
   and at most after 35.
+- `Style` is 40 bytes instead of 192, which takes another 36 to 47% off a frame: a style is copied for every write, and its
+  border, padding, margin, size and alignment, which few styles set, are now behind one reference. Setting one of those
+  allocates an object of about 200 bytes, so a style with a border or padding is best made once and kept. A `BorderBox` made
+  in every view allocates no more than before either way.
 - Highlighted text, a selection, search matches and word-wrapped lines are written without cutting each run out of its line, so
   a frame that draws them allocates no string per run.
 - The README is a short front page, and the docs are one page per topic, with every topic that was only in the README.

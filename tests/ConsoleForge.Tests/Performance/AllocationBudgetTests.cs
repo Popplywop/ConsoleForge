@@ -710,11 +710,44 @@ public class AllocationBudgetTests
     [Fact]
     public void Style_StaysWithinItsSize()
     {
-        // The link target took one reference, 184 -> 192 bytes. Style is copied for every
-        // write that does not take it by reference, so growth here is paid on every cell.
-        // Adaptive colours took none: they are a colour, not a field.
-        Assert.True(System.Runtime.CompilerServices.Unsafe.SizeOf<Style>() <= 192,
-            $"Style is {System.Runtime.CompilerServices.Unsafe.SizeOf<Style>()} bytes; it was 192 with the link.");
+        // Style is copied for every write that does not take it by reference, so growth here is
+        // paid on every cell. It was 192 bytes with everything in line; the border, spacing,
+        // size and alignment are behind one reference now, which leaves 40.
+        int size = System.Runtime.CompilerServices.Unsafe.SizeOf<Style>();
+        Assert.True(size <= 48, $"Style is {size} bytes; it was 40 when this was written.");
+    }
+
+    [Fact]
+    public void ABoxBuiltInTheView_AllocatesItsOwnStyleAtMost()
+    {
+        // A view makes its widgets anew, often with a style made there too. Per frame a new box and its body cost 416 bytes
+        // with a kept style and 616 with one made on the spot, where the border colour takes an object; both were 872 while
+        // a Style held everything in line.
+        var kept = Style.Default.BorderForeground(Color.Red);
+        long Frame(Func<IWidget> view)
+        {
+            var renderer = new Renderer();
+            return AllocatedPerCall(() => renderer.Render(view(), 60, 20, Theme.Dark, ColorProfile.TrueColor));
+        }
+
+        AssertUnder(500, Frame(() => new BorderBox("a", new TextBlock("x"), kept)), "a new BorderBox with a kept style");
+        AssertUnder(700, Frame(() => new BorderBox("a", new TextBlock("x"), Style.Default.BorderForeground(Color.Red))), "a new BorderBox with a new style");
+        AssertUnder(500, Frame(() => new BorderBox("a", new TextBlock("x"))), "a new BorderBox with the default style");
+    }
+
+    [Fact]
+    public void InheritingAThemesBorder_AllocatesOnce()
+    {
+        // What is behind that reference is an object, and a widget's border takes the theme's
+        // colour on every frame: 160 bytes a frame for every box on screen, if it were made anew.
+        var widget = Style.Default.Border(Borders.Normal);
+        var plain = Style.Default.Foreground(Color.Red);
+
+        Assert.Equal(0, AllocatedPerCall(() => widget.Inherit(Theme.Dark.BorderStyle)));
+        Assert.Equal(0, AllocatedPerCall(() => plain.Inherit(Theme.Dark.BorderStyle)));
+        // Nor does a style that sets none of those parts make one.
+        var bold = Style.Default.Bold();
+        Assert.Equal(0, AllocatedPerCall(() => plain.Inherit(bold).Italic().Background(Color.Blue).BorderTop()));
     }
 
     [Fact]

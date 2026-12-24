@@ -77,7 +77,9 @@ public sealed record BorderBox : IWidget, ISingleBodyWidget, IMeasurable
     /// <summary>Optional child widget rendered inside the border, in the inner region.</summary>
     public IWidget? Body { get; init; }
     /// <summary>Visual style for the border and title. Defaults to <see cref="Borders.Normal"/>.</summary>
-    public Style Style { get; init; } = Style.Default.Border(Borders.Normal);
+    public Style Style { get; init; } = DefaultStyle;
+    // One for all: a style with a border holds an object, and a view builds its boxes anew on every update.
+    private static readonly Style DefaultStyle = Style.Default.Border(Borders.Normal);
     /// <inheritdoc/>
     public SizeConstraint Width { get; init; } = SizeConstraint.Flex(1);
     /// <inheritdoc/>
@@ -135,15 +137,14 @@ public sealed record BorderBox : IWidget, ISingleBodyWidget, IMeasurable
     /// </summary>
     internal static bool DrawFrame(IRenderContext ctx, Style style, out Style borderStyle)
     {
-        var effectiveStyle = style.Inherit(ctx.Theme.BorderStyle);
+        var (border, bfg, bbg) = style.InheritBorder(ctx.Theme.BorderStyle);
         var region = ctx.Region;
         borderStyle = Style.Default;
         if (region.Width < 2 || region.Height < 2) return false;
 
-        var border = effectiveStyle.HasBorder ? effectiveStyle.BorderChars : Borders.Normal;
-        if (effectiveStyle.BorderFg is { } bfg)
+        if (bfg is not null)
             borderStyle = borderStyle.Foreground(bfg);
-        if (effectiveStyle.BorderBg is { } bbg)
+        if (bbg is not null)
             borderStyle = borderStyle.Background(bbg);
         else
         {
@@ -154,7 +155,7 @@ public sealed record BorderBox : IWidget, ISingleBodyWidget, IMeasurable
                 borderStyle = borderStyle.Background(themeBg);
         }
 
-        DrawBorder(ctx, region, border, borderStyle);
+        DrawBorder(ctx, region, border ?? Borders.Normal, borderStyle);
         return true;
     }
 
