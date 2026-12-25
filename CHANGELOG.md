@@ -30,12 +30,12 @@ marked **Breaking**.
 - An idle app sleeps. The app used to wake up for every frame it might have drawn (30 times a second by default), even
   with nothing to draw. Now it wakes only for a frame that is due. A terminal that changes size without reporting it is
   noticed within half a second, plus at most one frame, instead of within a frame.
-- Frames are drawn much faster, 50 to 70% less time in our benchmarks, and what is sent to the terminal is the same to the
-  byte. A cell on screen used to hold the text it sends; it is now a number, so filling, copying and comparing rows are plain
+- Frames are drawn much faster: with the smaller `Style` below, most frames in our benchmarks take 56 to 90% less time, and
+  what is sent to the terminal is the same to the byte. A cell on screen used to hold the text it sends; it is now a number, so filling, copying and comparing rows are plain
   memory operations. What the numbers stand for is kept per screen: a picture of thousands of new colours a frame takes a few
   frames' worth of them, and the memory is given back once the screen is quieter, usually after three frames
   and at most after 35.
-- `Style` is 40 bytes instead of 192, which takes another 36 to 47% off a frame: a style is copied for every write, and its
+- `Style` is 40 bytes instead of 192, which is part of that gain: a style is copied for every write, and its
   border, padding, margin, size and alignment, which few styles set, are now behind one reference. Setting one of those
   allocates an object of about 200 bytes, so a style with a border or padding is best made once and kept. A `BorderBox` made
   in every view allocates no more than before either way.
