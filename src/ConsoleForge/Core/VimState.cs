@@ -458,7 +458,9 @@ public sealed record VimState
             if (InsertNewLines)
             {
                 var t = Place(s.Text, s.Text.CursorRow, s.Text.CurrentLine.Length);
-                s = WithAutoIndent(s with { Text = t.SplitLine(), FreshIndentRow = -1 }, t.CurrentLine);
+                var split = t.SplitLine();
+                if (ReferenceEquals(split, t)) break; // no room for another line, and the text belongs on its own
+                s = WithAutoIndent(s with { Text = split, FreshIndentRow = -1 }, t.CurrentLine);
             }
             foreach (var key in typed) s = s.InsertKey(key);
         }
@@ -839,17 +841,23 @@ public sealed record VimState
             case "A": return new(this with { Mode = VimMode.Insert, InsertRepeat = n, Text = Place(Text, row, line.Length) });
             case "o":
             {
-                var t = Place(Text, row, line.Length).SplitLine();
-                return new(WithAutoIndent(this with { Mode = VimMode.Insert, InsertRepeat = n, InsertNewLines = true, Text = t }, line));
+                var end = Place(Text, row, line.Length);
+                var t = end.SplitLine();
+                var s = this with { Mode = VimMode.Insert, InsertRepeat = n, InsertNewLines = true, Text = t };
+                // At the line limit there is no new line, and the one that is there has its indent.
+                return new(ReferenceEquals(t, end) ? s : WithAutoIndent(s, line));
             }
             case "O":
             {
-                var t = Place(Text, row, 0).SplitLine();
-                return new(WithAutoIndent(this with
+                var start = Place(Text, row, 0);
+                var t = start.SplitLine();
+                bool refused = ReferenceEquals(t, start);
+                var s = this with
                 {
                     Mode = VimMode.Insert, InsertRepeat = n, InsertNewLines = true,
-                    Text = t.CursorRow == row ? t : Place(t, row, 0),
-                }, line));
+                    Text = refused ? t : Place(t, row, 0),
+                };
+                return new(refused ? s : WithAutoIndent(s, line));
             }
 
             case "v": return new(this with { Mode = VimMode.Visual, VisualAnchor = (row, col) });
