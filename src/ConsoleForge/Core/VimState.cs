@@ -438,14 +438,12 @@ public sealed record VimState
             if (fresh == row && t.DeleteSelection() is var bare && IndentEnd(bare.CurrentLine) == bare.CurrentLine.Length)
                 t = StripIndent(bare);
             var split = t.HasSelection ? t.HandleKey(key) : t.SplitLine();
-            bool moved = !ReferenceEquals(split, t);
-            if (!moved) split = t.DeleteSelection(); // the line limit refused the new line
-            if (indent.Length > 0 && moved) split = split.Insert(indent);
-            return this with
-            {
-                Text = split, Want = null,
-                FreshIndentRow = indent.Length > 0 && moved ? split.CursorRow : -1,
-            };
+            // An Enter the line limit refuses must not leave half of itself done: the selection and the blank
+            // line's indent stay, and Esc can still take that indent away.
+            if (ReferenceEquals(split, t)) return this with { FreshIndentRow = fresh, Want = null };
+
+            if (indent.Length > 0) split = split.Insert(indent);
+            return this with { Text = split, Want = null, FreshIndentRow = indent.Length > 0 ? split.CursorRow : -1 };
         }
         return this with { Text = Text.HandleKey(key), Want = null };
     }

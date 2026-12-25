@@ -108,4 +108,40 @@ public class VimStateInsertOptionsTests
         var s = new VimState(new TextAreaState(["  a\t\u0301b"], 0, 4, 0, (0, 3))) { Mode = VimMode.Insert, AutoIndent = true };
         Assert.Equal("  a\n  \u0301|b", VimKit.Show(s.Run("<CR>")));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EnterOverASelection_RefusedByMaxLines_ChangesNothing(bool autoIndent)
+    {
+        var text = new TextAreaState(["  one two", "three"], 0, 9, 2, (0, 6));
+        var s = new VimState(text) { Mode = VimMode.Insert, AutoIndent = autoIndent }.Run("<CR>");
+        Assert.Equal(text, s.Text);
+        Assert.False(s.Text.CanUndo);
+        Assert.Equal(VimMode.Insert, s.Mode);
+    }
+
+    [Fact]
+    public void AutoIndent_EnterOverASelectionOfLines_StillSplits_WhenThatLeavesRoom()
+    {
+        var s = new VimState(new TextAreaState(["  one", "two"], 1, 1, 2, (0, 4))) { Mode = VimMode.Insert, AutoIndent = true };
+        Assert.Equal("  on\n  |wo", VimKit.Show(s.Run("<CR>")));
+    }
+
+    [Fact]
+    public void AutoIndent_RefusedEnterOnAFreshIndent_ChangesNothing_AndEscStillTakesTheIndentAway()
+    {
+        var s = new VimState(new TextAreaState(["  one"], 0, 5, 2)) { Mode = VimMode.Insert, AutoIndent = true }.Run("<CR>");
+        var refused = s.Run("<CR>");
+        Assert.Equal(s.Text, refused.Text);
+        Assert.Equal(["  one", ""], refused.Run("<Esc>").Text.Lines);
+    }
+
+    [Fact]
+    public void AutoIndent_RefusedEnterOverASelectionInAFreshIndent_ChangesNothing()
+    {
+        var s = new VimState(new TextAreaState(["  one"], 0, 5, 2)) { Mode = VimMode.Insert, AutoIndent = true }.Run("<CR>");
+        s = s with { Text = s.Text.HandleKey(new KeyMsg(ConsoleKey.LeftArrow, null, Shift: true)) };
+        Assert.Equal(s.Text, s.Run("<CR>").Text);
+    }
 }
