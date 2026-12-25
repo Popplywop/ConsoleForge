@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.13.1]
+
 ### Fixed
 
 - `VimState` with `AutoIndent`: Enter over a selection deleted the selection when `MaxLines` left no room for the new line.

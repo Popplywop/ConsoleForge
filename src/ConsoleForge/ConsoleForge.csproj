@@ -20,7 +20,7 @@
 
     <!-- NuGet packaging -->
     <PackageId>ConsoleForge</PackageId>
-    <Version>0.13.0</Version>
+    <Version>0.13.1</Version>
     <Authors>Popplywop</Authors>
     <Description>Terminal apps in C#, the Elm way: an immutable model, a pure Update and a pure View. 21 widgets, six themes, text editing with undo and optional Vim keys, mouse support, layout that respects wide characters, inline mode, and a renderer that only writes the cells that changed.</Description>
     <PackageTags>aot;native-aot;tui;terminal;console;elm;ui;widgets;ansi;bubbletea;ncurses;dotnet</PackageTags>
@@ -30,7 +30,7 @@
     <Copyright>Copyright © 2026 Popplywop</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v0.13.0: Frames drawn in a fraction of the time, an idle app sleeps, faster editing of very large documents, Native AOT support, and fixes for text put over a selection.</PackageReleaseNotes>
+    <PackageReleaseNotes>v0.13.1: Fixes for VimState when MaxLines leaves no room for a new line: Enter over a selection, o and O.</PackageReleaseNotes>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <DebugType>embedded</DebugType>
