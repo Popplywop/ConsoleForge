@@ -144,4 +144,27 @@ public class VimStateInsertOptionsTests
         s = s with { Text = s.Text.HandleKey(new KeyMsg(ConsoleKey.LeftArrow, null, Shift: true)) };
         Assert.Equal(s.Text, s.Run("<CR>").Text);
     }
+
+    [Theory]
+    [InlineData("o", 5)]
+    [InlineData("O", 0)]
+    public void OpenLine_RefusedByMaxLines_AddsNoIndentToTheLineThatIsThere(string key, int col)
+    {
+        var s = new VimState(new TextAreaState(["  one"], 0, 3, 1)) { AutoIndent = true }.Run(key);
+        Assert.Equal(["  one"], s.Text.Lines);
+        Assert.Equal(col, s.Text.CursorCol);
+        Assert.Equal(VimMode.Insert, s.Mode);
+        Assert.Equal(["  one"], s.Run("<Esc>").Text.Lines);
+    }
+
+    [Theory]
+    [InlineData("3ox<Esc>", false, "  one\n|x")]
+    [InlineData("3ox<Esc>", true, "  one\n  |x")]
+    [InlineData("3Ox<Esc>", false, "|x\n  one")]
+    [InlineData("3Ox<Esc>", true, "  |x\n  one")]
+    public void CountedOpenLine_StopsWhenMaxLinesIsReached(string keys, bool autoIndent, string after)
+    {
+        var s = new VimState(new TextAreaState(["  one"], 0, 3, 2)) { AutoIndent = autoIndent };
+        Assert.Equal(after, VimKit.Show(s.Run(keys)));
+    }
 }

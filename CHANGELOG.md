@@ -13,6 +13,8 @@ marked **Breaking**.
 
 - `VimState` with `AutoIndent`: Enter over a selection deleted the selection when `MaxLines` left no room for the new line.
   A refused Enter now changes nothing, as without `AutoIndent`. It also no longer removes the indent of a blank line.
+- `VimState`: `o` and `O` with `AutoIndent` added a second indent to the current line when `MaxLines` left no room for a new
+  one. A counted `o` or `O` that reaches the limit now stops there; it used to type the rest onto the last line.
 
 ## [0.13.0]
 
