@@ -60,7 +60,9 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
 
     // ── Modal-specific ───────────────────────────────────────────────────────
     /// <summary>Visual style for the dialog border and title. Inherits theme border style when unset.</summary>
-    public Style Style { get; init; } = Style.Default.Border(Borders.Rounded);
+    public Style Style { get; init; } = DefaultStyle;
+    // One for all: a style with a border holds an object, and a view builds its dialog anew on every update.
+    private static readonly Style DefaultStyle = Style.Default.Border(Borders.Rounded);
 
     /// <summary>Title text rendered in the dialog's top border edge.</summary>
     public string Title { get; init; } = "";
@@ -215,8 +217,7 @@ public sealed record Modal : IWidget, ISingleBodyWidget, IPointerOpaque
             dialogCtx.Write(dialogRegion.Col, dialogRegion.Row + r, blank, fillStyle);
 
         // ── Dialog box ────────────────────────────────────────────────────────
-        var effectiveStyle = Style.Inherit(ctx.Theme.BorderStyle);
-        if (!BorderBox.DrawFrame(dialogCtx, effectiveStyle, out var borderStyle)) return;
+        if (!BorderBox.DrawFrame(dialogCtx, Style, out var borderStyle)) return;
         BorderBox.DrawPlainTitle(dialogCtx, Title, borderStyle);
         BorderBox.RenderBody(dialogCtx, Body);
     }

@@ -116,7 +116,7 @@ public sealed record CommandPalette : IWidget, IMeasurable
             {
                 int start = State.Query.SelectionStart, end = State.Query.SelectionEnd;
                 int before = TextUtils.VisualWidth(query.AsSpan(0, start));
-                clip.Write(textRegion.Col - scroll + before, region.Row, query[start..end], StyledWriter.Lay(ctx.Theme.ResolveSelection(ctx.ColorProfile), baseStyle));
+                SubRenderContext.Write(clip, textRegion.Col - scroll + before, region.Row, query, start, end, StyledWriter.Lay(ctx.Theme.ResolveSelection(ctx.ColorProfile), baseStyle));
             }
             ctx.SetCursorDescriptor(new(true, textRegion.Col + cursorCol - scroll, region.Row));
         }

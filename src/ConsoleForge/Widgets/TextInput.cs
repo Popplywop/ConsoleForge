@@ -180,9 +180,9 @@ public sealed record TextInput : IFocusable
             var clip = new SubRenderContext(ctx, new Region(textCol, region.Row, textWidth, 1));
             int x = textCol - scroll;
             var text = shown;
-            if (start > 0) clip.Write(x, region.Row, text[..start], effectiveStyle);
-            clip.Write(x + before, region.Row, text[start..end], StyledWriter.Lay(ctx.Theme.ResolveSelection(ctx.ColorProfile), effectiveStyle));
-            if (end < text.Length) clip.Write(x + before + inside, region.Row, text[end..], effectiveStyle);
+            if (start > 0) SubRenderContext.Write(clip, x, region.Row, text, 0, start, effectiveStyle);
+            SubRenderContext.Write(clip, x + before, region.Row, text, start, end, StyledWriter.Lay(ctx.Theme.ResolveSelection(ctx.ColorProfile), effectiveStyle));
+            if (end < text.Length) SubRenderContext.Write(clip, x + before + inside, region.Row, text, end, text.Length, effectiveStyle);
         }
         else if (scroll == 0)
         {

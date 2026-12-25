@@ -138,19 +138,15 @@ public class UnderlineStyleTests
     // ── The colon form survives the frame ─────────────────────────────────────
 
     [Fact]
-    public void AppendCell_KeepsTheColonFormIntact()
+    public void AFrame_KeepsTheColonFormIntact()
     {
-        var sb = new System.Text.StringBuilder();
-        ReadOnlySpan<char> active = default;
-        var curly = Style.Default.Underline(Shape.Curly).RenderChar('a', ColorProfile.TrueColor);
-        var curly2 = Style.Default.Underline(Shape.Curly).RenderChar('b', ColorProfile.TrueColor);
-        var dotted = Style.Default.Underline(Shape.Dotted).RenderChar('c', ColorProfile.TrueColor);
+        var ctx = new RenderContext(new Region(0, 0, 3, 1), Theme.Default, ColorProfile.TrueColor,
+            LayoutEngine.Resolve(new TextBlock(), 3, 1));
+        ctx.Write(0, 0, "a", Style.Default.Underline(Shape.Curly));
+        ctx.Write(1, 0, "b", Style.Default.Underline(Shape.Curly));
+        ctx.Write(2, 0, "c", Style.Default.Underline(Shape.Dotted));
 
-        RenderContext.AppendCell(sb, curly, ref active);
-        RenderContext.AppendCell(sb, curly2, ref active);
-        RenderContext.AppendCell(sb, dotted, ref active);
-
-        Assert.Equal("\x1b[4:3mab\x1b[0m\x1b[4:4mc", sb.ToString());
+        Assert.Equal("\x1b[1;1H\x1b[4:3mab\x1b[0m\x1b[4:4mc\x1b[0m", ctx.ToAnsiFrame());
     }
 
     private static IWidget Row(Shape shape) =>

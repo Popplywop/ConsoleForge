@@ -2,6 +2,7 @@ using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Performance;
 
@@ -27,19 +28,6 @@ namespace ConsoleForge.Tests.Performance;
 [Collection(Styling.StyleCacheCollection.Name)]
 public class AllocationBudgetTests
 {
-    /// <summary>
-    /// Bytes allocated per call, once the JIT has settled. Averaging over iterations keeps
-    /// tiering and one-off statics out of the number.
-    /// </summary>
-    private static long AllocatedPerCall(Action action, int warmup = 20, int iterations = 50)
-    {
-        for (int i = 0; i < warmup; i++) action();
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < iterations; i++) action();
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
-    }
-
     private static void AssertUnder(long budget, long actual, string what)
         => Assert.True(actual <= budget,
             $"{what}: {actual} bytes per frame, budget {budget}. " +
@@ -125,6 +113,74 @@ public class AllocationBudgetTests
         });
 
         Assert.Equal(0, perFrame);
+    }
+
+    // A line in the runs a syntax highlighter makes: six spans, a cluster and a wide glyph.
+    private static StyledText HighlightedLine(string word) => StyledText.Of(
+        new StyledSpan("select ", Style.Default.Foreground(Color.Cyan)), "name, ", new StyledSpan(word, Style.Default.Bold()),
+        " from ", new StyledSpan("e\u0301 界 ", Style.Default.Foreground(Color.FromHex("#CE9178"))), new StyledSpan("-- note", Style.Default.Italic()));
+
+    [Fact]
+    public void WritingStyledRuns_CutsNoSubstrings()
+    {
+        // Each run used to be cut out of its line before it was written: a string per run, per
+        // row, per frame. A row of highlighted text now allocates nothing at all.
+        var line = HighlightedLine("total");
+        var ctx = Primed(new TextBlock(""), 60, 24);
+        var clip = ctx.CreateSub(new Region(2, 0, 50, 24));
+        var selection = Style.Default.Background(Color.Blue);
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            for (int row = 0; row < 24; row++)
+            {
+                StyledWriter.WriteLine(ctx, 0, row, line, 0, line.PlainText.Length, 60, Theme.Dark.BaseStyle, out _);
+                StyledWriter.WriteLine(clip, -3, row, line, 0, line.PlainText.Length, 60, Theme.Dark.BaseStyle, selection, out _);
+            }
+        });
+
+        Assert.Equal(0, perFrame);
+    }
+
+    [Fact]
+    public void AnUnchangedFrameOfStyledRuns_SendsAndAllocatesNothing()
+    {
+        var line = HighlightedLine("total");
+        var ctx = Primed(new TextBlock(""), 60, 24);
+        string sent = "";
+        void Frame()
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            for (int row = 0; row < 24; row++)
+                StyledWriter.WriteLine(ctx, 0, row, line, 0, line.PlainText.Length, 60, Theme.Dark.BaseStyle, out _);
+            sent = ctx.ToAnsiFrame();
+        }
+
+        Assert.Equal(0, AllocatedPerCall(Frame));
+        Assert.Equal("", sent);
+    }
+
+    [Fact]
+    public void AChangingFrame_AllocatesOnlyTheTextItSends()
+    {
+        // Cells hold no text of their own: what changes is appended from the style's opening and
+        // the glyph, straight into a builder that is kept.
+        StyledText[] lines = [HighlightedLine("total"), HighlightedLine("other")];
+        var ctx = Primed(new TextBlock(""), 60, 24);
+        int frame = 0, sent = 0;
+
+        long perFrame = AllocatedPerCall(() =>
+        {
+            ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
+            var line = lines[frame++ % 2];
+            for (int row = 0; row < 24; row++)
+                StyledWriter.WriteLine(ctx, 0, row, line, 0, line.PlainText.Length, 60, Theme.Dark.BaseStyle, out _);
+            sent = ctx.ToAnsiFrame().Length;
+        });
+
+        Assert.True(sent > 24, $"{sent} characters: nothing changed");
+        // A string is two bytes a character and at most 32 bytes around them.
+        AssertUnder(2 * sent + 32, perFrame, "24 rows of highlighted text, a word of each changing");
     }
 
     [Fact]
@@ -243,9 +299,9 @@ public class AllocationBudgetTests
     {
         // The gutter is opt-in: with LineNumbers off and no markers the frame must cost what it
         // did before it existed. A scrolled, selected frame is the dearest plain path (the
-        // clip and the selection state): 424 bytes a frame, measured on the commit before the
-        // gutter. That was 400 until undo gave TextAreaState two more fields, which the render
-        // pays for in the selection state it builds. A gutter leaking into the plain path shows
+        // clip and the selection state): 248 bytes a frame. It was 424 while each of the three
+        // runs cut its text out of the line; the commit before the gutter measured 400, before
+        // undo gave TextAreaState two more fields. A gutter leaking into the plain path shows
         // as bytes over that.
         var area = new TextArea(["select * from t where x = 1 and y = 2 and z = 3", "where x = 1", ""], 0, 40)
         {
@@ -259,7 +315,7 @@ public class AllocationBudgetTests
             area.Render(ctx);
         });
 
-        Assert.True(perFrame <= 424, $"{perFrame} bytes a frame");
+        Assert.True(perFrame <= 248, $"{perFrame} bytes a frame");
     }
 
     [Fact]
@@ -280,12 +336,12 @@ public class AllocationBudgetTests
     }
 
     [Fact]
-    public void TextArea_Highlights_AllocateOnlyTheRunsTheyDraw()
+    public void TextArea_Highlights_AllocateOnlyTheClipTheyDrawThrough()
     {
         // Matches are found by binary search and walked in place: no list, no per-line array.
-        // What a frame allocates is the run strings written (one Substring per run, the same
-        // as a selection's), so 3,000 matches off screen must cost the same as none, and the
-        // visible ones a few strings each. Measured 496 bytes for three rows.
+        // The runs are written from the line itself, so 3,000 matches off screen must cost the
+        // same as none, and so must the visible ones but for the one clip. Measured 64 bytes for
+        // three rows; 496 when every run cut a string out of its line.
         var lines = Enumerable.Range(0, 3000).Select(i => $"select a, b from t{i} where x = {i}").ToArray();
         var matches = new List<TextHighlight>();
         for (int i = 0; i < lines.Length; i++) matches.Add(new TextHighlight(i, 7, 8));
@@ -305,9 +361,9 @@ public class AllocationBudgetTests
 
         long none = Measure(plain), drawn = Measure(area), skipped = Measure(offscreen with { Highlights = null });
         Assert.Equal(0, none);
-        // Three visible rows, a match each: three runs of text (before, match, after) of one
-        // string apiece, plus the one clip the overlays need.
-        Assert.True(drawn <= 600, $"{drawn} bytes a frame with a match on every visible row");
+        // Three visible rows, a match each: three runs of text (before, match, after), which
+        // allocate nothing, through the one clip the overlays need.
+        Assert.True(drawn <= 128, $"{drawn} bytes a frame with a match on every visible row");
         // Matches below the viewport are not walked: the clip the overlays need (64 bytes) and
         // nothing per match, however many follow.
         long below = Measure(offscreen);
@@ -316,11 +372,11 @@ public class AllocationBudgetTests
     }
 
     [Fact]
-    public void TextArea_Marks_AreFoundByBinarySearch_AndAllocateOnlyTheRunsTheyDraw()
+    public void TextArea_Marks_AreFoundByBinarySearch_AndAllocateOnlyTheClipTheyDrawThrough()
     {
         // Marks are looked up as matches are: a binary search to the first visible row, then a
         // walk of the visible ones. 100,000 marks with three rows on screen must read a
-        // handful of entries, not all of them, and cost the run strings of the rows drawn.
+        // handful of entries, not all of them, and cost no string per run drawn.
         var lines = Enumerable.Range(0, 100_000).Select(i => $"select a, b from t{i} where x = {i}").ToArray();
         var style = Style.Default.Background(Color.FromHex("#3D2E00"));
         var marks = new CountingList<TextMark>(
@@ -341,9 +397,9 @@ public class AllocationBudgetTests
             ctx.Reset(ctx.Region, Theme.Dark, ColorProfile.TrueColor, ctx.Layout);
             area.Render(ctx);
         });
-        // A mark per row: a run string or two each, plus the clip the overlays need. 216 bytes
-        // measured; the edge fill is a cached blank and the resolved style a struct.
-        Assert.True(perFrame <= 400, $"{perFrame} bytes a frame with a mark on every visible row");
+        // A mark per row, and the clip the overlays need: 64 bytes measured, 216 when each run
+        // cut out a string. The edge fill is a cached blank and the resolved style a struct.
+        Assert.True(perFrame <= 128, $"{perFrame} bytes a frame with a mark on every visible row");
     }
 
     /// <summary>A list that counts reads of its indexer, to prove what a lookup touches.</summary>
@@ -360,7 +416,8 @@ public class AllocationBudgetTests
     public void TextArea_SelectionOverStyledLines_StaysWithinBudget()
     {
         // The selection overlays a span's style instead of switching the base to reverse: one
-        // style merge per run, a struct. The runs' strings are what a frame allocates (448 bytes measured).
+        // style merge per run, a struct. The runs are written from the line, so a frame allocates
+        // the clip and the selection state (248 bytes measured, 448 with a string per run).
         var styled = StyledText.Lines("select * from t where x = 1\nwhere y = 2", [(0, 6, Style.Default.Foreground(Color.Cyan))]);
         var area = new TextArea(["select * from t where x = 1", "where y = 2"], 1, 5)
         {
@@ -374,7 +431,7 @@ public class AllocationBudgetTests
             area.Render(ctx);
         });
 
-        Assert.True(perFrame <= 600, $"{perFrame} bytes a frame");
+        Assert.True(perFrame <= 320, $"{perFrame} bytes a frame");
     }
 
     [Fact]
@@ -452,10 +509,10 @@ public class AllocationBudgetTests
     [Fact]
     public void SteadyStateFrame_OfNonAsciiText_StaysWithinBudget()
     {
-        // Each non-ASCII cell went through Style.Render: a rune string and a styled
-        // concatenation per cell, per frame, where an ASCII cell hit the per-char cache,
-        // and wrapping allocated a string per rune. ~62 KB a frame on this tree before,
-        // ~14 KB after: BMP glyphs now share the per-char cache.
+        // A cell is a number, whatever it shows, so non-ASCII text must cost a frame no more
+        // than ASCII. It was ~62 KB on this tree when each such cell built a rune string and a
+        // styled concatenation and wrapping a string per rune, and is 1,280 bytes now, the
+        // same as the ASCII tree above.
         var root = new Container(Axis.Vertical, [.. Enumerable.Range(0, 20)
             .Select(i => (IWidget)new TextBlock($"項目 {i:D2} — café ▀▀▀"))]);
         var ctx  = Primed(root);
@@ -467,7 +524,7 @@ public class AllocationBudgetTests
             ctx.ToAnsiFrame();
         });
 
-        AssertUnder(20_000, perFrame, "20 non-ASCII TextBlocks, nothing changed");
+        AssertUnder(4_000, perFrame, "20 non-ASCII TextBlocks, nothing changed");
     }
 
     [Fact]
@@ -536,6 +593,12 @@ public class AllocationBudgetTests
         // must not pay for the cache's bookkeeping. ViewDescriptor builds a context every
         // frame. The pending-render stack was allocated eagerly, 152 B per context that
         // nothing read: 520 B here before, 368 B after.
+        //
+        // The budget was 400 while a cell held its text. Cells are numbers now, and the tables
+        // that say what they stand for belong to the context: about 1,100 B, once per context,
+        // from the first styled write (none before it), and 1,368 B in all. An app draws every
+        // frame with one context, so it pays this once; per frame the numbers are what makes
+        // filling, copying and comparing cells cheap.
         var leaf   = new TextBlock("x");
         var layout = LayoutEngine.Resolve(leaf, 1, 1);
         var region = new Region(0, 0, 1, 1);
@@ -546,7 +609,7 @@ public class AllocationBudgetTests
             leaf.Render(ctx);
         });
 
-        AssertUnder(400, perContext, "new context + one leaf render");
+        AssertUnder(1_500, perContext, "new context + one leaf render");
     }
 
     [Fact]
@@ -647,11 +710,44 @@ public class AllocationBudgetTests
     [Fact]
     public void Style_StaysWithinItsSize()
     {
-        // The link target took one reference, 184 -> 192 bytes. Style is copied for every
-        // write that does not take it by reference, so growth here is paid on every cell.
-        // Adaptive colours took none: they are a colour, not a field.
-        Assert.True(System.Runtime.CompilerServices.Unsafe.SizeOf<Style>() <= 192,
-            $"Style is {System.Runtime.CompilerServices.Unsafe.SizeOf<Style>()} bytes; it was 192 with the link.");
+        // Style is copied for every write that does not take it by reference, so growth here is
+        // paid on every cell. It was 192 bytes with everything in line; the border, spacing,
+        // size and alignment are behind one reference now, which leaves 40.
+        int size = System.Runtime.CompilerServices.Unsafe.SizeOf<Style>();
+        Assert.True(size <= 48, $"Style is {size} bytes; it was 40 when this was written.");
+    }
+
+    [Fact]
+    public void ABoxBuiltInTheView_AllocatesItsOwnStyleAtMost()
+    {
+        // A view makes its widgets anew, often with a style made there too. Per frame a new box and its body cost 416 bytes
+        // with a kept style and 616 with one made on the spot, where the border colour takes an object; both were 872 while
+        // a Style held everything in line.
+        var kept = Style.Default.BorderForeground(Color.Red);
+        long Frame(Func<IWidget> view)
+        {
+            var renderer = new Renderer();
+            return AllocatedPerCall(() => renderer.Render(view(), 60, 20, Theme.Dark, ColorProfile.TrueColor));
+        }
+
+        AssertUnder(500, Frame(() => new BorderBox("a", new TextBlock("x"), kept)), "a new BorderBox with a kept style");
+        AssertUnder(700, Frame(() => new BorderBox("a", new TextBlock("x"), Style.Default.BorderForeground(Color.Red))), "a new BorderBox with a new style");
+        AssertUnder(500, Frame(() => new BorderBox("a", new TextBlock("x"))), "a new BorderBox with the default style");
+    }
+
+    [Fact]
+    public void InheritingAThemesBorder_AllocatesOnce()
+    {
+        // What is behind that reference is an object, and a widget's border takes the theme's
+        // colour on every frame: 160 bytes a frame for every box on screen, if it were made anew.
+        var widget = Style.Default.Border(Borders.Normal);
+        var plain = Style.Default.Foreground(Color.Red);
+
+        Assert.Equal(0, AllocatedPerCall(() => widget.Inherit(Theme.Dark.BorderStyle)));
+        Assert.Equal(0, AllocatedPerCall(() => plain.Inherit(Theme.Dark.BorderStyle)));
+        // Nor does a style that sets none of those parts make one.
+        var bold = Style.Default.Bold();
+        Assert.Equal(0, AllocatedPerCall(() => plain.Inherit(bold).Italic().Background(Color.Blue).BorderTop()));
     }
 
     [Fact]
@@ -694,7 +790,7 @@ public class AllocationBudgetTests
         // The only cost the two features put on an ordinary write is a test of the style.
         var style = Style.Default.Foreground(Color.Red).Bold().Background(Color.FromHex("#102030"));
         Assert.False(style.HasAdaptiveColors);
-        Assert.False(style.HasLink);
+        Assert.Null(style.LinkTarget);
         Assert.Equal(0, AllocatedPerCall(() => style.Resolve(false)));
     }
 

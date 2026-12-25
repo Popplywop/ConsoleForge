@@ -1,5 +1,6 @@
 using ConsoleForge.Core;
 using ConsoleForge.Tests.Core;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Performance;
 
@@ -9,14 +10,6 @@ namespace ConsoleForge.Tests.Performance;
 /// </summary>
 public class VimAllocationTests
 {
-    private static long AllocatedPerCall(Func<object?> action, int warmup = 50, int iterations = 200)
-    {
-        for (int i = 0; i < warmup; i++) action();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < iterations; i++) action();
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
-    }
-
     private static VimState Document(int lines)
     {
         var text = new string[lines];
@@ -41,8 +34,8 @@ public class VimAllocationTests
         var small = Document(100);
         var script = VimKit.Keys(keys).ToArray();
 
-        long onBig = AllocatedPerCall(() => Press(big, script));
-        long onSmall = AllocatedPerCall(() => Press(small, script));
+        long onBig = AllocatedPerCall(() => Press(big, script), warmup: 50, iterations: 200);
+        long onSmall = AllocatedPerCall(() => Press(small, script), warmup: 50, iterations: 200);
 
         // Measured: 616 bytes for a one-key motion (the new VimState and TextAreaState records, the parsed
         // command and the cursor normalisation), 840 for the two-key ones. The ceiling leaves room for JIT
@@ -55,7 +48,7 @@ public class VimAllocationTests
     public void APendingKey_AllocatesLittle()
     {
         var big = Document(3000);
-        long bytes = AllocatedPerCall(() => big.HandleKey(new KeyMsg(ConsoleKey.NoName, 'd')));
+        long bytes = AllocatedPerCall(() => big.HandleKey(new KeyMsg(ConsoleKey.NoName, 'd')), warmup: 50, iterations: 200);
         // Measured 232 bytes: the new VimState holding the pending string.
         Assert.True(bytes <= 500, $"a pending key allocated {bytes} bytes; budget 500.");
     }
@@ -110,8 +103,8 @@ public class VimAllocationTests
         var small = Parenthesised(100);
         var script = VimKit.Keys(keys).ToArray();
 
-        long onBig = AllocatedPerCall(() => Press(big, script));
-        long onSmall = AllocatedPerCall(() => Press(small, script));
+        long onBig = AllocatedPerCall(() => Press(big, script), warmup: 50, iterations: 200);
+        long onSmall = AllocatedPerCall(() => Press(small, script), warmup: 50, iterations: 200);
 
         // Measured: about 1.8 KB for a yank (the lookup, the text taken, the new state and its pending-key
         // bookkeeping), 1.1 KB for y2i(, 1.6 KB for the Visual ones. A copy of the 3000-line list would add 24 KB, and a scan that
@@ -173,8 +166,8 @@ public class VimAllocationTests
         var small = Document(100).WithViewport(30);
         var script = VimKit.Keys(keys).ToArray();
 
-        long onBig = AllocatedPerCall(() => Press(big, script));
-        long onSmall = AllocatedPerCall(() => Press(small, script));
+        long onBig = AllocatedPerCall(() => Press(big, script), warmup: 50, iterations: 200);
+        long onSmall = AllocatedPerCall(() => Press(small, script), warmup: 50, iterations: 200);
 
         // Measured: 760 to 1000 bytes: one parsed command, the motion and the new state records.
         Assert.True(onBig <= 2_000, $"'{keys}' allocated {onBig} bytes on 3000 lines; budget 2000.");

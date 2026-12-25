@@ -1,4 +1,5 @@
 using ConsoleForge.Layout;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Layout;
 
@@ -103,13 +104,7 @@ public class MeasureWrappedTests
         // the string and materialises every line only for them to be thrown away.
         const string Text = "a reasonably long line that wraps\nand a second line";
 
-        for (int i = 0; i < 32; i++) TextUtils.MeasureWrapped(Text, 12, out _); // warm up
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 256; i++) TextUtils.MeasureWrapped(Text, 12, out _);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        Assert.Equal(0, allocated);
+        Assert.Equal(0, AllocatedPerCall(() => TextUtils.MeasureWrapped(Text, 12, out _), warmup: 32, iterations: 256));
     }
 
     private static string Describe(string text) =>

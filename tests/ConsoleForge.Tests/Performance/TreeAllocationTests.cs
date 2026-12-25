@@ -2,6 +2,7 @@ using ConsoleForge.Core;
 using ConsoleForge.Layout;
 using ConsoleForge.Styling;
 using ConsoleForge.Widgets;
+using static ConsoleForge.Tests.Performance.Allocations;
 
 namespace ConsoleForge.Tests.Performance;
 
@@ -14,14 +15,6 @@ namespace ConsoleForge.Tests.Performance;
 [Collection(Styling.StyleCacheCollection.Name)]
 public class TreeAllocationTests
 {
-    private static long AllocatedPerCall(Action action, int warmup = 20, int iterations = 50)
-    {
-        for (int i = 0; i < warmup; i++) action();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < iterations; i++) action();
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / iterations;
-    }
-
     // 100 roots of 100 children each, all open: 10,100 rows.
     private static IReadOnlyList<TreeNode> Big(out TreeState state)
     {
@@ -84,9 +77,9 @@ public class TreeAllocationTests
             ctx.ToAnsiFrame();
         });
 
-        // Measured 1856: about 62 bytes a row for the two span runs StyledWriter writes, the
-        // same cost a StyledLabel pays. Nothing here depends on the other 70 rows.
-        Assert.True(perFrame <= 2560, $"{perFrame} bytes per frame, budget 2560 (30 rows of styled detail)");
+        // Measured 0: StyledWriter writes the span runs from the text they are part of. It was
+        // 1856 while each run was cut out as a string. Nothing here depends on the other 70 rows.
+        Assert.True(perFrame <= 256, $"{perFrame} bytes per frame, budget 256 (30 rows of styled detail)");
     }
 
     [Fact]
