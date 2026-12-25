@@ -45,7 +45,11 @@ public sealed class VirtualTerminal : ITerminal
 
     // ── ITerminal: Dimensions ─────────────────────────────────────────
     /// <summary>Terminal width in columns. Updated by <see cref="SimulateResize"/>.</summary>
-    public int Width { get; private set; }
+    public int Width
+    {
+        get { SizeRead?.Invoke(); return field; }
+        private set;
+    }
     /// <summary>Terminal height in rows. Updated by <see cref="SimulateResize"/>.</summary>
     public int Height { get; private set; }
 
@@ -58,6 +62,7 @@ public sealed class VirtualTerminal : ITerminal
     public void Write(string ansiText)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        Writing?.Invoke();
         List<TaskCompletionSource>? ready = null;
         lock (_frameGate)
         {
@@ -452,6 +457,23 @@ public sealed class VirtualTerminal : ITerminal
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _input.OnNext(new PasteInputEvent(text));
+    }
+
+    /// <summary>Called at the start of each <see cref="Write"/>: a terminal that takes its time.</summary>
+    public Action? Writing { get; set; }
+
+    /// <summary>
+    /// Called on each read of <see cref="Width"/>: a way into the middle of a frame, between the moment <c>App</c> reads
+    /// the model and the moment it draws.
+    /// </summary>
+    public Action? SizeRead { get; set; }
+
+    /// <summary>Change size as a terminal that reports nothing does: only <see cref="Width"/> and <see cref="Height"/> tell.</summary>
+    public void ResizeSilently(int newWidth, int newHeight)
+    {
+        Width = newWidth;
+        Height = newHeight;
+        lock (_screenGate) _screen.Resize(newWidth, newHeight);
     }
 
     /// <summary>Trigger a synthetic resize event.</summary>

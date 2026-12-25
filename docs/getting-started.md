@@ -76,7 +76,7 @@ All of these are optional:
 await App.Run(
     new HelloModel(),
     theme: Theme.Dracula,
-    targetFps: 30,                // 1 to 60
+    targetFps: 30,                // at most this many frames a second, 1 to 60
     enableMouse: true,            // clicks and the wheel arrive as MouseMsg
     enableBracketedPaste: true);  // a paste arrives as one PasteMsg
 ```
