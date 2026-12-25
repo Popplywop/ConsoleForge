@@ -9,6 +9,11 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `VimState` with `AutoIndent`: Enter over a selection deleted the selection when `MaxLines` left no room for the new line.
+  A refused Enter now changes nothing, as without `AutoIndent`. It also no longer removes the indent of a blank line.
+
 ## [0.13.0]
 
 ### Added
