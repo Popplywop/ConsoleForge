@@ -109,6 +109,12 @@ dotnet test ConsoleForge.slnx
 
 [AGENTS.md](https://github.com/Popplywop/ConsoleForge/blob/main/AGENTS.md) has the design rules and the checklist for a change. ConsoleForge is before 1.0, so minor releases can break things; the changelog marks each one **Breaking**.
 
+## How this was built
+
+ConsoleForge grew out of an earlier TUI framework I started and scrapped, where I wrote most of the low-level code myself. For ConsoleForge, AI, mostly Claude, wrote much of the code. I set the design and decide what ships.
+
+The rules the code is held to are in [AGENTS.md](https://github.com/Popplywop/ConsoleForge/blob/main/AGENTS.md), and CI runs the full test suite, including render fuzzing, allocation budgets and a Native AOT check.
+
 ## License
 
 [MIT](https://github.com/Popplywop/ConsoleForge/blob/main/LICENSE)
