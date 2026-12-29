@@ -9,6 +9,8 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.13.2]
+
 ### Fixed
 
 - An app whose rows are all `Fixed` crashed with a `LayoutConstraintException` when the window got shorter: a frame could be
