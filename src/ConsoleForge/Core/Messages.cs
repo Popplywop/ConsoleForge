@@ -186,6 +186,12 @@ internal sealed record GraphicsReplyMsg(uint ImageId, string Message) : IMsg;
 internal sealed record WorkDrainedMsg : IMsg;
 
 /// <summary>
+/// Drawing a frame failed on a timer's thread. The event loop throws <paramref name="Error"/> again, so the app ends as it
+/// does when a frame fails on the loop.
+/// </summary>
+internal sealed record DrawFailedMsg(Exception Error) : IMsg;
+
+/// <summary>
 /// A hot reload delta was applied: redraw with the current model. Never reaches the model:
 /// the loop handles it (see <c>App.HandleHotReload</c>).
 /// </summary>

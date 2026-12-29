@@ -37,9 +37,9 @@ internal static class LayoutSolver
     /// </param>
     /// <param name="throwWhenImpossible">
     /// Whether an unsatisfiable layout — fixed children that cannot fit, with no flex child
-    /// to give up space and nothing measured — is an error. The layout pass says yes; the
-    /// render pass says no, because by then the exception has already been raised and
-    /// throwing again would only turn a drawable frame into a crash.
+    /// to give up space and nothing measured — is an error. <see cref="LayoutEngine.Resolve"/>
+    /// says yes. A running app's frames and the render pass say no: a window too small for the
+    /// app is no reason to crash it.
     /// </param>
     /// <param name="sizes">Destination, at least <c>children.Count</c> long.</param>
     /// <param name="scrollable">

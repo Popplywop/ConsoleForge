@@ -30,7 +30,6 @@ public static class LayoutEngine
     /// <summary>
     /// Resolve <paramref name="root"/> into <paramref name="target"/>, reusing its
     /// allocation dictionary instead of allocating a fresh <see cref="ResolvedLayout"/>.
-    /// The render loop calls this every frame to keep layout off the allocation path;
     /// <paramref name="target"/> is cleared first, so any regions it held are discarded.
     /// </summary>
     /// <param name="target">Layout to clear and fill. Returned for convenience.</param>
@@ -40,6 +39,23 @@ public static class LayoutEngine
     public static ResolvedLayout ResolveInto(ResolvedLayout target, IWidget root, int w, int h)
     {
         target.Reset();
+        return Fill(target, root, w, h);
+    }
+
+    /// <summary>
+    /// <see cref="ResolveInto"/> for a frame of a running app: fixed children that cannot fit are cut off, not an error.
+    /// The window decides the size, and a frame can be drawn after it shrank and before the model heard of it, so an
+    /// app cannot promise that its rows fit.
+    /// </summary>
+    internal static ResolvedLayout ResolveFrame(ResolvedLayout target, IWidget root, int w, int h)
+    {
+        target.Reset();
+        target.ClipsOverflow = true;
+        return Fill(target, root, w, h);
+    }
+
+    private static ResolvedLayout Fill(ResolvedLayout target, IWidget root, int w, int h)
+    {
         Allocate(root, new Region(0, 0, w, h), target, clip: null);
 
         // Anchored layers last, with every region they may be anchored to known. A popup's
@@ -123,7 +139,7 @@ public static class LayoutEngine
                     LayoutSolver.ResolveSizes(
                         children, container.Direction, available,
                         crossAvailable: isHorizontal ? region.Height : region.Width,
-                        includeMargins: false, throwWhenImpossible: true,
+                        includeMargins: false, throwWhenImpossible: !target.ClipsOverflow,
                         sizes, scrollable, gap);
 
                     var childClip = scrollable ? Intersect(region, clip ?? region) : clip;
@@ -166,7 +182,7 @@ public static class LayoutEngine
             LayoutSolver.ResolveSizes(
                 children, container.Direction, avail2,
                 crossAvailable: isHorizontal ? layout.Height : layout.Width,
-                includeMargins: true, throwWhenImpossible: true,
+                includeMargins: true, throwWhenImpossible: !target.ClipsOverflow,
                 sizes2, scrollable, gap);
 
             var childClip2 = scrollable ? Intersect(layout, clip ?? layout) : clip;

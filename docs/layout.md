@@ -27,7 +27,7 @@ new Container(Axis.Horizontal, [
 
 **When it doesn't fit:**
 
-- Fixed children that can't fit throw `LayoutConstraintException`.
+- Fixed children that can't fit are cut in a running app: space goes to children in order until it runs out. `LayoutEngine.Resolve`, for tests, throws `LayoutConstraintException` instead.
 - With a percent or ratio child among them, space goes to children in order until it runs out, and later ones are cut.
 
 ## Spacing
