@@ -341,7 +341,7 @@ internal sealed class Renderer
 
         var root   = model.View();
         height     = FrameHeight(root, width, height);
-        var layout = LayoutEngine.ResolveInto(NextLayoutBuffer(), root, width, height);
+        var layout = LayoutEngine.ResolveFrame(NextLayoutBuffer(), root, width, height);
         var rootRegion = layout.GetRegion(root) ?? new Region(0, 0, width, height);
 
         if (_ctx is null)
@@ -385,7 +385,7 @@ internal sealed class Renderer
         _isDirty    = false;
 
         height         = FrameHeight(root, width, height);
-        var layout     = LayoutEngine.ResolveInto(NextLayoutBuffer(), root, width, height);
+        var layout     = LayoutEngine.ResolveFrame(NextLayoutBuffer(), root, width, height);
         var rootRegion = layout.GetRegion(root) ?? new Region(0, 0, width, height);
 
         if (_ctx is null)

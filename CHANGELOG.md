@@ -9,6 +9,14 @@ marked **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- An app whose rows are all `Fixed` crashed with a `LayoutConstraintException` when the window got shorter: a frame could be
+  drawn at the new size before the model had heard of it. A running app now cuts off what does not fit, also in a window
+  that is simply too small. `LayoutEngine.Resolve` still throws, so a test can catch such a layout.
+- An exception while the frame timer drew a frame ended the process without restoring the terminal, which stayed in raw mode
+  on the alternate screen. It now ends the app as an exception in the event loop does, terminal restored first.
+
 ## [0.13.1]
 
 ### Fixed

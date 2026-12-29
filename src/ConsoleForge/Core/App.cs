@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
 
 using ConsoleForge.Layout;
@@ -320,11 +321,11 @@ public sealed class App
             ReconcileSubscriptions(model);
 
             _frameLength = TimeSpan.FromMilliseconds(1000 / Math.Clamp(targetFps, 1, 60));
-            using var timer = _frameClock.CreateTimer(_ => OnFrameTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            using var timer = _frameClock.CreateTimer(_ => DrawOnTimer(OnFrameTimer), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             _frameTimer = timer;
             _renderer.FrameOwed = () => ScheduleFrame();
             timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan); // the first frame
-            using var sizeTimer = _frameClock.CreateTimer(_ => RenderFrame(), null, SizeCheckInterval, SizeCheckInterval);
+            using var sizeTimer = _frameClock.CreateTimer(_ => DrawOnTimer(RenderFrame), null, SizeCheckInterval, SizeCheckInterval);
 
             // Event loop.
             //
@@ -582,6 +583,17 @@ public sealed class App
 
     // 1 from the frame timer's start until its frame. Set at first, for the first frame.
     private int _frameScheduled = 1;
+
+    /// <summary>
+    /// Run <paramref name="draw"/> for a timer. An exception that left the callback would end the process on the spot,
+    /// with no teardown: the shell would get a terminal in raw mode, on the alternate screen, reporting the mouse. The
+    /// event loop throws it instead.
+    /// </summary>
+    private void DrawOnTimer(Action draw)
+    {
+        try { draw(); }
+        catch (Exception ex) { _channel.Writer.TryWrite(new DrawFailedMsg(ex)); }
+    }
 
     private void OnFrameTimer()
     {
@@ -843,6 +855,7 @@ public sealed class App
             case SuspendMsg: HandleSuspend(); return true;
             case GraphicsReplyMsg g: HandleGraphicsReply(g); return true;
             case WorkDrainedMsg: return true;
+            case DrawFailedMsg f: ExceptionDispatchInfo.Throw(f.Error); return true;
             case HotReloadMsg: HandleHotReload(); return true;
             default: return false;
         }

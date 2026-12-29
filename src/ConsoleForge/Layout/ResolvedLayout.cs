@@ -26,7 +26,14 @@ public sealed class ResolvedLayout
         _keyedCount = -1;
         _deferred?.Clear();
         HasDuplicates = false;
+        ClipsOverflow = false;
     }
+
+    /// <summary>
+    /// Fixed children that cannot fit are cut off instead of a <see cref="LayoutConstraintException"/>. Set for a frame
+    /// being drawn, see <see cref="LayoutEngine.ResolveFrame"/>.
+    /// </summary>
+    internal bool ClipsOverflow { get; set; }
 
     /// <summary>
     /// Some widget instance appears more than once in the tree. Its entry then holds only
